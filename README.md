@@ -213,7 +213,7 @@ xattr -dr com.apple.quarantine /Applications/Acidulous.app
 
 ### In a browser
 
-[https://hunke.ws/fdroid/play/acidulous](https://hunke.ws/fdroid/play/acidulous/)
+[https://play.hunke.ws/acidulous](https://play.hunke.ws/acidulous/)
 
 Chrome or Edge work best, since they have MIDI. You can install it from the
 address bar, and after the first visit it works offline. Your songs are kept
