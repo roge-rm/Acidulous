@@ -197,7 +197,6 @@ fun ClipSettingsDialog(
     var grid by remember { mutableStateOf(clip.grid) }
     var seed by remember { mutableStateOf(clip.seed) }
     var free by remember { mutableStateOf(clip.freeRoll) }
-    var confirmClear by remember { mutableStateOf(false) }
     var confirmPaste by remember { mutableStateOf(false) }
     // Only shown when the clip uses chance. Most clips never do.
     val rolls = clip.notes.any { it.chance < 100 }
@@ -211,9 +210,8 @@ fun ClipSettingsDialog(
         },
     ) {
         // The actions come first, since they're what you usually open this
-        // window for, and the settings below are set once and left. Clear is
-        // with them and asks first, as does pasting over a clip that isn't
-        // empty. Cut doesn't ask, because what it takes is on the clipboard.
+        // window for, and the settings below are set once and left. Pasting over a clip
+        // that isn't empty asks first. Clear and cut don't, the song's undo takes them back.
         //
         // Cards of knobs and switches laid out like the arp window, all in
         // view at once.
@@ -239,7 +237,7 @@ fun ClipSettingsDialog(
                         0 -> onCopy()
                         1 -> onCut()
                         2 -> if (clip.hasContent()) confirmPaste = true else onPaste()
-                        else -> confirmClear = true
+                        else -> onClear()
                     }
                 }
                 // Freeze is an action, not a setting, so it runs and closes
@@ -285,20 +283,6 @@ fun ClipSettingsDialog(
         ) {
             Text(
                 stringResource(Res.string.clip_paste_note, ClipClipboard.from),
-                color = com.rm.acidulous.ui.theme.Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
-            )
-        }
-    }
-
-    if (confirmClear) {
-        PlainDialog(
-            title = stringResource(Res.string.clip_clear_title),
-            onDismiss = { confirmClear = false },
-            confirmLabel = stringResource(Res.string.clip_clear),
-            onConfirm = { confirmClear = false; onClear() },
-        ) {
-            Text(
-                stringResource(Res.string.clip_clear_note),
                 color = com.rm.acidulous.ui.theme.Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
             )
         }
@@ -1599,7 +1583,7 @@ internal fun DialogRow(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
             .background(if (on) c.accentDim else c.control)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(start = 12.dp, end = if (onRemove != null) 0.dp else 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(mark, color = c.accent, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp).silent())
@@ -1627,13 +1611,13 @@ internal fun DialogRow(
         }
         if (onRemove != null) {
             val said = stringResource(Res.string.a11y_delete, name)
-            Text(
-                "✕", color = c.red, fontSize = 14.sp,
-                modifier = Modifier.clip(RoundedCornerShape(4.dp))
+            // A 48 dp target round a small glyph.
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(4.dp))
                     .clickable(onClick = onRemove)
-                    .button(said, onClick = onRemove, keyFocus = false)
-                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            )
+                    .button(said, onClick = onRemove, keyFocus = false),
+                contentAlignment = Alignment.Center,
+            ) { Text("✕", color = c.red, fontSize = 14.sp) }
         }
     }
 }

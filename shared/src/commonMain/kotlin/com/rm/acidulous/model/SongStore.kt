@@ -143,6 +143,26 @@ object SongStore {
 
     fun exists(name: String): Boolean = fileFor(name).isFile
 
+    /** [wanted] if nothing is saved under it, else "wanted (2)", "wanted (3)" and so on. */
+    fun freeName(wanted: String, taken: (String) -> Boolean = ::exists): String {
+        if (!taken(wanted)) return wanted
+        var n = 2
+        while (taken("$wanted ($n)")) n++
+        return "$wanted ($n)"
+    }
+
+    /**
+     * Saves [song] under [name] and removes the file it had under [old], if
+     * that's a different file. Whatever was saved under [name] is replaced.
+     */
+    fun rename(song: Song, old: String, name: String): Song {
+        val oldFile = fileFor(old)
+        val renamed = song.copy(name = name)
+        val saved = save(renamed)
+        if (oldFile.isFile && oldFile.absolutePath != saved.absolutePath) oldFile.delete()
+        return renamed
+    }
+
     /**
      * A new song: one scene, one empty track.
      *

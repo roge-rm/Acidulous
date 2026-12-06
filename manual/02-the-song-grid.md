@@ -107,8 +107,8 @@ to.
 
 **Copy, cut, paste and clear** are at the top. You can hold any cell for them,
 even an empty one, so you can paste a clip into another scene or track. Paste
-and clear ask first when there's a clip there. Cut doesn't, since the clip is
-still on the clipboard.
+asks first when there's a clip there. Clear and cut don't: clear says so under
+the header with an undo, and the undo arrow on the song screen takes either back.
 
 A copy has the notes, automation and settings, including its length. It
 doesn't have frozen audio, so a pasted clip plays its machine until you freeze

@@ -66,6 +66,9 @@
     <string name="midi_mapping_mode">mode</string>
     <string name="midi_device_mappings">affectations de l’appareil</string>
     <string name="midi_forget">oublier</string>
+    <string name="midi_forget_title">Oublier les assignations de cet appareil?</string>
+    <string name="midi_forget_note">Retire toutes les assignations sauvées sur cet appareil. Celles du morceau restent.</string>
+    <string name="midi_forget_confirm">Oublier</string>
     <!-- Whose a mapping is: it travels with the song, or with this phone. -->
     <string name="midi_mapping_song">morceau</string>
     <string name="midi_mapping_device">appareil</string>

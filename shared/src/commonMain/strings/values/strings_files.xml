@@ -67,6 +67,8 @@
     <string name="songs_delete_title">Delete \"%s\"?</string>
     <string name="songs_delete">Delete</string>
     <string name="songs_delete_note">This deletes the file. If it\'s the song you have open, it stays open.</string>
+    <string name="patches_delete_title">Delete \"%s\"?</string>
+    <string name="patches_delete_note">This deletes the patch from your list.</string>
 
     <!-- Patches -->
     <string name="patches_title">%s patches</string>

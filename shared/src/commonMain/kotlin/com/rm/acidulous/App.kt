@@ -957,6 +957,8 @@ fun App(modifier: Modifier = Modifier) {
             }
             firstRun.edit().putBoolean(DEMO_OPENED, true).apply()
             editor.replace(loaded)
+            // What's on file under this name is what the open song is compared to; a song never saved has nothing to lose yet.
+            editor.markSaved(runCatching { if (SongStore.exists(loaded.name)) SongStore.load(loaded.name) else null }.getOrNull() ?: loaded)
             Log.i(TAG, if (restored != null) "resumed '${loaded.name}'" else "no session: opened '${loaded.name}'")
             status = "${NativeEngine.sampleRate / 1000}k · burst ${NativeEngine.framesPerBurst}"
         } else {
@@ -1143,6 +1145,8 @@ fun App(modifier: Modifier = Modifier) {
         NativeEngine.queuedScene = -1
         NativeEngine.stopAtEnd = false
         editor.replace(next)
+        // Every caller has saved it or just read it from a file.
+        editor.markSaved()
         // Whatever the new song doesn't name goes back to its default, or a
         // rack that kept its machine would keep the last song's settings.
         EngineSync.pushUnnamedDefaults(next)
@@ -1197,12 +1201,7 @@ fun App(modifier: Modifier = Modifier) {
     Incoming.dialogOpen = { notice != null || midiImport != null }
 
     /** A song name nothing saved already has: "Squelch", then "Squelch (2)". */
-    fun freeSongName(wanted: String): String {
-        if (!SongStore.exists(wanted)) return wanted
-        var n = 2
-        while (SongStore.exists("$wanted ($n)")) n++
-        return "$wanted ($n)"
-    }
+    fun freeSongName(wanted: String): String = SongStore.freeName(wanted)
 
     /** A preset file into the user's patches, and a notice of where they went. */
     suspend fun importPreset(uri: Doc, name: String, done: () -> Unit = {}) {
@@ -2200,7 +2199,13 @@ fun App(modifier: Modifier = Modifier) {
             onClick = { on -> clickOn = on; EngineSync.setMetronome(on, com.rm.acidulous.ui.UiPrefs.clickVolume, com.rm.acidulous.ui.UiPrefs.clickVoice, com.rm.acidulous.ui.UiPrefs.clickDivision, com.rm.acidulous.ui.UiPrefs.clickWhen) },
             onArm = onArm, onLoopScene = onLoopScene,
             onOpenClip = { track, sceneId -> screen = Screen.Edit(track, sceneId) },
-            onSave = { SongStore.save(currentSong); Log.i(TAG, "saved ${currentSong.name}") },
+            onSave = { SongStore.save(currentSong); editor.markSaved(currentSong); Log.i(TAG, "saved ${currentSong.name}") },
+            onRename = { name ->
+                val renamed = SongStore.rename(editor.song, editor.song.name, name)
+                editor.rename(renamed.name)
+                editor.markSaved(renamed)
+                Log.i(TAG, "renamed to $name")
+            },
             onSaveAs = { name ->
                 // The copy gets its own renders, so thawing one song can't silence the other.
                 if (saveJob[0]?.isActive != true) saveJob[0] = scope.launch {
@@ -2228,6 +2233,7 @@ fun App(modifier: Modifier = Modifier) {
                         editor.replace(renamed)
                         carryTrackIds(plan.ids)
                         SongStore.save(renamed)
+                        editor.markSaved(renamed)
                         Log.i(TAG, "saved as $name")
                     } finally {
                         freezeStatus = null

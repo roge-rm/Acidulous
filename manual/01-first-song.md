@@ -36,7 +36,10 @@ chord clip just loops four times.
 
 The song you're working on is saved as you go and comes back next time you open
 the app. **save** in the header saves it under its name, and **file** has new
-song, save as and your other songs.
+song, save as and your other songs. A dot after the name in the header means
+changes that aren't saved. New song and opening another song ask whether to
+save first, and save as and new song ask before replacing a song with the same
+name. Tap the name to rename the song and its file.
 
 ## The demo song
 

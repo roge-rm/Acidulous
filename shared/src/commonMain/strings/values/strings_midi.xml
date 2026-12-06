@@ -66,6 +66,9 @@
     <string name="midi_mapping_mode">mode</string>
     <string name="midi_device_mappings">device mappings</string>
     <string name="midi_forget">forget</string>
+    <string name="midi_forget_title">Forget this device\'s mappings?</string>
+    <string name="midi_forget_note">Removes every mapping saved on this device. The song\'s own stay.</string>
+    <string name="midi_forget_confirm">Forget</string>
     <!-- Whose a mapping is: it travels with the song, or with this phone. -->
     <string name="midi_mapping_song">song</string>
     <string name="midi_mapping_device">device</string>

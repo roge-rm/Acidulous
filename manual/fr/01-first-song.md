@@ -39,7 +39,11 @@ quatre fois en boucle.
 
 Le morceau en cours est sauvegardé au fur et à mesure et revient la prochaine
 fois que vous ouvrez l’appli. **sauver** dans l’en-tête le sauvegarde sous son
-nom, et **fichier** a nouveau morceau, enregistrer sous et vos autres morceaux.
+nom, et **fichier** a nouveau morceau, enregistrer sous et vos autres morceaux. Un
+point après le nom dans l’en-tête veut dire des changements non sauvés.
+Nouveau morceau et l’ouverture d’un autre morceau demandent s’il faut sauver
+d’abord, et enregistrer sous et nouveau morceau demandent avant de remplacer un
+morceau du même nom. Touchez le nom pour renommer le morceau et son fichier.
 
 ## Le morceau de démo
 

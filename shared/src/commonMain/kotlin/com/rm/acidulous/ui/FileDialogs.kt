@@ -96,6 +96,7 @@ fun PatchBrowserDialog(
         if (it == OTHER) stringResource(Res.string.patches_other)
         else if (PANEL_WORDS.containsKey("$it~family")) "$it~family" else it
     }) + stringResource(Res.string.patches_user)
+    var confirm by remember { mutableStateOf<String?>(null) }
     var tab by rememberSaveable(machine) { mutableStateOf(0) }
     if (tab >= labels.size) tab = 0
 
@@ -120,7 +121,7 @@ fun PatchBrowserDialog(
                 }
                 for (n in user) {
                     DialogRow(
-                        mark = "◇", name = n, onRemove = { onDelete(n) },
+                        mark = "◇", name = n, onRemove = { confirm = n },
                         shareLabel = stringResource(Res.string.patches_share), onShare = onShare?.let { share -> { share(n, false) } },
                     ) { onLoad(n) }
                 }
@@ -137,6 +138,19 @@ fun PatchBrowserDialog(
         }
     }
 
+    confirm?.let { name ->
+        PlainDialog(
+            title = stringResource(Res.string.patches_delete_title, name),
+            onDismiss = { confirm = null },
+            confirmLabel = stringResource(Res.string.songs_delete),
+            onConfirm = { onDelete(name); confirm = null },
+        ) {
+            Text(
+                stringResource(Res.string.patches_delete_note),
+                color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+            )
+        }
+    }
     TabbedDialog(
         title = stringResource(Res.string.patches_title, machine),
         selected = tab,

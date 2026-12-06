@@ -67,6 +67,8 @@
     <string name="songs_delete_title">Supprimer « %s »?</string>
     <string name="songs_delete">Supprimer</string>
     <string name="songs_delete_note">Ceci supprime le fichier. Si c’est le morceau ouvert, il reste ouvert.</string>
+    <string name="patches_delete_title">Supprimer « %s »?</string>
+    <string name="patches_delete_note">Ceci supprime le patch de votre liste.</string>
 
     <!-- Patches -->
     <string name="patches_title">Sons : %s</string>

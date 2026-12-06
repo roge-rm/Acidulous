@@ -75,9 +75,7 @@
     <string name="clip_paste_title">Coller sur ce clip?</string>
     <string name="clip_paste">Coller</string>
     <string name="clip_paste_note">Coller remplace tout le contenu de ce clip (notes, automatisation et longueur) par %s.</string>
-    <string name="clip_clear_title">Vider ce clip?</string>
     <string name="clip_clear">Vider</string>
-    <string name="clip_clear_note">Retire les notes, l’automatisation et tout audio figé. La longueur du clip, son mode de lecture, son état muet et sa grille ne changent pas.</string>
 
     <!-- Pickers -->
     <string name="picker_machine">Machine</string>

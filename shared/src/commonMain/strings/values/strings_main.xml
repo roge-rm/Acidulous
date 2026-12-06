@@ -28,6 +28,19 @@
 
     <!-- The header -->
     <string name="main_save">save</string>
+    <string name="main_saved">Saved</string>
+    <string name="main_unsaved_title">Save first?</string>
+    <string name="main_unsaved_note">\"%s\" has changes you haven\'t saved.</string>
+    <string name="main_save_first">Save</string>
+    <string name="main_dont_save">Don\'t save</string>
+    <string name="main_replace_title">Replace \"%s\"?</string>
+    <string name="main_replace_note">A song with this name is saved already. Replacing it deletes what\'s in it.</string>
+    <string name="main_replace">Replace</string>
+    <string name="main_rename_title">Rename song</string>
+    <string name="main_track_deleted">Track deleted</string>
+    <string name="main_scene_deleted">Scene deleted</string>
+    <string name="main_clip_cleared">Clip cleared</string>
+    <string name="main_note_undo">undo</string>
     <string name="main_file">file ▾</string>
     <string name="main_new_song">New song…</string>
     <string name="main_save_as">Save as…</string>

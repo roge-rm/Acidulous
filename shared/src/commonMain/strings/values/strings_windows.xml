@@ -75,9 +75,7 @@
     <string name="clip_paste_title">Paste over this clip?</string>
     <string name="clip_paste">Paste</string>
     <string name="clip_paste_note">Pasting replaces everything in this clip (notes, automation and length) with %s.</string>
-    <string name="clip_clear_title">Clear this clip?</string>
     <string name="clip_clear">Clear</string>
-    <string name="clip_clear_note">Removes the notes, automation and any frozen audio. The clip\'s length, play mode, mute and grid stay the same.</string>
 
     <!-- Pickers -->
     <string name="picker_machine">Machine</string>

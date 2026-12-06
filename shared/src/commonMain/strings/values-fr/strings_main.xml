@@ -28,6 +28,19 @@
 
     <!-- The header -->
     <string name="main_save">sauver</string>
+    <string name="main_saved">Sauvé</string>
+    <string name="main_unsaved_title">Sauver d’abord?</string>
+    <string name="main_unsaved_note">« %s » a des changements non sauvés.</string>
+    <string name="main_save_first">Sauver</string>
+    <string name="main_dont_save">Ne pas sauver</string>
+    <string name="main_replace_title">Remplacer « %s »?</string>
+    <string name="main_replace_note">Un morceau de ce nom est déjà sauvé. Le remplacer supprime ce qu’il contient.</string>
+    <string name="main_replace">Remplacer</string>
+    <string name="main_rename_title">Renommer le morceau</string>
+    <string name="main_track_deleted">Piste supprimée</string>
+    <string name="main_scene_deleted">Scène supprimée</string>
+    <string name="main_clip_cleared">Clip vidé</string>
+    <string name="main_note_undo">annuler</string>
     <string name="main_file">fichier ▾</string>
     <string name="main_new_song">Nouveau morceau…</string>
     <string name="main_save_as">Enregistrer sous…</string>

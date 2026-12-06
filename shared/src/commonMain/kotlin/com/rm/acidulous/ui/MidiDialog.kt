@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +42,7 @@ import com.rm.acidulous.res.*
  * service UUID looks exactly like no devices nearby).
  */
 @Composable
-fun MidiDialog(song: Song, onDismiss: () -> Unit) {
+fun MidiDialog(song: Song, onDismiss: () -> Unit, onRemoveSongMapping: (Mapping) -> Unit = {}) {
     val trackNames = song.tracks.map { it.name }
     // Read here and passed down. The pages are subcomposed inside the window's
     // measure block (so it can size to the tallest), and a value that changes
@@ -57,7 +62,7 @@ fun MidiDialog(song: Song, onDismiss: () -> Unit) {
         pages = listOf(
             { DevicesTab() },
             { InTab(trackNames, mpeHeld) },
-            { ControlTab(song) },
+            { ControlTab(song, onRemoveSongMapping) },
         ),
     )
 }
@@ -252,7 +257,7 @@ private fun InTab(trackNames: List<String>, mpeHeld: Int) {
  * What steers the app from outside: an external clock, and the mapped controls.
  */
 @Composable
-private fun ControlTab(song: Song) {
+private fun ControlTab(song: Song, onRemoveSongMapping: (Mapping) -> Unit) {
     val link = com.rm.acidulous.engine.LinkHub.enabled
     val follow = if (link) MidiHub.Follow.Off else MidiHub.follow
     fun choose(mode: MidiHub.Follow) {
@@ -295,7 +300,7 @@ private fun ControlTab(song: Song) {
                 )
             }
         }
-        MappingCard(song)
+        MappingCard(song, onRemoveSongMapping)
     }
 }
 
@@ -310,7 +315,8 @@ private fun ControlTab(song: Song) {
  * with the music. When both claim a controller the song wins.
  */
 @Composable
-private fun MappingCard(song: Song) {
+private fun MappingCard(song: Song, onRemoveSongMapping: (Mapping) -> Unit) {
+    var confirmForget by remember { mutableStateOf(false) }
     val device = UiPrefs.mappings
     val resources = AppStrings
     val laneWord: (String) -> String = { resources.panelWord(it) }
@@ -320,13 +326,13 @@ private fun MappingCard(song: Song) {
         SwitchGrid(stringResource(Res.string.midi_mapping_mode), stringArrayResource(Res.array.off_on).toList(), if (UiPrefs.mapMode) 1 else 0) { UiPrefs.chooseMapMode(it == 1) }
         SwitchGrid(
             stringResource(Res.string.midi_device_mappings), listOf(stringResource(Res.string.midi_forget)), -1, enabled = listOf(device.isNotEmpty()),
-        ) { UiPrefs.chooseMappings(emptyList()); UiPrefs.chooseMapWaiting(null) }
+        ) { confirmForget = true }
         // One list, each marked with whose it is. See the note above.
         val songs = stringResource(Res.string.midi_mapping_song)
         val devices = stringResource(Res.string.midi_mapping_device)
-        val all = song.mappings.map { it to songs } + device.map { it to devices }
+        val all = song.mappings.map { Triple(it, songs, true) } + device.map { Triple(it, devices, false) }
         if (all.isEmpty()) Line { Readout(stringResource(Res.string.midi_nothing_mapped)) }
-        for ((m, whose) in all.sortedWith(compareBy({ it.first.cc ?: 1000 }, { it.first.note ?: 1000 }))) {
+        for ((m, whose, inSong) in all.sortedWith(compareBy({ it.first.cc ?: 1000 }, { it.first.note ?: 1000 }))) {
             val track = m.rack?.let { song.tracks.getOrNull(it) } ?: song.tracks.firstOrNull()
             Row(Modifier.cardLine(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -338,7 +344,21 @@ private fun MappingCard(song: Song) {
                     color = Acid.colors.text, fontSize = 11.sp, modifier = Modifier.weight(1f),
                 )
                 Text(whose, color = Acid.colors.textDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                val remove = { if (inSong) onRemoveSongMapping(m) else UiPrefs.chooseMappings(UiPrefs.mappings - m) }
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)).clickable(onClick = remove)
+                        .button(stringResource(Res.string.a11y_delete, m.sourceLabel().trim()), onClick = remove, keyFocus = false),
+                    contentAlignment = Alignment.Center,
+                ) { Text("✕", color = Acid.colors.red, fontSize = 14.sp) }
             }
+        }
+        if (confirmForget) PlainDialog(
+            title = stringResource(Res.string.midi_forget_title),
+            onDismiss = { confirmForget = false },
+            confirmLabel = stringResource(Res.string.midi_forget_confirm),
+            onConfirm = { confirmForget = false; UiPrefs.chooseMappings(emptyList()); UiPrefs.chooseMapWaiting(null) },
+        ) {
+            Text(stringResource(Res.string.midi_forget_note), color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp)
         }
         val claimed = Mappings.claimedNotes(song, device)
         if (claimed.isNotEmpty()) {

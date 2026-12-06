@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.drawWithContent
@@ -87,6 +88,7 @@ import com.rm.acidulous.model.PPQN
 import com.rm.acidulous.model.durationSeconds
 import com.rm.acidulous.model.secondsAt
 import com.rm.acidulous.model.Song
+import com.rm.acidulous.model.SongStore
 import com.rm.acidulous.model.samplesInUse
 import com.rm.acidulous.model.clipLengthTicks
 import com.rm.acidulous.model.SongEditor
@@ -166,6 +168,8 @@ fun MainScreen(
     onLoopScene: (Boolean) -> Unit,
     onOpenClip: (track: Int, sceneId: String) -> Unit,
     onSave: () -> Unit,
+    /** Renames the song and its file. */
+    onRename: (String) -> Unit,
     onSaveAs: (String) -> Unit,
     onNew: (String) -> Unit,
     onLoad: (String) -> Unit,
@@ -191,6 +195,26 @@ fun MainScreen(
     // How many mods the last track delete left without a key, and which
     // delete it was, so a second one restarts the timer.
     var lostKeys by remember { mutableStateOf(0 to 0) }
+    // A line under the header for a moment: "Saved", or what was just removed with an undo for it.
+    var note by remember { mutableStateOf<Note?>(null) }
+    LaunchedEffect(note) {
+        val n = note ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(n.ms)
+        note = null
+    }
+    val savedWord = stringResource(Res.string.main_saved)
+    val deletedTrack = stringResource(Res.string.main_track_deleted)
+    val deletedScene = stringResource(Res.string.main_scene_deleted)
+    val clearedClip = stringResource(Res.string.main_clip_cleared)
+    val untitled = stringResource(Res.string.main_untitled)
+    /** Runs [then] now, or after asking whether to save first when the song has changes. */
+    fun afterSaving(then: () -> Unit) {
+        if (editor.dirty) dialog = Dialog.SaveFirst(then) else then()
+    }
+    /** Runs [then] now, or after asking when [name] is already a saved song other than the open one. */
+    fun unlessTaken(name: String, then: () -> Unit) {
+        if (name != editor.song.name && SongStore.exists(name)) dialog = Dialog.Replace(name, then) else then()
+    }
     LaunchedEffect(lostKeys) {
         if (lostKeys.first > 0) {
             kotlinx.coroutines.delay(NOTICE_MS)
@@ -482,7 +506,7 @@ fun MainScreen(
         // The track the keys, MIDI and controller play.
         KeyAction.TrackPrev to { stepPlayedTrack(song, -1)?.let { picked = it to picked.second + 1 } },
         KeyAction.TrackNext to { stepPlayedTrack(song, 1)?.let { picked = it to picked.second + 1 } },
-        KeyAction.Save to { onSave() },
+        KeyAction.Save to { onSave(); note = Note(savedWord, null, 2000L) },
         KeyAction.FileMenu to { fileMenu = true },
         KeyAction.Help to { dialog = Dialog.Help },
     )
@@ -493,7 +517,15 @@ fun MainScreen(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
             spacing = 4.dp,
         ) {
-            Text(song.name, color = Acid.colors.text, fontSize = 16.sp, modifier = Modifier.flexible(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // The song's name; a dot after it means changes that aren't saved. Tap to rename.
+            Text(
+                if (editor.dirty) "${song.name} •" else song.name,
+                color = Acid.colors.text, fontSize = 16.sp,
+                modifier = Modifier.flexible().clip(RoundedCornerShape(4.dp))
+                    .clickable { dialog = Dialog.Rename }
+                    .button(stringResource(Res.string.main_rename_title), onClick = { dialog = Dialog.Rename }, keyFocus = false),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             // The tempo, as plain text like save and the file menu beside it,
             // since it's a readout you tap to change. Lit while the click is
             // running, since the metronome settings live there.
@@ -502,7 +534,7 @@ fun MainScreen(
                 description = stringResource(Res.string.a11y_tempo, "%.1f".format(bpm)),
                 color = if (clickOn) Acid.colors.accent else Acid.colors.text,
             ) { dialog = Dialog.Tempo }
-            HeaderTextButton(stringResource(Res.string.main_save), onClick = onSave)
+            HeaderTextButton(stringResource(Res.string.main_save), onClick = { onSave(); note = Note(savedWord, null, 2000L) })
             // Button and menu in one box because a Popup anchors to its parent
             // layout node. Loose in the row, the parent is the whole header and
             // the menu opens at the far left.
@@ -513,7 +545,7 @@ fun MainScreen(
                 val fileScroll = rememberScrollState()
                 DropdownMenu(expanded = fileMenu, onDismissRequest = { fileMenu = false }) {
                     ScaledMenu(fileScroll) {
-                        DropdownMenuItem(text = { Text(stringResource(Res.string.main_new_song)) }, onClick = { fileMenu = false; dialog = Dialog.NewSong })
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.main_new_song)) }, onClick = { fileMenu = false; afterSaving { dialog = Dialog.NewSong } })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_save_as)) }, onClick = { fileMenu = false; dialog = Dialog.SaveAs })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_songs)) }, onClick = { fileMenu = false; dialog = Dialog.Songs })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_import)) }, onClick = { fileMenu = false; onImport() })
@@ -538,6 +570,14 @@ fun MainScreen(
             LoadMeter()
         }
         UpdateReminder()
+        note?.let { n ->
+            // An undo is only offered while the song is as the edit left it.
+            val undoable = n.after != null && n.after == song && editor.canUndoSong()
+            if (n.after == null || undoable) NoticeLine(
+                n.text, { note = null },
+                action = if (undoable) stringResource(Res.string.main_note_undo) to { editor.undoSong(); note = null } else null,
+            )
+        }
         if (lostKeys.first > 0) {
             NoticeLine(pluralStringResource(Res.plurals.mods_lost_key, lostKeys.first, lostKeys.first), { lostKeys = 0 to lostKeys.second })
         }
@@ -739,6 +779,7 @@ fun MainScreen(
                         onDelete = {
                             val lost = editor.song.modsKeyedFrom(index)
                             editor.editSong { it.deleteTrack(index) }
+                            note = Note(deletedTrack, editor.song)
                             if (lost > 0) lostKeys = lost to lostKeys.second + 1
                         },
                         freezable = row.size, frozen = rowFrozen,
@@ -838,7 +879,7 @@ fun MainScreen(
                             onRename = { dialog = Dialog.RenameScene(index) },
                             onInsertAfter = { editor.editSong { it.addScene(afterIndex = index) } },
                             onDuplicate = { editor.editSong { it.duplicateScene(index) } },
-                            onDelete = { editor.editSong { it.deleteScene(index) } },
+                            onDelete = { editor.editSong { it.deleteScene(index) }; note = Note(deletedScene, editor.song) },
                             onMoveLeft = { editor.editSong { it.moveScene(index, index - 1) } },
                             onMoveRight = { editor.editSong { it.moveScene(index, index + 1) } },
                             freezable = Freeze.scene(song, scene.id).size,
@@ -1000,7 +1041,8 @@ fun MainScreen(
                 onThaw = { dialog = null; onThaw(listOf(Freeze.Target(d.track, d.sceneId))) },
                 onClear = {
                     dialog = null
-                    editor.editClip(d.track, d.sceneId) { it.cleared() }
+                    editor.editSongClip(d.track, d.sceneId) { it.cleared() }
+                    note = Note(clearedClip, editor.song)
                 },
                 onCopy = {
                     dialog = null
@@ -1017,18 +1059,18 @@ fun MainScreen(
                         song.tracks.getOrNull(d.track)?.name ?: "",
                         song.scenes.firstOrNull { it.id == d.sceneId }?.name ?: "",
                     )
-                    editor.editClip(d.track, d.sceneId) { it.cleared() }
+                    editor.editSongClip(d.track, d.sceneId) { it.cleared() }
                 },
                 onPaste = {
                     dialog = null
                     // Pastes the whole clip, not a merge. That's why pasting
                     // over a clip asks first.
                     ClipClipboard.take()?.let { pasted ->
-                        editor.editClip(d.track, d.sceneId) { pasted }
+                        editor.editSongClip(d.track, d.sceneId) { pasted }
                     }
                 },
             ) { edited ->
-                editor.editClip(d.track, d.sceneId) { edited }
+                editor.editSongClip(d.track, d.sceneId) { edited }
                 dialog = null
             }
         }
@@ -1073,11 +1115,14 @@ fun MainScreen(
         }
         Dialog.Songs -> SongBrowserDialog(
             names = songNames(), current = song.name,
-            onLoad = { name -> onLoad(name); dialog = null },
+            onLoad = { name -> dialog = null; afterSaving { onLoad(name) } },
             onDelete = onDelete,
             onDismiss = { dialog = null },
         )
-        Dialog.Midi -> MidiDialog(song, onDismiss = { dialog = null })
+        Dialog.Midi -> MidiDialog(
+            song, onDismiss = { dialog = null },
+            onRemoveSongMapping = { m -> editor.editSong { it.copy(mappings = it.mappings - m) } },
+        )
         // From the menu there's no machine waiting for a file, so it opens on
         // the library. A machine opens it on record or library and supplies
         // onPick.
@@ -1096,17 +1141,49 @@ fun MainScreen(
             },
             onDismiss = { dialog = null },
         )
-        Dialog.SaveAs -> TextInputDialog(stringResource(Res.string.main_save_as_title), song.name, onDismiss = { dialog = null }) { name ->
-            onSaveAs(name)
+        Dialog.SaveAs -> TextInputDialog(stringResource(Res.string.main_save_as_title), remember { SongStore.freeName(song.name) }, onDismiss = { dialog = null }) { name ->
             dialog = null
+            unlessTaken(name) { onSaveAs(name) }
         }
-        Dialog.NewSong -> TextInputDialog(stringResource(Res.string.main_new_song_title), stringResource(Res.string.main_untitled), onDismiss = { dialog = null }) { name ->
-            onNew(name)
+        Dialog.NewSong -> TextInputDialog(stringResource(Res.string.main_new_song_title), remember { SongStore.freeName(untitled) }, onDismiss = { dialog = null }) { name ->
             dialog = null
+            unlessTaken(name) { onNew(name) }
+        }
+        Dialog.Rename -> TextInputDialog(stringResource(Res.string.main_rename_title), song.name, onDismiss = { dialog = null }) { name ->
+            dialog = null
+            if (name != editor.song.name) unlessTaken(name) { onRename(name) }
+        }
+        is Dialog.SaveFirst -> PlainDialog(
+            title = stringResource(Res.string.main_unsaved_title),
+            onDismiss = { dialog = null },
+            confirmLabel = stringResource(Res.string.main_save_first),
+            onConfirm = { dialog = null; onSave(); d.then() },
+        ) {
+            Text(
+                stringResource(Res.string.main_unsaved_note, song.name),
+                color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+            )
+            TextButton(onClick = { dialog = null; d.then() }) {
+                Text(stringResource(Res.string.main_dont_save), color = Acid.colors.red, fontSize = 13.sp)
+            }
+        }
+        is Dialog.Replace -> PlainDialog(
+            title = stringResource(Res.string.main_replace_title, d.name),
+            onDismiss = { dialog = null },
+            confirmLabel = stringResource(Res.string.main_replace),
+            onConfirm = { dialog = null; d.then() },
+        ) {
+            Text(
+                stringResource(Res.string.main_replace_note),
+                color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+            )
         }
     }
     exportState?.let { ExportDialog(it, onCancel = onExportCancel, onDismiss = onExportDismiss, onShare = onShareExport) }
 }
+
+/** The line under the header: [after] is the song once the edit it can undo was made, null for a plain message. */
+private class Note(val text: String, val after: Song?, val ms: Long = NOTICE_MS)
 
 private sealed class Dialog {
     data class SceneSettings(val index: Int) : Dialog()
@@ -1118,6 +1195,11 @@ private sealed class Dialog {
     object Tempo : Dialog()
     object Songs : Dialog()
     object SaveAs : Dialog()
+    object Rename : Dialog()
+    /** Load or New asked while the song has unsaved changes; [then] carries on. */
+    class SaveFirst(val then: () -> Unit) : Dialog()
+    /** [name] is a saved song already; [then] writes over it. */
+    class Replace(val name: String, val then: () -> Unit) : Dialog()
     object NewSong : Dialog()
     object Midi : Dialog()
     object Sound : Dialog()

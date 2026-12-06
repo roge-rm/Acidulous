@@ -24,6 +24,18 @@ class SongEditor(
     var song: Song = initial
         private set
 
+    /**
+     * The song as it was last saved or loaded. [dirty] is whether the open
+     * song differs from it. A state, so a header showing the mark follows a save.
+     */
+    private var saved by androidx.compose.runtime.mutableStateOf(initial)
+
+    /** Whether the open song has changes that aren't saved. Read [song] on the screen too, so edits are followed. */
+    val dirty: Boolean get() = song != saved
+
+    /** The open song, or [now] if given, is what's saved. */
+    fun markSaved(now: Song = song) { saved = now }
+
     private class History {
         val undo = ArrayDeque<Track>()
         val redo = ArrayDeque<Track>()
@@ -46,6 +58,13 @@ class SongEditor(
     private val takes = HashMap<String, Track>()
 
     private class Gesture(val trackIndex: Int, val base: Track)
+
+    /** Renames the open song without an undo step: the file is renamed with it, which undo can't bring back. */
+    fun rename(name: String) {
+        if (song.name == name) return
+        song = song.copy(name = name)
+        onChange(song, true)
+    }
 
     /** Replaces the whole song (load, or a structural edit from elsewhere). Clears histories. */
     fun replace(newSong: Song, push: Boolean = true) {
@@ -220,6 +239,15 @@ class SongEditor(
         historyChanges++
         song = next
         onChange(song, true)
+    }
+
+    /** A clip changed as a song-level edit, so the song's undo takes it back. */
+    fun editSongClip(trackIndex: Int, sceneId: String, f: (Clip) -> Clip) = editSong { s ->
+        val track = s.tracks.getOrNull(trackIndex) ?: return@editSong s
+        val current = track.clips[sceneId] ?: s.emptyClipFor(sceneId)
+        val next = f(current)
+        if (next === current) s
+        else s.copy(tracks = s.tracks.toMutableList().also { it[trackIndex] = track.copy(clips = track.clips + (sceneId to next)) })
     }
 
     // A continuous song-level edit (a master fader drag): one undo step at the end.

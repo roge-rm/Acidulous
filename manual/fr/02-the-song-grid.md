@@ -114,8 +114,9 @@ grille sur laquelle il s’aligne.
 
 **Copier, couper, coller et vider** sont en haut. Vous pouvez maintenir
 n’importe quelle case pour les avoir, même une vide, pour coller un clip dans
-une autre scène ou piste. Coller et vider demandent d’abord s’il y a un clip
-là. Couper ne demande pas, puisque le clip reste dans le presse-papiers.
+une autre scène ou piste. Coller demande d’abord s’il y a un clip là.
+Vider et couper ne demandent pas : vider l’indique sous l’en-tête avec un
+annuler, et la flèche d’annulation de l’écran du morceau reprend l’un ou l’autre.
 
 Une copie a les notes, l’automatisation et les réglages, longueur comprise.
 Elle n’a pas l’audio figé, donc un clip collé joue sa machine jusqu’à ce que
