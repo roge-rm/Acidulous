@@ -216,7 +216,7 @@ fun DrumGrid(
                     if (s < steps && (n.tick - firstTick) % grid == 0 && hits[s] == null) hits[s] = n
                 }
                 fun tickOf(s: Int) = firstTick + s * grid
-                fun accented(s: Int) = (hits[s]?.velocity ?: 0) >= 100
+                fun accented(s: Int) = NoteDefaults.isAccent(hits[s]?.velocity ?: 0)
                 fun press(s: Int) {
                     val tick = tickOf(s)
                     val hit = hits[s]
@@ -224,11 +224,11 @@ fun DrumGrid(
                         if (hit != null) onSelectStep(tick)
                         if (actions?.canPaste == true) spot = Triple(tick, voice.note, s)
                     }
-                    else onSetHit(tick, voice.note, if (hit == null) Note(tick, 30, voice.note, 90) else null)
+                    else onSetHit(tick, voice.note, if (hit == null) Note(tick, 30, voice.note, NoteDefaults.VELOCITY) else null)
                 }
                 fun hold(s: Int) {
                     val hit = hits[s] ?: return
-                    if (!lockMode) onSetHit(tickOf(s), voice.note, hit.copy(velocity = if (accented(s)) 90 else 110))
+                    if (!lockMode) onSetHit(tickOf(s), voice.note, hit.copy(velocity = if (accented(s)) NoteDefaults.VELOCITY else NoteDefaults.ACCENT_ON))
                 }
                 // Lambdas, not ::press: a reference to a local function equals
                 // the last one, so the state kept the first and every tap after
@@ -335,7 +335,8 @@ fun DrumGrid(
         val at = spot
         val paste = SelectionActions(
             actions.onDelete, actions.onCopy, actions.onDuplicate, actions.canPaste,
-        ) { t, p -> spot = null; actions.onPaste(t, p) }
+            onPaste = { t, p -> spot = null; actions.onPaste(t, p) }, count = chosen.size,
+        )
         if (chosen.isNotEmpty()) {
             SelectionBar(
                 paste, hasNotes = true, pasteTick = at?.first, pastePitch = at?.second,

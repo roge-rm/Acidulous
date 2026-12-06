@@ -7,8 +7,13 @@ middle, and the keyboard or pads at the bottom.
 For a melodic machine it's a piano roll, with pitch up the side and time
 across.
 
-- Tap an empty square to add a note, and tap a note to delete it.
-- Drag a note to move it, or drag its right edge to change its length.
+- Tap an empty square to add a note, and tap a note to delete it. A new note
+  gets the length and velocity of the last note you added, moved, resized or
+  set the velocity of, or one grid step and velocity 90 before there is one.
+  That goes for the roll only; the drum grid and step row also start at 90.
+- Drag a note to move it, or drag its right edge to change its length. The
+  edge reaches 16 dp into the note and 12 dp past its end, so short notes can
+  be resized too. A drag that starts on another note moves that note instead.
 - Drag with **two fingers** to scroll and pinch to zoom. A sideways pinch
   settles on whole bars when you let go. One finger always draws.
 - The **scl** corner changes how the song's scale is shown: all notes, scale
@@ -19,12 +24,14 @@ For a drum machine it's a step grid with one row per sound. Tap to add a hit.
 
 ## Select mode
 
-The pencil button in the bottom bar switches to the dashed square, select mode.
+The pencil button in the bottom bar switches to the dashed square, select mode,
+which is drawn in the accent colour. With lock steps on, the button shows the
+diamond instead, since choosing steps uses select mode.
 Drag on empty space to draw a box round notes, and tap a note to add it to or
 take it off the selection. Drag a selected note to move them all.
 
 With notes selected, a small bar shows next to them, above the notes or below
-if there's no room. It follows the notes when you scroll or zoom, and hides
+if there's no room. It starts with how many are selected. It follows the notes when you scroll or zoom, and hides
 while you drag.
 
 - **Delete** removes them all.
@@ -67,7 +74,7 @@ one step.
 On a drum machine, rhythm and **scatter** work on one sound and leave the
 others alone, and mutate moves drums in time instead of pitch.
 
-**roll** gives a new set of random choices. The same settings and roll always
+**roll** is a button that gives a new set of random choices. The same settings and roll always
 give the same notes.
 
 ## Locking a step
@@ -109,6 +116,11 @@ note, and sliding back down lowers it. It's recorded with the note, and the
 finger stays on its note instead of sliding on to the next. The drum pads have
 their own button with just ◢ and ■.
 
+With a scale on, the keys show only its notes, or every note with the scale's
+notes lit when you switch the **all** chip on. The chip is on phones too. While
+the keys follow the scale the octave box is tinted and names the first key, like
+D4, instead of C4.
+
 Drag the row of controls just above the keys up or down to make the keyboard
 taller or shorter.
 
@@ -135,7 +147,8 @@ everything back.
 ## Per-note settings
 
 Below the grid is a lane you can open. Pick what it shows, then drag in it to
-set that value on each note.
+set that value on each note. With notes selected in the roll, the lane only
+changes those notes and dims the rest.
 
 - **note volume** - the note's velocity.
 - **probability** - how often it plays. 50 means half the time.

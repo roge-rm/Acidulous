@@ -5,7 +5,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +37,8 @@ class SelectionActions(
     val onDuplicate: () -> Unit,
     val canPaste: Boolean,
     val onPaste: (tick: Int?, pitch: Int?) -> Unit,
+    /** How many notes are chosen, shown in the bar when above zero. */
+    val count: Int = 0,
 )
 
 /** Delete, copy and duplicate when [hasNotes], and paste when there is something to paste. */
@@ -43,6 +48,9 @@ fun SelectionBar(actions: SelectionActions, hasNotes: Boolean, pasteTick: Int? =
     val shape = RoundedCornerShape(8.dp)
     Row(modifier.clip(shape).background(c.panelAlt).border(1.dp, c.accent, shape)) {
         if (hasNotes) {
+            if (actions.count > 0) Box(Modifier.height(40.dp).padding(start = 10.dp, end = 4.dp), contentAlignment = Alignment.Center) {
+                Text(stringResource(Res.string.edit_selected, actions.count), color = Acid.colors.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+            }
             BarKey("✕", stringResource(Res.string.a11y_delete_notes)) { actions.onDelete() }
             BarKey("⎘", stringResource(Res.string.a11y_copy_notes)) { actions.onCopy() }
             BarKey("⧉", stringResource(Res.string.a11y_duplicate_notes)) { actions.onDuplicate() }

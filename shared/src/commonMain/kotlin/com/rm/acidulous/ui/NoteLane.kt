@@ -101,6 +101,8 @@ fun NoteLane(
     /** Every note the finger passed over, with the value it should take. */
     onSet: (Map<Int, Float>) -> Unit,
     onGestureEnd: () -> Unit,
+    /** Indices into clip.notes. When there are any, only these notes are edited and the rest are dimmed. */
+    selection: Set<Int> = emptySet(),
     /**
      * True when the editor above draws every note as a whole grid cell (the
      * drum grid) instead of at its own length (the piano roll). Only changes
@@ -141,6 +143,7 @@ fun NoteLane(
     val beginState by rememberUpdatedState(onGestureBegin)
     val endState by rememberUpdatedState(onGestureEnd)
     val filterState by rememberUpdatedState(pitchFilter)
+    val selectionState by rememberUpdatedState(selection)
     val cellState by rememberUpdatedState(cellWide)
     val foldedState by rememberUpdatedState(collapsed)
     val expandState by rememberUpdatedState(onToggleCollapse)
@@ -149,6 +152,11 @@ fun NoteLane(
     // read the updated states. Reading the parameters directly would keep the
     // values from when the gesture block was built.
     fun shown(n: Note): Boolean = filterState == null || n.pitch == filterState
+
+    // What a touch or a key can change: the shown notes, and only the selected
+    // ones when there is a selection.
+    fun editable(i: Int, n: Note): Boolean =
+        shown(n) && (selectionState.isEmpty() || i in selectionState)
 
     // Keyboard editing: Enter starts, left and right move between the notes
     // shown, up and down change the value (one undo step each), Esc stops.
@@ -166,7 +174,7 @@ fun NoteLane(
                 code == KeyCodes.KEYCODE_DPAD_CENTER
             val c = clipState
             // The notes the lane shows, in time order.
-            val order = c.notes.indices.filter { shown(c.notes[it]) }.sortedBy { c.notes[it].tick }
+            val order = c.notes.indices.filter { editable(it, c.notes[it]) }.sortedBy { c.notes[it].tick }
             if (propState == NoteProp.Words) {
                 // Words are typed, not stepped: Enter opens the note's words.
                 if (!enter || order.isEmpty()) return@onKeyEvent false
@@ -316,7 +324,7 @@ fun NoteLane(
                             var best = -1
                             var bestD = Float.MAX_VALUE
                             here.notes.forEachIndexed { i, n ->
-                                if (!shown(n)) return@forEachIndexed
+                                if (!editable(i, n)) return@forEachIndexed
                                 val d = abs(centreTick(n) - tick)
                                 if (d < bestD) { bestD = d; best = i }
                             }
@@ -325,7 +333,7 @@ fun NoteLane(
                             if (best < 0 || bestD > here.grid.coerceAtLeast(1) / 2f) return emptyList()
                             val at = centreTick(here.notes[best])
                             return here.notes.indices.filter {
-                                shown(here.notes[it]) && centreTick(here.notes[it]) == at
+                                editable(it, here.notes[it]) && centreTick(here.notes[it]) == at
                             }
                         }
 
@@ -399,13 +407,19 @@ fun NoteLane(
                 val wide = (clip.grid.coerceAtLeast(1) * pxPerTick * 0.7f)
                     .coerceIn(2.dp.toPx(), 7.dp.toPx())
                 if (prop == NoteProp.Words) drawWordBoxes(wordBoxes(clip.notes, ::shown), clip, from, pxPerTick, textMeasurer, c)
-                else for (n in clip.notes) {
+                else for ((i, n) in clip.notes.withIndex()) {
                     // Drawn at the note's tick without its nudge, so the bar
                     // doesn't slide sideways while you change the nudge.
                     if (!shown(n)) continue
                     val mid = centreTick(n)
                     if (mid < from - clip.grid || mid > from + span) continue
-                    drawMark(n, prop, xOf(mid), wide, c)
+                    if (editable(i, n)) drawMark(n, prop, xOf(mid), wide, c)
+                    else {
+                        val layer = androidx.compose.ui.graphics.Paint().apply { alpha = 0.3f }
+                        drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), layer)
+                        drawMark(n, prop, xOf(mid), wide, c)
+                        drawContext.canvas.restore()
+                    }
                 }
                 if (keyFocused) {
                     drawRect(c.accent, Offset.Zero, size, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))

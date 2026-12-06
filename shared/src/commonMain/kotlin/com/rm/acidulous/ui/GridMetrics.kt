@@ -44,3 +44,7 @@ internal const val MaxRow = 44f
  */
 internal const val MaxRowLarge = 88f
 
+
+/** The least width of a note's right-edge resize zone, and how far past a note's end a drag still grabs it. */
+internal val ResizeMinZone = 16.dp
+internal val ResizePast = 12.dp

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +39,7 @@ import com.rm.acidulous.res.*
 
 /**
  * Reflux's step sequencer, a second editor over the normal clip. A step is
- * the note starting on that grid tick. Accent is velocity 100 or more; slide
+ * the note starting on that grid tick. Accent is [NoteDefaults.ACCENT_VELOCITY] or more; slide
  * is a note long enough to overlap the next step, which the voice plays as a
  * legato glide. So the piano roll shows the same thing, and any machine can
  * play the result.
@@ -56,6 +57,8 @@ fun StepEditor(
     onPitchGestureEnd: () -> Unit,
     /** Lock mode: a tap on a step's pitch selects the step for the knobs to lock. */
     lockMode: Boolean = false,
+    /** How the running scale spells its notes; empty is chromatic. */
+    spelling: Map<Int, String> = emptyMap(),
     selectedTicks: Set<Int> = emptySet(),
     lockedTicks: Set<Int> = emptySet(),
     onSelectStep: (Int) -> Unit = {},
@@ -83,9 +86,9 @@ fun StepEditor(
                 val note = clip.notes.firstOrNull { it.tick == tick }
                 val active = s == activeStep
                 StepColumn(
-                    index = s, note = note, defaultPitch = lastPitch, grid = grid, active = active,
-                    onGate = { onSetStep(tick, if (note == null) Note(tick, (grid * 0.8f).toInt(), lastPitch, 85) else null) },
-                    onAccent = { note?.let { n -> onSetStep(tick, n.copy(velocity = if (n.velocity >= 100) 85 else 110)) } },
+                    index = s, note = note, defaultPitch = lastPitch, grid = grid, active = active, spelling = spelling,
+                    onGate = { onSetStep(tick, if (note == null) Note(tick, (grid * 0.8f).toInt(), lastPitch, NoteDefaults.VELOCITY) else null) },
+                    onAccent = { note?.let { n -> onSetStep(tick, n.copy(velocity = if (NoteDefaults.isAccent(n.velocity)) NoteDefaults.VELOCITY else NoteDefaults.ACCENT_ON)) } },
                     onSlide = { note?.let { n -> onSetStep(tick, n.copy(length = if (n.length > grid) (grid * 0.8f).toInt() else grid + grid / 2)) } },
                     onPitchBegin = onPitchGestureBegin,
                     onPitch = { pitch -> note?.let { n -> onPitchGesture(tick, n.copy(pitch = pitch.coerceIn(0, 127))) } },
@@ -101,23 +104,24 @@ fun StepEditor(
 
 @Composable
 private fun StepColumn(
-    index: Int, note: Note?, defaultPitch: Int, grid: Int, active: Boolean,
+    index: Int, note: Note?, defaultPitch: Int, grid: Int, active: Boolean, spelling: Map<Int, String>,
     onGate: () -> Unit, onAccent: () -> Unit, onSlide: () -> Unit,
     onPitchBegin: () -> Unit, onPitch: (Int) -> Unit, onPitchEnd: () -> Unit,
     lockMode: Boolean = false, selected: Boolean = false, locked: Boolean = false, onSelect: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val gate = note != null
-    val accent = note != null && note.velocity >= 100
+    val accent = note != null && NoteDefaults.isAccent(note.velocity)
     val slide = note != null && note.length > grid
     val pitch = note?.pitch ?: defaultPitch
     val cb by rememberUpdatedState(Triple(onPitchBegin, onPitch, onPitchEnd))
     val pitchState by rememberUpdatedState(pitch)
     val onSelectState by rememberUpdatedState(onSelect)
+    val onGateState by rememberUpdatedState(onGate)
     val resources = AppStrings
     val stepSaid = stringResource(Res.string.a11y_step_n, index + 1)
     val stepState = listOfNotNull(
-        if (gate) spokenNote(pitch, emptyMap(), resources) else stringResource(Res.string.a11y_step_empty),
+        if (gate) spokenNote(pitch, spelling, resources) else stringResource(Res.string.a11y_step_empty),
         if (locked && gate) stringResource(Res.string.a11y_word_locked) else null,
         if (lockMode && selected && gate) stringResource(Res.string.a11y_word_chosen) else null,
     ).joinToString(stringResource(Res.string.list_separator))
@@ -137,7 +141,7 @@ private fun StepColumn(
                 // Swipe for pitch, a semitone at a time; in lock mode, a double tap selects it.
                 .then(
                     when {
-                        !gate -> Modifier.button(stepSaid, stepState)
+                        !gate -> Modifier.button(stepSaid, stepState, onClick = if (lockMode) null else onGate)
                         lockMode -> Modifier.button(stepSaid, stepState, onClick = { onSelectState() })
                         else -> Modifier.adjustable(stepSaid, stepState, pitch / 127f, steps = 126) { v ->
                             cb.first(); cb.second((v * 127f).roundToInt()); cb.third()
@@ -147,7 +151,11 @@ private fun StepColumn(
                 .pointerInput(gate, lockMode) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        if (!gate) return@awaitEachGesture
+                        // An empty step has no pitch to drag; a tap on it gates it.
+                        if (!gate) {
+                            if (!lockMode && waitForUpOrCancellation() != null) onGateState()
+                            return@awaitEachGesture
+                        }
                         // In lock mode a tap selects the step instead of changing it.
                         if (lockMode) { onSelectState(); return@awaitEachGesture }
                         val start = pitchState
@@ -159,7 +167,7 @@ private fun StepColumn(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Text(if (gate) noteName(pitch) else "·", color = if (gate) Color.White else Acid.colors.textFaint, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(if (gate) noteName(pitch, spelling) else "·", color = if (gate) Color.White else Acid.colors.textFaint, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
         }
         Toggle(stringResource(Res.string.step_on), gate, Acid.colors.teal, onGate, said = stringResource(Res.string.a11y_step_gate))
         Toggle(stringResource(Res.string.step_accent), accent, Acid.colors.accent, onAccent, enabled = gate, said = stringResource(Res.string.a11y_step_accent))

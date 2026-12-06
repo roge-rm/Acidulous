@@ -169,9 +169,10 @@ private fun VoiceSwitch(voices: List<DrumVoice>, changed: () -> Unit) =
         columns = ((voices.size + 1) / 2).coerceAtMost(8),
     ) { GenerateMemory.voice = voices[it].note; changed() }
 
-/** A new random seed, as a one-cell switch so it fits in a card. */
+/** A new random seed, a knob-sized button with the seed above it. */
 @Composable
-private fun RollButton(seed: Int, roll: () -> Unit) = SwitchGrid(stringResource(Res.string.generate_seed, seed), listOf(stringResource(Res.string.generate_roll)), -1) { roll() }
+private fun RollButton(seed: Int, roll: () -> Unit) =
+    ButtonSquare(stringResource(Res.string.generate_seed, seed), stringResource(Res.string.generate_roll), lit = false) { roll() }
 
 @Composable
 private fun RhythmPage(drums: Boolean, voices: List<DrumVoice>, spelling: Map<Int, String>, changed: () -> Unit) {

@@ -174,6 +174,9 @@ fun EditScreen(
     // Which modifier the chips have opened, if any.
     var modifierSlot by remember { mutableStateOf(-1) }
     var selection by remember { mutableStateOf(emptySet<Int>()) }
+    // The length and velocity the roll gives the next new note, for this
+    // editor session.
+    var lastNote by remember { mutableStateOf(LastNote()) }
     var scaleDialog by remember { mutableStateOf(false) }
     var generateDialog by remember { mutableStateOf(false) }
     var quantiseDialog by remember { mutableStateOf(false) }
@@ -235,6 +238,7 @@ fun EditScreen(
     val barActions = if (selecting) SelectionActions(
         onDelete = { deleteNotes() }, onCopy = { copyNotes() }, onDuplicate = { duplicateNotes() },
         canPaste = NoteClipboard.has, onPaste = { t, p -> pasteNotes(t, p) },
+        count = picked.size,
     ) else null
     // What the knobs lock onto: a grid step on drums and Reflux, a note's own
     // length in the roll.
@@ -537,15 +541,19 @@ fun EditScreen(
             if (hasSteps) {
                 BarButton(
                     if (steps) "\u25A6" else "\u25A4", view,
+                    colour = if (steps) Acid.colors.accent else Color.Unspecified,
                     description = stringResource(Res.string.a11y_step_view),
                     state = stringResource(if (steps) Res.string.a11y_on else Res.string.a11y_off),
                 ) { steps = !steps }
             }
             if (!steps) {
+                // Lock mode forces select, so the button shows the lock then.
+                val drawing = mode == EditMode.Draw && !lockMode
                 BarButton(
-                    if (mode == EditMode.Draw) "\u270E" else "\u2B1A", view,
+                    if (lockMode) "\u25C6" else if (drawing) "\u270E" else "\u2B1A", view,
+                    colour = if (lockMode) Acid.colors.pink else if (drawing) Color.Unspecified else Acid.colors.accent,
                     description = stringResource(Res.string.a11y_edit_mode),
-                    state = stringResource(if (mode == EditMode.Draw) Res.string.a11y_draw else Res.string.a11y_select),
+                    state = stringResource(if (drawing) Res.string.a11y_draw else Res.string.a11y_select),
                 ) {
                     mode = if (mode == EditMode.Draw) EditMode.Select else EditMode.Draw
                 }
@@ -638,7 +646,6 @@ fun EditScreen(
             val titleSaid = listOfNotNull(
                 track.name, scene.name, pluralStringResource(Res.plurals.a11y_cell_bars, clip.bars, clip.bars),
                 if (kind == MachineKind.Audio) clip.audioLaneCount().let { pluralStringResource(Res.plurals.clip_lanes, it, it) } else null,
-                if (selection.isEmpty()) null else stringResource(Res.string.edit_selected, selection.size),
             ).joinToString(", ")
             Text(
                 listOfNotNull(
@@ -648,9 +655,6 @@ fun EditScreen(
                     // Note and lane point counts, diagnostics only.
                     if (!UiPrefs.showDiagnostics || kind == MachineKind.Audio) null else "${clip.notes.size}n",
                     if (!UiPrefs.showDiagnostics || clip.automation.isEmpty()) null else "${clip.automation.values.sumOf { it.points.size }}a",
-                    // The selection count goes here, with the screen's other
-                    // readings, not in the bar.
-                    if (selection.isEmpty()) null else stringResource(Res.string.edit_selected, selection.size),
                 ).joinToString(" · "),
                 color = Acid.colors.text, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                 // The band's own height instead of fillMaxHeight, since the row
@@ -770,6 +774,7 @@ fun EditScreen(
             },
             onPitchGestureEnd = { editor.endGesture() },
             lockMode = lockMode,
+            spelling = Scales.spellingFor(song, track),
             selectedTicks = lockTicks,
             lockedTicks = lockedTicks,
             onSelectStep = { t -> lockTicks = if (t in lockTicks) lockTicks - t else lockTicks + t },
@@ -808,7 +813,9 @@ fun EditScreen(
             },
             onTapEmpty = { tick, pitch ->
                 selection = emptySet()
-                editor.editClip(trackIndex, sceneId) { c -> c.copy(notes = c.notes + Note(tick, c.grid, pitch, 100)) }
+                val len = lastNote.lengthOr(clip.grid, (clipLen - tick).coerceAtLeast(1))
+                editor.editClip(trackIndex, sceneId) { c -> c.copy(notes = c.notes + Note(tick, len, pitch, lastNote.velocityOr())) }
+                lastNote = lastNote.withLength(len)
                 preview(pitch)
             },
             onTapNote = { index ->
@@ -848,7 +855,9 @@ fun EditScreen(
             },
             onZoomEnd = { snapToBars() },
             onGestureBegin = { editor.beginGesture(trackIndex) },
+            drawLength = lastNote.lengthOr(clip.grid),
             onMove = { indices, dTick, dPitch ->
+                clip.notes.getOrNull(indices.minOrNull() ?: -1)?.let { lastNote = LastNote(it.length, it.velocity) }
                 editor.updateGestureClip(sceneId) { base ->
                     base.copy(notes = base.notes.mapIndexed { i, n ->
                         if (i in indices) n.copy(
@@ -862,12 +871,16 @@ fun EditScreen(
                 }
             },
             onResize = { index, newLength ->
+                lastNote = lastNote.withLength(newLength)
+                clip.notes.getOrNull(index)?.let { lastNote = lastNote.withVelocity(it.velocity) }
                 editor.updateGestureClip(sceneId) { base ->
                     base.copy(notes = base.notes.mapIndexed { i, n -> if (i == index) n.copy(length = newLength) else n })
                 }
             },
             onDraw = { tick, pitch, length ->
-                editor.updateGestureClip(sceneId) { base -> base.copy(notes = base.notes + Note(tick, length, pitch, 100)) }
+                val len = length.coerceAtMost((clipLen - tick).coerceAtLeast(1))
+                editor.updateGestureClip(sceneId) { base -> base.copy(notes = base.notes + Note(tick, len, pitch, lastNote.velocityOr())) }
+                lastNote = lastNote.withLength(len)
             },
             onGestureEnd = { editor.endGesture() },
             // The slot the rows are shared over, see RowTarget. Measured here
@@ -902,6 +915,7 @@ fun EditScreen(
             // editor captured, so sweeping back over a note settles on the last
             // value instead of adding up.
             onSet = { values ->
+                if (noteProp == NoteProp.Velocity) values.values.lastOrNull()?.let { lastNote = lastNote.withVelocity((it * 127f).roundToInt()) }
                 editor.updateGestureClip(sceneId) { base ->
                     val notes = base.notes.toMutableList()
                     for ((i, v) in values) {
@@ -928,6 +942,7 @@ fun EditScreen(
                 }
             },
             onGestureEnd = { editor.endGesture() },
+            selection = if (steps) emptySet() else selection,
             collapsed = noteFolded,
             onToggleCollapse = {
                 if (landscape) UiPrefs.foldNoteLaneLand(!noteFolded) else UiPrefs.foldNoteLane(!noteFolded)

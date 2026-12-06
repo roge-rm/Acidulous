@@ -171,12 +171,19 @@ val OctaveW = 80.dp
 fun OctaveStepper(
     octave: Int, onOctave: (Int) -> Unit, modifier: Modifier = Modifier,
     hold: ArrowHold? = null, onOpenPiano: (() -> Unit)? = null,
+    /** The key the keyboard starts on, from [firstKeyShown]; null is C of [octave]. */
+    firstKey: Int? = null,
+    /** The keys follow a scale, so the stepper is tinted and the readout names the first key. */
+    followsScale: Boolean = false,
+    spelling: Map<Int, String> = emptyMap(),
 ) {
     val c = Acid.colors
+    val first = firstKey ?: (12 * (octave + 1))
+    val readout = if (followsScale) noteName(first, spelling) else "C$octave"
     val playMode = KeyHub.playMode
     val openPiano by rememberUpdatedState(onOpenPiano)
     Row(
-        modifier.clip(RoundedCornerShape(4.dp)).background(if (playMode) c.accent else c.card),
+        modifier.clip(RoundedCornerShape(4.dp)).background(if (playMode) c.accent else if (followsScale) c.accentDim else c.card),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -187,7 +194,7 @@ fun OctaveStepper(
             onOctave(octave - 1)
         }
         Text(
-            "C$octave", color = if (playMode) c.onAccent else c.accent, fontSize = 10.sp,
+            readout, color = if (playMode) c.onAccent else c.accent, fontSize = 10.sp,
             fontFamily = FontFamily.Monospace, maxLines = 1,
             modifier = (
                 if (onOpenPiano == null) Modifier.clickable { KeyHub.togglePlayMode() }
@@ -195,7 +202,7 @@ fun OctaveStepper(
                     detectTapGestures(onLongPress = { openPiano?.invoke() }, onTap = { KeyHub.togglePlayMode() })
                 }
             ).button(
-                stringResource(Res.string.a11y_keys_from, spokenNote(12 * (octave + 1), emptyMap(), AppStrings)),
+                stringResource(Res.string.a11y_keys_from, spokenNote(first, spelling, AppStrings)),
                 stringResource(Res.string.keys_play_mode) + ": " + stringResource(if (playMode) Res.string.a11y_on else Res.string.a11y_off),
                 actions = if (onOpenPiano == null) emptyList() else listOf(action(stringResource(Res.string.a11y_edit)) { onOpenPiano() }),
                 onClick = { KeyHub.togglePlayMode() },

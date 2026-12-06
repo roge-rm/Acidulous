@@ -8,9 +8,14 @@ Pour une machine mélodique, c’est une grille de notes, avec la hauteur à la
 verticale et le temps à l’horizontale.
 
 - Touchez une case vide pour ajouter une note, et touchez une note pour la
-  supprimer.
+  supprimer. Une nouvelle note prend la longueur et la vélocité de la dernière
+  note ajoutée, déplacée, redimensionnée ou dont vous avez réglé la vélocité,
+  ou un pas de grille et la vélocité 90 s’il n’y en a pas encore. Cela vaut pour
+  le piano roll; la grille de batterie et la rangée de pas partent aussi à 90.
 - Glissez une note pour la déplacer, ou glissez son bord droit pour changer sa
-  longueur.
+  longueur. Le bord couvre 16 dp dans la note et 12 dp après sa fin, pour qu’on
+  puisse aussi redimensionner les notes courtes. Un glissement qui commence sur
+  une autre note déplace plutôt cette note.
 - Glissez à **deux doigts** pour défiler et pincez pour zoomer. Un pincement
   de côté se cale sur des mesures entières quand vous lâchez. Un doigt dessine
   toujours.
@@ -25,12 +30,15 @@ Touchez pour ajouter un coup.
 ## Mode sélection
 
 Le bouton crayon de la barre du bas passe au carré pointillé, le mode
+sélection, dessiné dans la couleur d’accent. Avec le verrouillage des pas, le
+bouton montre plutôt le losange, car le choix des pas passe par le mode
 sélection. Glissez sur le vide pour entourer des notes, et touchez une note
 pour l’ajouter à la sélection ou l’en retirer. Glissez une note choisie pour
 les déplacer toutes.
 
 Quand des notes sont choisies, une petite barre s’affiche près d’elles, au-dessus
-ou en dessous s’il n’y a pas de place. Elle suit les notes quand vous défilez
+ou en dessous s’il n’y a pas de place. Elle commence par le nombre de notes
+choisies. Elle suit les notes quand vous défilez
 ou zoomez, et se cache pendant que vous glissez.
 
 - **Supprimer** les retire toutes.
@@ -77,7 +85,7 @@ Sur une boîte à rythmes, rythme et **semer** travaillent sur un son et laissen
 les autres tranquilles, et muter déplace les coups dans le temps au lieu de la
 hauteur.
 
-**relancer** donne une nouvelle série de choix au hasard. Les mêmes réglages et
+**relancer** est un bouton qui donne une nouvelle série de choix au hasard. Les mêmes réglages et
 le même tirage donnent toujours les mêmes notes.
 
 ## Verrouiller un pas
@@ -124,6 +132,11 @@ le bas la diminue. Elle est enregistrée avec la note, et le doigt reste sur sa
 note au lieu de passer à la suivante. Les pads de batterie ont leur propre bouton,
 avec seulement ◢ et ■.
 
+Avec une gamme active, les touches montrent seulement ses notes, ou toutes les
+notes avec celles de la gamme allumées quand vous activez la puce **toutes**. La
+puce est aussi sur téléphone. Tant que les touches suivent la gamme, la case de
+l’octave est teintée et nomme la première touche, comme D4, au lieu de C4.
+
 Glissez vers le haut ou le bas la rangée de commandes juste au-dessus des
 touches pour agrandir ou réduire le clavier.
 
@@ -151,7 +164,9 @@ d’annulation et **Annuler** remet tout comme avant.
 ## Réglages par note
 
 Sous la grille, il y a un couloir qu’on peut ouvrir. Choisissez ce qu’il
-montre, puis glissez dedans pour régler cette valeur sur chaque note.
+montre, puis glissez dedans pour régler cette valeur sur chaque note. Avec des
+notes choisies dans le piano roll, le couloir ne change que celles-là et
+atténue les autres.
 
 - **volume de la note** - la vélocité de la note.
 - **probabilité** - à quelle fréquence elle joue. 50 veut dire la moitié du

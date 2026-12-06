@@ -115,6 +115,8 @@ fun PianoRoll(
     onMove: (indices: Set<Int>, dTick: Int, dPitch: Int) -> Unit,
     onResize: (index: Int, newLength: Int) -> Unit,
     onDraw: (tick: Int, pitch: Int, length: Int) -> Unit,
+    /** The length a drawn note starts with, 0 for the grid. */
+    drawLength: Int = 0,
     onGestureEnd: () -> Unit,
     /** Tapping a name in the gutter plays that pitch. */
     onAudition: (pitch: Int) -> Unit = {},
@@ -154,6 +156,7 @@ fun PianoRoll(
     // The pointer handler must survive the clip changing mid-drag (every
     // updateGesture commits a new clip), so it reads through these.
     val clipState by rememberUpdatedState(clip)
+    val drawLengthState by rememberUpdatedState(drawLength)
     val modeState by rememberUpdatedState(mode)
     val selectionState by rememberUpdatedState(selection)
     val deleteState by rememberUpdatedState(onDeleteSelection)
@@ -402,7 +405,10 @@ fun PianoRoll(
                     }
                     return@awaitEachGesture
                 }
-                val hit = geo.hitTest(press)
+                // A tap only counts a note under the finger. A drag also grabs
+                // the edge of a short note from just past its end.
+                val tapHit = geo.hitTest(press)
+                val hit = geo.hitTest(press, ResizeMinZone.toPx(), ResizePast.toPx())
 
                 val gate = slopOrSecondFinger(down.id, viewConfiguration.touchSlop, press)
                 if (gate.second) {
@@ -416,7 +422,7 @@ fun PianoRoll(
                     // Released before moving: a tap.
                     val released = currentEvent.changes.none { it.pressed }
                     if (!released) return@awaitEachGesture
-                    when (hit) {
+                    when (tapHit) {
                         null -> if (modeState == EditMode.Draw) {
                             cb.onTapEmpty(geo.tickAt(press.x, snap = true), geo.pitchAt(press.y))
                         } else {
@@ -424,12 +430,12 @@ fun PianoRoll(
                             if (actionsState?.canPaste == true) pasteSpot = PasteSpot(geo.tickAt(press.x, snap = true), geo.pitchAt(press.y), press)
                         }
                         else -> if (modeState == EditMode.Draw) {
-                            cb.onTapNote(hit.index)
+                            cb.onTapNote(tapHit.index)
                         } else {
                             val sel = selectionState
-                            cb.onSelectionChange(if (hit.index in sel) sel - hit.index else sel + hit.index)
+                            cb.onSelectionChange(if (tapHit.index in sel) sel - tapHit.index else sel + tapHit.index)
                             // Paste lands on this note.
-                            val n = clipState.notes[hit.index]
+                            val n = clipState.notes[tapHit.index]
                             if (actionsState?.canPaste == true) pasteSpot = PasteSpot(n.tick, n.pitch, press)
                         }
                     }
@@ -464,7 +470,7 @@ fun PianoRoll(
                         val tick = geo.tickAt(press.x, snap = true)
                         val pitch = geo.pitchAt(press.y)
                         cb.onGestureBegin()
-                        cb.onDraw(tick, pitch, clipState.grid)
+                        cb.onDraw(tick, pitch, if (drawLengthState > 0) drawLengthState else clipState.grid)
                         drag(slop.id) { change ->
                             change.consume()
                             val endTick = geo.tickAt(change.position.x, snap = true)
@@ -1054,13 +1060,23 @@ private class Geometry(
         return Rect(left, top, max(right, left + 3f), top + rowH)
     }
 
-    fun hitTest(p: Offset): Hit? {
+    /**
+     * The note under [p]. With [reach] above zero, a press up to that far past
+     * a note's right end in its row also grabs its edge, but only when no note
+     * is under the press, so a neighbour's start wins.
+     */
+    fun hitTest(p: Offset, minZone: Float = 0f, reach: Float = 0f): Hit? {
         // Later notes draw on top, so search from the end.
         for (i in clip.notes.indices.reversed()) {
             val r = noteRect(clip.notes[i])
             if (p.x in r.left..r.right && p.y in r.top..r.bottom) {
-                val edgeZone = min(r.width * 0.35f, 48f)
-                return Hit(i, onEdge = r.width > 24f && abs(p.x - r.right) <= edgeZone)
+                return Hit(i, onEdge = onResizeEdge(p.x, r.left, r.right, minZone, 0f))
+            }
+        }
+        if (reach > 0f) {
+            for (i in clip.notes.indices.reversed()) {
+                val r = noteRect(clip.notes[i])
+                if (p.y in r.top..r.bottom && onResizeEdge(p.x, r.left, r.right, minZone, reach)) return Hit(i, onEdge = true)
             }
         }
         return null
