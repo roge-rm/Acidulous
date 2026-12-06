@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -371,9 +372,7 @@ private fun LayoutHalf(
 ) {
     val c = Acid.colors
     Box(
-        modifier.fillMaxHeight().clip(RoundedCornerShape(4.dp))
-            .background(if (on) c.accentDim else c.card)
-            .then(if (onHold == null) Modifier else Modifier.holdMark())
+        modifier.fillMaxHeight()
             .then(
                 if (onHold == null) Modifier.clickable(onClick = onClick)
                 else Modifier.pointerInput(onHold) { detectTapGestures(onLongPress = { onHold() }, onTap = { onClick() }) },
@@ -381,10 +380,18 @@ private fun LayoutHalf(
             .choice(label, on, onClick = onClick, actions = if (onHold == null) emptyList() else listOf(action(holdLabel) { onHold() })),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            label, color = if (on) c.accent else c.textDim, fontSize = 9.sp,
-            fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
-        )
+        // Drawn 28 dp tall inside the 36 dp touch area.
+        Box(
+            Modifier.fillMaxSize().padding(vertical = 4.dp).clip(RoundedCornerShape(4.dp))
+                .background(if (on) c.accentDim else c.card)
+                .then(if (onHold == null) Modifier else Modifier.holdMark()),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label, color = if (on) c.accent else c.textDim, fontSize = AcidText.label,
+                fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
+            )
+        }
     }
 }
 
@@ -410,7 +417,7 @@ private val PerfWideMin = 52.dp + 112.dp + 52.dp + FoldMarkW + 20.dp + OctaveW +
  */
 internal val PadsGrip = 18.dp
 /** The keyboard's strip of chips, and the pads' grip when it holds the patch. */
-internal val KeysStripH = 26.dp
+internal val KeysStripH = 36.dp
 /** About what the patch bar takes in the strip with a typical name, see [PerfWideMin]. */
 private val StripBarW = 300.dp
 /** The bare part of the pads' grip left to drag by when it holds the patch bar. */
@@ -435,7 +442,7 @@ private fun FoldMark(folded: Boolean, modifier: Modifier = Modifier, onClick: ()
             .button(stringResource(if (folded) Res.string.a11y_unfold_keys else Res.string.a11y_fold_keys)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (folded) "▴" else "▾", color = Acid.colors.textMid, fontSize = 11.sp)
+        Text(if (folded) "▴" else "▾", color = Acid.colors.textMid, fontSize = AcidText.label)
     }
 }
 

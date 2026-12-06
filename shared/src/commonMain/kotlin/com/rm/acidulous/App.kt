@@ -441,7 +441,7 @@ fun App(modifier: Modifier = Modifier) {
         com.rm.acidulous.ui.PlainDialog(
             title = stringResource(Res.string.app_load_failed_title),
             onDismiss = { problem = null },
-            dismissLabel = stringResource(Res.string.close),
+            dismissLabel = stringResource(Res.string.done),
         ) {
             Text(message, fontSize = 13.sp, color = com.rm.acidulous.ui.theme.Acid.colors.textHi)
             Text(
@@ -1170,7 +1170,7 @@ fun App(modifier: Modifier = Modifier) {
     /** What an import has to say: a title and a line. Not [problem], which is about audio. */
     var notice by remember { mutableStateOf<Pair<String, String>?>(null) }
     notice?.let { (title, message) ->
-        com.rm.acidulous.ui.PlainDialog(title = title, onDismiss = { notice = null }, dismissLabel = stringResource(Res.string.close)) {
+        com.rm.acidulous.ui.PlainDialog(title = title, onDismiss = { notice = null }, dismissLabel = stringResource(Res.string.done)) {
             Text(message, fontSize = 13.sp, color = com.rm.acidulous.ui.theme.Acid.colors.textHi)
         }
     }
@@ -1181,7 +1181,7 @@ fun App(modifier: Modifier = Modifier) {
         com.rm.acidulous.ui.PlainDialog(
             title = stringResource(Res.string.app_crashed_title),
             onDismiss = { AppHost.current.markCrashReportRead(); crashed = null },
-            dismissLabel = stringResource(Res.string.close),
+            dismissLabel = stringResource(Res.string.done),
             confirmLabel = stringResource(Res.string.app_crashed_share),
             onConfirm = {
                 AppHost.current.markCrashReportRead()

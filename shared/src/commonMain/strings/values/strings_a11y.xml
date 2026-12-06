@@ -101,6 +101,7 @@
     <string name="a11y_track">%1$s, %2$s</string>
     <string name="a11y_track_hot">costing the most while the phone is behind</string>
     <string name="a11y_track_settings">Track settings</string>
+    <string name="a11y_track_menu">Track menu</string>
 
     <string name="a11y_grid_mode">Grid</string>
     <string name="a11y_grid_song">the song, played in order</string>

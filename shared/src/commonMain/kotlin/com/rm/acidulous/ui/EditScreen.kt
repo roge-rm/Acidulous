@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.Math
 
 import com.rm.acidulous.util.format
@@ -657,8 +658,7 @@ fun EditScreen(
             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
             spacing = 2.dp,
         ) {
-            // Narrow, since the title beside it goes back too.
-            HeaderButton("◀", width = 30.dp, description = stringResource(Res.string.a11y_back)) { onBack() }
+            HeaderTextButton(stringResource(Res.string.edit_back_song), description = stringResource(Res.string.a11y_back)) { onBack() }
             // A frozen clip plays audio, so edits here aren't heard until it's
             // thawed. This button thaws it.
             if (clip.frozen != null) {
@@ -697,7 +697,7 @@ fun EditScreen(
                         if (!UiPrefs.showDiagnostics || kind == MachineKind.Audio) null else "${clip.notes.size}n",
                         if (!UiPrefs.showDiagnostics || clip.automation.isEmpty()) null else "${clip.automation.values.sumOf { it.points.size }}a",
                     ).joinToString(" · "),
-                    color = Acid.colors.text, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                    color = Acid.colors.text, fontFamily = FontFamily.Monospace, fontSize = AcidText.body,
                     modifier = Modifier.padding(horizontal = 4.dp),
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -712,7 +712,7 @@ fun EditScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        "${t.name} · ${t.machine.type}", fontSize = 12.sp,
+                                        "${t.name} · ${t.machine.type}", fontSize = AcidText.body,
                                         color = if (i == trackIndex) Acid.colors.accent else Acid.colors.text,
                                     )
                                 },
@@ -727,7 +727,7 @@ fun EditScreen(
                                     Text(
                                         sc.name + " · " + if (c == null) stringResource(Res.string.edit_clip_empty)
                                         else stringResource(Res.string.main_bars_short, c.bars),
-                                        fontSize = 12.sp,
+                                        fontSize = AcidText.body,
                                         color = when {
                                             sc.id == sceneId -> Acid.colors.accent
                                             c == null -> Acid.colors.textDim
@@ -761,7 +761,7 @@ fun EditScreen(
                 val pageSaid = stringResource(Res.string.a11y_page, page + 1, pages)
                 HeaderButton("◀", description = stringResource(Res.string.a11y_prev_page)) { scrollTick = ((page - 1 + pages) % pages) * pageTicks }
                 Text(
-                    "${page + 1}/$pages", color = Acid.colors.accent, fontSize = 12.sp,
+                    "${page + 1}/$pages", color = Acid.colors.accent, fontSize = AcidText.body,
                     fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
                     modifier = Modifier.semantics { contentDescription = pageSaid },
                 )

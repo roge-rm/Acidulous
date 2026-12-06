@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,9 +35,9 @@ fun SongBrowserDialog(
     onLoad: (String) -> Unit, onDelete: (String) -> Unit, onDismiss: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf<String?>(null) }
-    PlainDialog(title = stringResource(Res.string.songs_title), onDismiss = onDismiss, dismissLabel = stringResource(Res.string.close), spacing = 6.dp) {
+    PlainDialog(title = stringResource(Res.string.songs_title), onDismiss = onDismiss, dismissLabel = stringResource(Res.string.done), spacing = 6.dp) {
         WindowWidth(600.dp)
-        if (names.isEmpty()) Text(stringResource(Res.string.songs_none), color = Acid.colors.textDim, fontSize = 12.sp)
+        if (names.isEmpty()) Text(stringResource(Res.string.songs_none), color = Acid.colors.textDim, fontSize = AcidText.body)
         for (n in names) {
             DialogRow(
                 mark = if (n == current) "●" else "♪",
@@ -56,7 +57,7 @@ fun SongBrowserDialog(
         ) {
             Text(
                 stringResource(Res.string.songs_delete_note),
-                color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+                color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
             )
         }
     }
@@ -106,17 +107,17 @@ fun PatchBrowserDialog(
                 if (onShare != null || onImport != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (onImport != null) TextButton(onClick = onImport) {
-                            Text(stringResource(Res.string.patches_import), color = Acid.colors.accent, fontSize = 12.sp)
+                            Text(stringResource(Res.string.patches_import), color = Acid.colors.accent, fontSize = AcidText.body)
                         }
                         if (onShare != null && user.isNotEmpty()) TextButton(onClick = { onShare(null, false) }) {
-                            Text(stringResource(Res.string.patches_share_all), color = Acid.colors.accent, fontSize = 12.sp)
+                            Text(stringResource(Res.string.patches_share_all), color = Acid.colors.accent, fontSize = AcidText.body)
                         }
                     }
                 }
                 if (user.isEmpty()) {
                     Text(
                         stringResource(Res.string.patches_user_none),
-                        color = Acid.colors.textDim, fontSize = 12.sp,
+                        color = Acid.colors.textDim, fontSize = AcidText.body,
                     )
                 }
                 for (n in user) {
@@ -147,7 +148,7 @@ fun PatchBrowserDialog(
         ) {
             Text(
                 stringResource(Res.string.patches_delete_note),
-                color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+                color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
             )
         }
     }
@@ -155,7 +156,7 @@ fun PatchBrowserDialog(
         title = stringResource(Res.string.patches_title, machine),
         selected = tab,
         onDismiss = onDismiss,
-        dismissLabel = stringResource(Res.string.close),
+        dismissLabel = stringResource(Res.string.done),
         chips = { SectionChipsScrolling(labels, tab) { tab = it } },
         pages = pages,
     )
@@ -195,7 +196,7 @@ fun ExportDialog(state: ExportState, onCancel: () -> Unit, onDismiss: () -> Unit
         title = stringResource(Res.string.export_title),
         // While rendering the button cancels, afterwards it closes.
         onDismiss = { if (running) onCancel() else onDismiss() },
-        dismissLabel = stringResource(if (running) Res.string.cancel else Res.string.ok),
+        dismissLabel = stringResource(if (running) Res.string.cancel else Res.string.done),
         confirmLabel = if (done != null) stringResource(Res.string.export_share) else "",
         onConfirm = done?.let { d -> { onShare(d) } },
         spacing = 8.dp,
@@ -236,7 +237,7 @@ fun ExportDialog(state: ExportState, onCancel: () -> Unit, onDismiss: () -> Unit
             }
             is ExportState.Failed -> Text(
                 stringResource(Res.string.export_failed, state.error),
-                color = Acid.colors.red, fontSize = 12.sp, lineHeight = 15.sp,
+                color = Acid.colors.red, fontSize = AcidText.body, lineHeight = 15.sp,
             )
         }
     }

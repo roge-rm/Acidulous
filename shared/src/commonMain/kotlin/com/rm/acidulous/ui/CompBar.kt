@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.io.*
 
 import androidx.compose.foundation.background
@@ -110,7 +111,7 @@ internal fun CompBar(
 ) {
     val c = Acid.colors
     val stacked = take.takeCount > 1
-    Row(Modifier.fillMaxWidth().height(18.dp).padding(bottom = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(GutterW))
         if (stacked) {
             Chip(stringResource(Res.string.tape_comp_suggest), lit = false, onClick = onSuggest)
@@ -128,7 +129,7 @@ internal fun CompBar(
                     ScaledMenu(menuScroll) {
                         for (l in leads) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(Res.string.tape_comp_line_up_to, l + 1), fontSize = 12.sp, color = c.text) },
+                                text = { Text(stringResource(Res.string.tape_comp_line_up_to, l + 1), fontSize = AcidText.body, color = c.text) },
                                 onClick = { menu = false; onLineUp(l) },
                             )
                         }
@@ -144,7 +145,7 @@ internal fun CompBar(
             // Dragged here, written once on release, so a drag is one undo step.
             var moving by remember(take.spread) { mutableStateOf(take.spread) }
             val name = stringResource(Res.string.tape_comp_spread)
-            Text(name, color = c.textMid, fontSize = 10.sp, lineHeight = 10.sp, modifier = Modifier.padding(start = 6.dp, end = 4.dp))
+            Text(name, color = c.textMid, fontSize = AcidText.caption, lineHeight = 10.sp, modifier = Modifier.padding(start = 6.dp, end = 4.dp))
             MiniSlider(
                 value = moving,
                 modifier = Modifier.width(64.dp).fillMaxHeight(),
@@ -162,13 +163,17 @@ private fun Chip(label: String, lit: Boolean, onClick: () -> Unit) {
     val c = Acid.colors
     Box(
         Modifier.padding(start = 2.dp).fillMaxHeight()
-            .clip(RoundedCornerShape(3.dp))
-            .background(if (lit) c.accent.copy(alpha = 0.35f) else c.control)
             .clickable(onClick = onClick)
-            .button(label, if (lit) stringResource(Res.string.a11y_on) else null)
-            .padding(horizontal = 6.dp),
+            .button(label, if (lit) stringResource(Res.string.a11y_on) else null),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (lit) c.accent else c.textMid, fontSize = 10.sp, lineHeight = 10.sp)
+        // Drawn 20 dp tall inside the 36 dp touch area.
+        Box(
+            Modifier.padding(vertical = 8.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp))
+                .background(toggleFill(lit, c.accent)).padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, color = toggleInk(lit, c.accent), fontSize = AcidText.caption, lineHeight = 10.sp)
+        }
     }
 }

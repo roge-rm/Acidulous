@@ -45,7 +45,7 @@ dessous les clips de cette piste par scène. Choisissez-en un pour l’ouvrir. U
 clip vide s’ouvre vide, comme sur la grille du morceau, et rien n’est créé
 avant que vous le modifiiez. **Ctrl+[** et **Ctrl+]** ouvrent la scène
 précédente et suivante, et **Maj+[** et **Maj+]** la piste précédente et
-suivante. Le **◀** à gauche revient au morceau.
+suivante. **morceau** à gauche revient au morceau.
 
 ## Mode sélection
 

@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import androidx.compose.foundation.background
@@ -1152,18 +1153,18 @@ private fun androidx.compose.foundation.layout.RowScope.SlotHeader(
 ) {
     val fx = kind.at(track, slot)
     var menu by remember { mutableStateOf(false) }
-            if (fixedType == null) Text(stringResource(kind.title, slot + 1), color = Acid.colors.teal, fontSize = 10.sp)
+            if (fixedType == null) Text(stringResource(kind.title, slot + 1), color = Acid.colors.teal, fontSize = AcidText.caption)
             if (fixedType == null) TextButton(onClick = { menu = true }) {
-                Text(stringResource(Res.string.slot_menu, if (fx.isEmpty) stringResource(Res.string.slot_none) else fx.type), color = Acid.colors.accent, fontSize = 12.sp)
+                Text(stringResource(Res.string.slot_menu, if (fx.isEmpty) stringResource(Res.string.slot_none) else fx.type), color = Acid.colors.accent, fontSize = AcidText.body)
             }
             val menuScroll = rememberScrollState()
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 ScaledMenu(menuScroll) {
-                    DropdownMenuItem(text = { Text(stringResource(Res.string.slot_none), fontSize = 12.sp) }, onClick = {
+                    DropdownMenuItem(text = { Text(stringResource(Res.string.slot_none), fontSize = AcidText.body) }, onClick = {
                         menu = false
                         editor.edit(trackIndex) { t -> kind.withType(t, slot, "") }
                     })
-                    for (t in types) DropdownMenuItem(text = { Text(t, fontSize = 12.sp) }, onClick = {
+                    for (t in types) DropdownMenuItem(text = { Text(t, fontSize = AcidText.body) }, onClick = {
                         menu = false
                         if (t != fx.type) editor.edit(trackIndex) { tr -> kind.withType(tr, slot, t) }
                     })
@@ -1202,11 +1203,11 @@ private fun SlotBypass(kind: SlotKind, fx: UnitSlot, trackIndex: Int, slot: Int,
     TextButton(
         onClick = toggle,
         contentPadding = PaddingValues(horizontal = 8.dp),
-        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (on) Acid.colors.green else Acid.colors.control),
+        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(toggleFill(on, Acid.colors.green)),
     ) {
         Text(
             stringResource(if (on) Res.string.slot_on else Res.string.slot_bypass),
-            color = if (on) Color.White else Acid.colors.textMid, fontSize = 10.sp, maxLines = 1, softWrap = false,
+            color = toggleInk(on, Acid.colors.green), fontSize = AcidText.caption, maxLines = 1, softWrap = false,
         )
     }
 }
@@ -1257,12 +1258,12 @@ internal fun EffectFormula(text: String, error: String, onSet: (String) -> Unit)
         Text(
             text.ifEmpty { stringResource(Res.string.formula_none) },
             color = if (text.isEmpty()) c.textDim else c.textHi,
-            fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 2,
+            fontSize = AcidText.body, fontFamily = FontFamily.Monospace, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
-        if (error.isNotEmpty()) Text(error, color = c.red, fontSize = 10.sp, maxLines = 2)
+        if (error.isNotEmpty()) Text(error, color = c.red, fontSize = AcidText.caption, maxLines = 2)
         TextButton(onClick = { editing = true }) {
-            Text(stringResource(Res.string.formula_edit), color = c.accent, fontSize = 12.sp)
+            Text(stringResource(Res.string.formula_edit), color = c.accent, fontSize = AcidText.body)
         }
     }
     if (editing) {
@@ -1280,15 +1281,15 @@ internal fun EffectFormula(text: String, error: String, onSet: (String) -> Unit)
                 textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
                 modifier = Modifier.typing() then Modifier.fillMaxWidth(),
             )
-            Text(stringResource(Res.string.formula_examples), color = c.teal, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text(stringResource(Res.string.formula_examples), color = c.teal, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace)
             for ((example, what) in FORMULA_FX_EXAMPLES) {
                 Row(
                     Modifier.fillMaxWidth().clickable { draft = example }.padding(vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(example, color = c.textHi, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                    Text(example, color = c.textHi, fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
                         modifier = Modifier.weight(1f), maxLines = 1)
-                    Text(panelWord(what), color = c.textDim, fontSize = 10.sp, maxLines = 1)
+                    Text(panelWord(what), color = c.textDim, fontSize = AcidText.caption, maxLines = 1)
                 }
             }
         }
@@ -1427,18 +1428,18 @@ private fun SongSlotCell(
     }
     Column(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Acid.colors.card).padding(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = Acid.colors.teal, fontSize = 10.sp)
+            Text(title, color = Acid.colors.teal, fontSize = AcidText.caption)
             TextButton(onClick = { menu = true }) {
-                Text(stringResource(Res.string.slot_menu, if (fx.isEmpty) stringResource(Res.string.slot_none) else fx.type), color = Acid.colors.accent, fontSize = 12.sp)
+                Text(stringResource(Res.string.slot_menu, if (fx.isEmpty) stringResource(Res.string.slot_none) else fx.type), color = Acid.colors.accent, fontSize = AcidText.body)
             }
             val menuScroll = rememberScrollState()
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 ScaledMenu(menuScroll) {
-                    DropdownMenuItem(text = { Text(stringResource(Res.string.slot_none), fontSize = 12.sp) }, onClick = {
+                    DropdownMenuItem(text = { Text(stringResource(Res.string.slot_none), fontSize = AcidText.body) }, onClick = {
                         menu = false
                         editor.editSong { s -> withType(s, slot, "") }
                     })
-                    for (t in types) DropdownMenuItem(text = { Text(t, fontSize = 12.sp) }, onClick = {
+                    for (t in types) DropdownMenuItem(text = { Text(t, fontSize = AcidText.body) }, onClick = {
                         menu = false
                         if (t != fx.type) editor.editSong { s -> withType(s, slot, t) }
                     })
@@ -1477,13 +1478,13 @@ private fun SongSlotCell(
 private fun BypassChip(on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.height(30.dp).clip(RoundedCornerShape(4.dp))
-            .background(if (on) Acid.colors.green else Acid.colors.control)
+            .background(toggleFill(on, Acid.colors.green))
             .clickable(onClick = onClick).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             stringResource(if (on) Res.string.slot_on else Res.string.slot_bypass),
-            color = if (on) Color.White else Acid.colors.textMid, fontSize = 10.sp, maxLines = 1, softWrap = false,
+            color = toggleInk(on, Acid.colors.green), fontSize = AcidText.caption, maxLines = 1, softWrap = false,
         )
     }
 }

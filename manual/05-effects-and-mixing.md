@@ -334,7 +334,7 @@ A tuning is counted from the song's **root**. The root's own note in the middle
 of the keyboard keeps its usual pitch, so an A tuning leaves A at 440 and the
 rest move around it. Change the root and the tuning follows.
 
-A track can have its own tuning in its settings (hold the track's name), where
+A track can have its own tuning in its settings (tap the track's name), where
 **song** means it uses the song's. Drum machines always play in equal
 temperament.
 
@@ -348,7 +348,7 @@ Swing moves the offbeats later without changing the order of notes, so a
 loosely played part swings along with everything else.
 
 A track can have its own swing, like swung drums over a straight bass. Set it in
-the track's settings by holding the track's name.
+the track's settings by tapping the track's name.
 
 What you record is stored straight. When you play against a swung song, the
 swing is taken back out before the notes are written, so the roll shows where

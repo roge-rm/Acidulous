@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -416,10 +417,10 @@ private fun LatchChip(on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val c = Acid.colors
     Box(
         modifier.height(LocalChipH.current).clip(RoundedCornerShape(4.dp))
-            .background(if (on) c.accent.copy(alpha = 0.25f) else c.raised).clickable(onClick = onClick)
+            .background(toggleFill(on, c.accent)).clickable(onClick = onClick)
             .button(stringResource(Res.string.perform_latch), stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off)),
         contentAlignment = Alignment.Center,
-    ) { Text(stringResource(Res.string.perform_latch), color = if (on) c.accent else c.textMid, fontSize = chipText()) }
+    ) { Text(stringResource(Res.string.perform_latch), color = toggleInk(on, c.accent), fontSize = chipText()) }
 }
 
 /**
@@ -433,7 +434,7 @@ private fun TrackMute(name: String, colour: Color, muted: Boolean, waiting: Bool
     val shape = RoundedCornerShape(4.dp)
     Row(
         modifier.clip(shape)
-            .background(if (muted) c.red.copy(alpha = 0.25f) else c.raised)
+            .background(toggleFill(muted, c.red))
             .then(if (waiting != null) Modifier.border(2.dp, if (waiting) c.red else c.textMid, shape) else Modifier)
             .clickable(onClick = onClick)
             .button(
@@ -490,11 +491,11 @@ private fun LengthStrip(labels: List<String>, held: Int, latch: Boolean, modifie
         labels.forEachIndexed { i, label ->
             val on = held == i + 1
             Box(
-                Modifier.weight(1f).fillMaxHeight().background(if (on) c.accent.copy(alpha = 0.35f) else c.raised)
+                Modifier.weight(1f).fillMaxHeight().background(toggleFill(on, c.accent))
                     // A double tap holds it, another releases it.
                     .choice(stringResource(Res.string.a11y_named, name, label), on) { cb(if (on) 0 else i + 1) },
                 contentAlignment = Alignment.Center,
-            ) { Text(label, color = if (on) c.accent else c.textMid, fontSize = 12.sp, maxLines = 1, softWrap = false) }
+            ) { Text(label, color = toggleInk(on, c.accent), fontSize = AcidText.body, maxLines = 1, softWrap = false) }
         }
     }
 }
@@ -507,7 +508,7 @@ private fun HoldPad(label: String, on: Boolean, latch: Boolean, colour: Color, m
     val current by rememberUpdatedState(on)
     val latched by rememberUpdatedState(latch)
     Box(
-        modifier.clip(RoundedCornerShape(6.dp)).background(if (on) colour.copy(alpha = 0.3f) else c.raised)
+        modifier.clip(RoundedCornerShape(6.dp)).background(toggleFill(on, colour))
             .button(if (band.isEmpty()) label else "$label, $band", stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off), onClick = { cb(!current) })
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -526,7 +527,7 @@ private fun HoldPad(label: String, on: Boolean, latch: Boolean, colour: Color, m
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, color = if (on) colour else c.textMid, fontSize = 13.sp)
+            Text(label, color = toggleInk(on, colour), fontSize = 13.sp)
             if (band.isNotEmpty()) Text(band, color = c.textDim, fontSize = 9.sp, maxLines = 1, softWrap = false)
         }
     }
@@ -584,8 +585,8 @@ private fun XyPad(
                 drawCircle(c.accent, radius = 14.dp.toPx(), center = Offset(f.x * size.width, (1f - f.y) * size.height))
             }
         }
-        Text(left, color = c.textDim, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp))
-        Text(right, color = c.textDim, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp))
-        Text(up, color = c.textDim, fontSize = 10.sp, modifier = Modifier.align(Alignment.TopCenter).padding(6.dp))
+        Text(left, color = c.textDim, fontSize = AcidText.caption, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp))
+        Text(right, color = c.textDim, fontSize = AcidText.caption, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp))
+        Text(up, color = c.textDim, fontSize = AcidText.caption, modifier = Modifier.align(Alignment.TopCenter).padding(6.dp))
     }
 }

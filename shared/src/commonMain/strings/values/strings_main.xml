@@ -84,7 +84,7 @@
     <string name="main_play_on">Play on from here</string>
     <string name="main_freeze_scene">Freeze scene (%d)</string>
     <string name="main_thaw_scene">Thaw scene (%d)</string>
-    <string name="main_insert_after">Insert after</string>
+    <string name="main_insert_after">Insert scene after</string>
     <string name="main_duplicate">Duplicate</string>
     <string name="main_move_left">Move left</string>
     <string name="main_move_right">Move right</string>

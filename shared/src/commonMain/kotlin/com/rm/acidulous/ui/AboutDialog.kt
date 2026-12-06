@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -155,11 +156,11 @@ private fun LicenceTextDialog(licence: Licence, onDismiss: () -> Unit) {
             AppHost.current.licenceText(licence.asset) ?: missing
         }
     }
-    PlainDialog(licence.title, onDismiss = onDismiss, dismissLabel = stringResource(Res.string.close), spacing = 0.dp) {
+    PlainDialog(licence.title, onDismiss = onDismiss, dismissLabel = stringResource(Res.string.done), spacing = 0.dp) {
         Text(
             text ?: "",
             color = Acid.colors.textMid,
-            fontSize = 10.sp,
+            fontSize = AcidText.caption,
             lineHeight = 14.sp,
             fontFamily = FontFamily.Monospace,
         )
@@ -169,5 +170,5 @@ private fun LicenceTextDialog(licence: Licence, onDismiss: () -> Unit) {
 /** A paragraph. This window has more of them than the rest of the app. */
 @Composable
 private fun Body(text: String) {
-    Text(text, color = Acid.colors.textDim, fontSize = 12.sp, lineHeight = 17.sp)
+    Text(text, color = Acid.colors.textDim, fontSize = AcidText.body, lineHeight = 17.sp)
 }

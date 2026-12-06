@@ -101,4 +101,6 @@
     <string name="patch_beyond">beyond the automatable two dozen</string>
     <string name="patch_cut">cut</string>
     <string name="patch_add_title">Add a module</string>
+    <string name="edit_back_song">song</string>
+    <string name="patch_back">back</string>
 </resources>

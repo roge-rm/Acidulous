@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import androidx.compose.foundation.Canvas
@@ -237,7 +238,7 @@ fun Waveform(
         if (shape.isEmpty() && empty.isNotEmpty()) {
             Text(
                 empty,
-                color = c.textDim, fontSize = 12.sp,
+                color = c.textDim, fontSize = AcidText.body,
                 modifier = Modifier.align(Alignment.Center),
             )
         }

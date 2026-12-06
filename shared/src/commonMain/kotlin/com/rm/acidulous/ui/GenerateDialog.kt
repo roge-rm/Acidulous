@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import androidx.compose.foundation.layout.Arrangement
@@ -189,7 +190,7 @@ private fun RhythmPage(drums: Boolean, voices: List<DrumVoice>, spelling: Map<In
         // The resulting pattern, one character per step.
         Text(
             Generate.euclid(e.hits, e.steps, e.rotate).joinToString("") { if (it) "x" else "·" },
-            color = Acid.colors.accent, fontFamily = FontFamily.Monospace, fontSize = 14.sp,
+            color = Acid.colors.accent, fontFamily = FontFamily.Monospace, fontSize = AcidText.title,
             modifier = Modifier.cardLine().padding(vertical = 8.dp), textAlign = TextAlign.Center, maxLines = 1,
         )
         Card(stringResource(Res.string.generate_note)) {

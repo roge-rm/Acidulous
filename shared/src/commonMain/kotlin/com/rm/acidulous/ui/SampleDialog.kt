@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import androidx.compose.foundation.Canvas
@@ -114,20 +115,20 @@ fun SampleDialog(
         ) {
             Text(
                 name,
-                color = c.textHi, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                color = c.textHi, fontFamily = FontFamily.Monospace, fontSize = AcidText.body,
                 modifier = Modifier.weight(1f), maxLines = 1,
             )
             TextButton(
                 onClick = { NativeEngine.noteOn(trackIndex, 36 + pad, 110) },
-            ) { Text(stringResource(Res.string.pad_play), color = c.accent, fontSize = 12.sp) }
+            ) { Text(stringResource(Res.string.pad_play), color = c.accent, fontSize = AcidText.body) }
             TextButton(onClick = {
                 if (startDef != null) b.set(startDef.name, startDef.unmap(0f))
                 if (endDef != null) b.set(endDef.name, endDef.unmap(1f))
-            }) { Text(stringResource(Res.string.pad_all), color = c.accent, fontSize = 12.sp) }
+            }) { Text(stringResource(Res.string.pad_all), color = c.accent, fontSize = AcidText.body) }
             // Only shown when zoomed, so there's always a way back out.
             if (zoomed) {
                 TextButton(onClick = { viewFrom = 0.0; viewSpan = 1.0 }) {
-                    Text(stringResource(Res.string.pad_fit), color = c.teal, fontSize = 12.sp)
+                    Text(stringResource(Res.string.pad_fit), color = c.teal, fontSize = AcidText.body)
                 }
             }
         }
@@ -156,17 +157,17 @@ fun SampleDialog(
         ) {
             val from = min(start, end)
             val to = max(start, end)
-            Text(stringResource(Res.string.pad_start, from * seconds), color = c.textDim, fontSize = 11.sp,
+            Text(stringResource(Res.string.pad_start, from * seconds), color = c.textDim, fontSize = AcidText.label,
                  fontFamily = FontFamily.Monospace)
-            Text(stringResource(Res.string.pad_end, to * seconds), color = c.textDim, fontSize = 11.sp,
+            Text(stringResource(Res.string.pad_end, to * seconds), color = c.textDim, fontSize = AcidText.label,
                  fontFamily = FontFamily.Monospace)
-            Text(stringResource(Res.string.pad_plays, (to - from) * seconds), color = c.textHi, fontSize = 11.sp,
+            Text(stringResource(Res.string.pad_plays, (to - from) * seconds), color = c.textHi, fontSize = AcidText.label,
                  fontFamily = FontFamily.Monospace)
             if (zoomed) {
                 // Zoom as a multiple, and how many seconds are on screen.
                 Text(
                     "×%.0f · %.3fs".format(1.0 / viewSpan, viewSpan * seconds),
-                    color = c.teal, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                    color = c.teal, fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
                 )
             }
         }

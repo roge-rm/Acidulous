@@ -37,7 +37,7 @@ Tap the title at the top of the editor for a list of the song's tracks, and
 under it this track's clips by scene. Pick one to open it. An empty clip opens
 empty, as on the song grid, and nothing is made until you edit it. **Ctrl+[**
 and **Ctrl+]** open the previous and next scene, and **Shift+[** and
-**Shift+]** the previous and next track. The **◀** at the left goes back to the
+**Shift+]** the previous and next track. **song** at the left goes back to the
 song.
 
 ## Select mode

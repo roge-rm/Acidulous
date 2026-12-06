@@ -10,8 +10,8 @@ the next scene starts.
 
 - Tap a scene's header to start there. With **⟳** that scene repeats, and with
   **⇥ end** the song plays on from it to the end and stops.
-- Hold a scene's header for its menu: settings, rename, insert, duplicate, delete and
-  move left or right.
+- Hold a scene's header for its menu: settings, rename, insert scene after,
+  duplicate, delete and move left or right (not at the ends).
 - Tap the loop button at the left of the bottom bar to loop the whole song or
   just the current scene. Hold it to choose **⟳** to loop forever or **⇥ end**
   to play through once and stop.
@@ -32,7 +32,8 @@ the next scene starts.
 ### A scene's tempo
 
 In a scene's settings, **tempo** can follow the song or be the scene's own,
-either jumping in when the scene starts or gliding in over its first bar.
+either jumping in when the scene starts or gliding in over its first bar. Its bpm
+and the ramp's **to** are typed or stepped like the song's tempo.
 
 **Ramp at end** changes the tempo to the bpm set by **to** over the last bars
 set by **over**, so you can slow down into the next scene or speed up across a
@@ -42,8 +43,8 @@ MIDI export writes it as a tempo change on every beat.
 
 ## Tracks
 
-Tap a track's name for its menu: change machine, settings, rename, freeze,
-duplicate and delete. Hold the name, or pick **Settings…**, for the track's
+Hold a track's name for its menu: change machine, settings, rename, freeze,
+duplicate and delete. Tap the name, or pick **Settings…**, for the track's
 settings:
 
 - **name** and **colour**. Otherwise a track's colour comes from where it sits.
@@ -56,7 +57,7 @@ settings:
 - **swing** - the song's, or the track's own amount.
 - **midi out** and **channel** - **off**, **both** (the machine and the
   hardware) or **only** (just the hardware).
-- **output** - the master or one of the mixer's groups.
+- **output** - the master or one of the mixer's groups. On the mixer strip it's a menu.
 
 The last two are also on the track's mixer strip.
 

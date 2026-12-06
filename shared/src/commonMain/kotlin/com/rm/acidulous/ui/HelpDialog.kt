@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -101,7 +102,7 @@ private fun ManualLine(block: ManualBlock) {
         ManualKind.Heading -> Text(
             words,
             color = c.teal,
-            fontSize = 11.sp,
+            fontSize = AcidText.label,
             fontFamily = FontFamily.Monospace,
             modifier = Modifier.padding(top = 6.dp),
         )
@@ -110,20 +111,20 @@ private fun ManualLine(block: ManualBlock) {
         ManualKind.Subheading -> Text(
             words,
             color = c.text,
-            fontSize = 12.sp,
+            fontSize = AcidText.body,
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
             modifier = Modifier.padding(top = 4.dp),
         )
-        ManualKind.Para -> Text(text, color = c.textMid, fontSize = 12.sp, lineHeight = 17.sp)
+        ManualKind.Para -> Text(text, color = c.textMid, fontSize = AcidText.body, lineHeight = 17.sp)
         // The bullet has its own column so wrapped lines line up under the
         // text.
         ManualKind.Bullet -> Row(Modifier.fillMaxWidth()) {
-            Text("·", color = c.textDim, fontSize = 12.sp, modifier = Modifier.width(14.dp))
-            Text(text, color = c.textMid, fontSize = 12.sp, lineHeight = 17.sp)
+            Text("·", color = c.textDim, fontSize = AcidText.body, modifier = Modifier.width(14.dp))
+            Text(text, color = c.textMid, fontSize = AcidText.body, lineHeight = 17.sp)
         }
         ManualKind.Step -> Row(Modifier.fillMaxWidth()) {
-            Text("–", color = c.textDim, fontSize = 12.sp, modifier = Modifier.width(14.dp))
-            Text(text, color = c.textMid, fontSize = 12.sp, lineHeight = 17.sp)
+            Text("–", color = c.textDim, fontSize = AcidText.body, modifier = Modifier.width(14.dp))
+            Text(text, color = c.textMid, fontSize = AcidText.body, lineHeight = 17.sp)
         }
     }
 }

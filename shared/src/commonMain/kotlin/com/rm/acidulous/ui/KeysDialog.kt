@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -86,7 +87,7 @@ fun KeysDialog(onDismiss: () -> Unit) {
                     for ((code, name) in Pad.BUTTONS) {
                         val job = Pad.jobOf(code) ?: Pad.Job.Nothing
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(name, color = c.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Text(name, color = c.text, fontSize = AcidText.body, modifier = Modifier.weight(1f))
                             KeyChip(
                                 text = jobName(job),
                                 waiting = choosing == code,
@@ -106,7 +107,7 @@ fun KeysDialog(onDismiss: () -> Unit) {
                             val chords = bindings[action].orEmpty()
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    stringResource(action.label), color = c.text, fontSize = 12.sp,
+                                    stringResource(action.label), color = c.text, fontSize = AcidText.body,
                                     modifier = Modifier.weight(1f),
                                 )
                                 for (slot in 0 until 2) {
@@ -128,7 +129,7 @@ fun KeysDialog(onDismiss: () -> Unit) {
                             }
                             // Shown under the row just pressed.
                             moved?.takeIf { it.first == action }?.let { (_, from) ->
-                                Text(stringResource(Res.string.keys_moved, stringResource(from.label)), color = c.accent, fontSize = 11.sp)
+                                Text(stringResource(Res.string.keys_moved, stringResource(from.label)), color = c.accent, fontSize = AcidText.label)
                             }
                         }
                     }
@@ -174,7 +175,7 @@ private fun KeyChip(
 ) {
     val c = Acid.colors
     Text(
-        text, color = if (waiting) c.onAccent else c.accent, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+        text, color = if (waiting) c.onAccent else c.accent, fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
         modifier = Modifier.width(if (wide) 160.dp else 104.dp).clip(RoundedCornerShape(4.dp))
             .background(if (waiting) c.accent else c.control)
             .clickable(onClick = onClick)

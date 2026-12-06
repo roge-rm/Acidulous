@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import androidx.compose.foundation.Canvas
@@ -81,7 +82,7 @@ fun TunerStrip(hz: Float, modifier: Modifier = Modifier) {
             Text(
                 if (reading == null) "" else "%.1f Hz   %+d".format(reading.hz, reading.cents.roundToInt()),
                 color = c.textDim,
-                fontSize = 10.sp,
+                fontSize = AcidText.caption,
                 fontFamily = FontFamily.Monospace,
             )
         }

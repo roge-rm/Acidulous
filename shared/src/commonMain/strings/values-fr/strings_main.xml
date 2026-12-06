@@ -84,7 +84,7 @@
     <string name="main_play_on">Jouer à partir d’ici</string>
     <string name="main_freeze_scene">Figer la scène (%d)</string>
     <string name="main_thaw_scene">Défiger la scène (%d)</string>
-    <string name="main_insert_after">Insérer après</string>
+    <string name="main_insert_after">Insérer une scène après</string>
     <string name="main_duplicate">Dupliquer</string>
     <string name="main_move_left">Déplacer à gauche</string>
     <string name="main_move_right">Déplacer à droite</string>

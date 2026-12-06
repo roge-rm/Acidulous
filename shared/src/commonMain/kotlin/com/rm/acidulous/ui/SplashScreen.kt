@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -62,7 +63,7 @@ fun SplashScreen(modifier: Modifier = Modifier) {
             Text(
                 version,
                 color = Acid.colors.textMid,
-                fontSize = 14.sp,
+                fontSize = AcidText.title,
                 fontFamily = FontFamily.Monospace,
             )
         }

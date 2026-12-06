@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.System
 
 import com.rm.acidulous.util.format
@@ -145,9 +146,9 @@ fun SceneSettingsDialog(
             WindowCard(stringResource(Res.string.scene_tempo)) {
                 SwitchGrid(stringResource(Res.string.scene_tempo_from), stringArrayResource(Res.array.scene_tempo_from_choices).toList(), if (ownTempo) 1 else 0) { ownTempo = it == 1 }
                 if (ownTempo) {
-                    // Whole bpm, only set when the knob moves, so a scene
-                    // saved at 72.5 keeps it until you turn it.
-                    CountKnob(stringResource(Res.string.scene_bpm), bpm.roundToInt(), 40..240, "%.0f".format(bpm), PanelAmber) { bpm = it.toFloat() }
+                    // The song tempo's field, so a scene saved at 72.5 keeps it
+                    // until you change it.
+                    BpmRow(bpm, stringResource(Res.string.scene_bpm)) { bpm = it }
                     SwitchGrid(stringResource(Res.string.scene_change), stringArrayResource(Res.array.scene_change_choices).toList(), if (smooth) 1 else 0) { smooth = it == 1 }
                 }
                 // A tempo change on the scene's last pass: slowing into the
@@ -157,7 +158,7 @@ fun SceneSettingsDialog(
                     ramp = if (it == 1) (ramp ?: com.rm.acidulous.model.TempoRamp((start * 0.75f).roundToInt().toFloat(), minOf(2, bars))) else null
                 }
                 ramp?.let { r ->
-                    CountKnob(stringResource(Res.string.scene_ramp_to), r.toBpm.roundToInt(), 40..240, "%.0f".format(r.toBpm), PanelAmber) { ramp = r.copy(toBpm = it.toFloat()) }
+                    BpmRow(r.toBpm, stringResource(Res.string.scene_ramp_to)) { ramp = r.copy(toBpm = it) }
                     val most = bars.coerceAtLeast(1)
                     CountKnob(
                         stringResource(Res.string.scene_ramp_over), r.bars.coerceIn(1, most), 1..most,
@@ -269,7 +270,7 @@ fun ClipSettingsDialog(
             Text(
                 if (offTempo) stringResource(Res.string.clip_stale_note, frozen.bpm, tempo)
                 else stringResource(Res.string.clip_outdated_note),
-                color = com.rm.acidulous.ui.theme.Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+                color = com.rm.acidulous.ui.theme.Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
             )
         }
     }
@@ -283,7 +284,7 @@ fun ClipSettingsDialog(
         ) {
             Text(
                 stringResource(Res.string.clip_paste_note, ClipClipboard.from),
-                color = com.rm.acidulous.ui.theme.Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+                color = com.rm.acidulous.ui.theme.Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
             )
         }
     }
@@ -345,8 +346,8 @@ fun MachinePickerDialog(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            Text(stringResource(Res.string.picker_machine_none), color = if (on) c.accent else c.text, fontSize = 14.sp)
-                            Text(none, color = c.textDim, fontSize = 11.sp, maxLines = 2)
+                            Text(stringResource(Res.string.picker_machine_none), color = if (on) c.accent else c.text, fontSize = AcidText.title)
+                            Text(none, color = c.textDim, fontSize = AcidText.label, maxLines = 2)
                         }
                     }
                     for (type in types) {
@@ -359,10 +360,10 @@ fun MachinePickerDialog(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            Text(type, color = if (on) c.accent else c.text, fontSize = 14.sp)
+                            Text(type, color = if (on) c.accent else c.text, fontSize = AcidText.title)
                             Text(
                                 com.rm.acidulous.model.MachineUi.describe(type)?.let { stringResource(it) }.orEmpty(),
-                                color = c.textDim, fontSize = 11.sp, maxLines = 2,
+                                color = c.textDim, fontSize = AcidText.label, maxLines = 2,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
                         }
@@ -377,7 +378,7 @@ fun MachinePickerDialog(
 fun PickerDialog(title: String, options: List<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     PlainDialog(title = title, onDismiss = onDismiss, spacing = 6.dp) {
         if (options.isEmpty()) {
-            Text(stringResource(Res.string.picker_empty), color = com.rm.acidulous.ui.theme.Acid.colors.textDim, fontSize = 12.sp)
+            Text(stringResource(Res.string.picker_empty), color = com.rm.acidulous.ui.theme.Acid.colors.textDim, fontSize = AcidText.body)
         }
         for (o in options) DialogRow(mark = "·", name = o) { onPick(o) }
     }
@@ -448,13 +449,13 @@ internal fun SliderSection(
     val c = com.rm.acidulous.ui.theme.Acid.colors
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, color = c.teal, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-            Text(value, color = c.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Text(title, color = c.teal, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace)
+            Text(value, color = c.accent, fontSize = AcidText.body, fontFamily = FontFamily.Monospace)
         }
         // Tight line spacing, since these lines make up most of a settings
         // page.
         if (note.isNotEmpty()) {
-            Text(note, color = c.textDim, fontSize = 11.sp, lineHeight = 14.sp)
+            Text(note, color = c.textDim, fontSize = AcidText.label, lineHeight = 14.sp)
         }
         // Tick marks only when there are few enough to count. Eight stops
         // help, two hundred are just a dotted line.
@@ -606,7 +607,7 @@ private fun TempoPage(
     // since a knob over two hundred values can't land on one exactly.
     WindowCards {
         WindowCard(stringResource(Res.string.tempo_tempo)) {
-            BpmRow(bpm, onBpm)
+            BpmRow(bpm, onBpm = onBpm)
             TapTempo(onBpm)
         }
         WindowCard(stringResource(Res.string.tempo_bar)) {
@@ -895,7 +896,7 @@ internal val LocalDialogHeaderRow = androidx.compose.runtime.compositionLocalOf 
  * the next one.
  */
 @Composable
-private fun BpmRow(bpm: Float, onBpm: (Float) -> Unit) {
+private fun BpmRow(bpm: Float, label: String = stringResource(Res.string.tempo_bpm), onBpm: (Float) -> Unit) {
     val c = com.rm.acidulous.ui.theme.Acid.colors
     // What's been typed, kept separately so a half-finished number ("1", or
     // an empty field mid-delete) doesn't become the tempo and snap the field
@@ -906,7 +907,7 @@ private fun BpmRow(bpm: Float, onBpm: (Float) -> Unit) {
     val latest by androidx.compose.runtime.rememberUpdatedState(bpm)
     val onDrag by androidx.compose.runtime.rememberUpdatedState(onBpm)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(Res.string.tempo_bpm), color = c.textDim, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+        Text(label, color = c.textDim, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             StepButton("\u2212", stringResource(Res.string.a11y_tempo_down)) { onBpm(stepBpm(latest, -1, it)) }
             OutlinedTextField(
@@ -1497,12 +1498,12 @@ private fun TallestOf(selected: Int, pages: List<@Composable () -> Unit>, spacin
 internal fun Section(title: String, note: String = "", content: @Composable () -> Unit) {
     val c = com.rm.acidulous.ui.theme.Acid.colors
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, color = c.teal, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        Text(title, color = c.teal, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace)
         androidx.compose.foundation.layout.FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) { content() }
-        if (note.isNotEmpty()) Text(note, color = c.textDim, fontSize = 11.sp, lineHeight = 14.sp)
+        if (note.isNotEmpty()) Text(note, color = c.textDim, fontSize = AcidText.label, lineHeight = 14.sp)
     }
 }
 
@@ -1515,9 +1516,9 @@ internal fun ListSection(
 ) {
     val c = com.rm.acidulous.ui.theme.Acid.colors
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, color = c.teal, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        Text(title, color = c.teal, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace)
         content()
-        if (note.isNotEmpty()) Text(note, color = c.textDim, fontSize = 11.sp, lineHeight = 14.sp)
+        if (note.isNotEmpty()) Text(note, color = c.textDim, fontSize = AcidText.label, lineHeight = 14.sp)
     }
 }
 
@@ -1552,7 +1553,7 @@ internal fun Choice(
                 on -> c.onAccent
                 else -> c.textMid
             },
-            fontSize = 12.sp,
+            fontSize = AcidText.body,
             fontFamily = FontFamily.Monospace,
         )
     }
@@ -1588,21 +1589,21 @@ internal fun DialogRow(
     ) {
         Text(mark, color = c.accent, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp).silent())
         Column(Modifier.weight(1f)) {
-            Text(name, color = if (on) c.accent else c.text, fontSize = 14.sp, maxLines = 1,
+            Text(name, color = if (on) c.accent else c.text, fontSize = AcidText.title, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (under.isNotEmpty()) {
-                Text(under, color = c.textDim, fontSize = 11.sp, maxLines = 1,
+                Text(under, color = c.textDim, fontSize = AcidText.label, maxLines = 1,
                     fontFamily = if (monoUnder) FontFamily.Monospace else FontFamily.Default,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
         if (trailing.isNotEmpty()) {
-            Text(trailing, color = if (on) c.teal else c.textDim, fontSize = 10.sp)
+            Text(trailing, color = if (on) c.teal else c.textDim, fontSize = AcidText.caption)
         }
         if (onShare != null) {
             val said = stringResource(Res.string.a11y_share_patch, name)
             Text(
-                shareLabel, color = c.accent, fontSize = 12.sp,
+                shareLabel, color = c.accent, fontSize = AcidText.body,
                 modifier = Modifier.clip(RoundedCornerShape(4.dp))
                     .clickable(onClick = onShare)
                     .button(said, onClick = onShare, keyFocus = false)
@@ -1617,7 +1618,7 @@ internal fun DialogRow(
                     .clickable(onClick = onRemove)
                     .button(said, onClick = onRemove, keyFocus = false),
                 contentAlignment = Alignment.Center,
-            ) { Text("✕", color = c.red, fontSize = 14.sp) }
+            ) { Text("✕", color = c.red, fontSize = AcidText.title) }
         }
     }
 }
@@ -1626,7 +1627,7 @@ internal fun DialogRow(
 @Composable
 internal fun Readout(text: String, good: Boolean = false) {
     val c = com.rm.acidulous.ui.theme.Acid.colors
-    Text(text, color = if (good) c.teal else c.textDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+    Text(text, color = if (good) c.teal else c.textDim, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace)
 }
 
 /**

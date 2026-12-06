@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.io.*
 
 import com.rm.acidulous.util.Math
@@ -137,7 +138,7 @@ fun RecorderDialog(
         // While recording it won't close on a tap outside, so a take can't be
         // lost by accident.
         onDismiss = { if (!recording) onDismiss() },
-        dismissLabel = stringResource(if (recording) Res.string.sound_recording_button else Res.string.close),
+        dismissLabel = stringResource(if (recording) Res.string.sound_recording_button else Res.string.done),
         spacing = 6.dp,
         pageNames = stringArrayResource(Res.array.sound_tabs).toList().let {
             if (inputPage) listOf(it[0], stringResource(Res.string.sound_tab_input)) + it.drop(1) else it
@@ -266,7 +267,7 @@ private fun RecordPage(setup: InputSetup, withInput: Boolean, samples: File, edi
     ) {
         OutlinedTextField(
             value = name, onValueChange = { name = it }, singleLine = true,
-            label = { Text(stringResource(Res.string.sound_name), fontSize = 11.sp) },
+            label = { Text(stringResource(Res.string.sound_name), fontSize = AcidText.label) },
             modifier = Modifier.typing() then Modifier.weight(1f), enabled = !recording,
         )
         Button(
@@ -317,24 +318,24 @@ private fun RecordPage(setup: InputSetup, withInput: Boolean, samples: File, edi
     if (recording) {
         Text(
             stringResource(Res.string.sound_recording, seconds, peak),
-            color = c.red, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+            color = c.red, fontSize = AcidText.body, fontFamily = FontFamily.Monospace,
         )
         if (NativeEngine.captureOverflowed) {
-            Text(stringResource(Res.string.sound_overflowed), color = c.accent, fontSize = 10.sp)
+            Text(stringResource(Res.string.sound_overflowed), color = c.accent, fontSize = AcidText.caption)
         }
         if (NativeEngine.captureDeaf) {
-            Text(stringResource(Res.string.sound_deaf), color = c.red, fontSize = 10.sp)
+            Text(stringResource(Res.string.sound_deaf), color = c.red, fontSize = AcidText.caption)
         }
     } else if (message.isNotEmpty()) {
-        Text(message, color = c.textDim, fontSize = 11.sp)
+        Text(message, color = c.textDim, fontSize = AcidText.label)
     }
 
     // The one setting that can't wait: the button above is disabled without
     // it, so the explanation has to be visible.
     if (fromInput && !havePermission) {
-        Text(stringResource(Res.string.sound_permission), color = c.red, fontSize = 11.sp)
+        Text(stringResource(Res.string.sound_permission), color = c.red, fontSize = AcidText.label)
         TextButton(onClick = { permissions.ask(Permissions.RECORD_AUDIO) }) {
-            Text(stringResource(Res.string.sound_allow), color = c.accent, fontSize = 12.sp)
+            Text(stringResource(Res.string.sound_allow), color = c.accent, fontSize = AcidText.body)
         }
     }
 
@@ -408,7 +409,7 @@ private fun EditPage(file: File?, samples: File, onSaved: (File) -> Unit) {
     if (file == null) {
         Text(
             stringResource(Res.string.sound_edit_none),
-            color = c.textDim, fontSize = 12.sp,
+            color = c.textDim, fontSize = AcidText.body,
         )
         return
     }
@@ -499,18 +500,18 @@ private fun EditPage(file: File?, samples: File, onSaved: (File) -> Unit) {
         val playing = playhead >= 0f
         // What's played is the preview, edits and all.
         TextButton(onClick = { if (playing) NativeEngine.auditionFile("") else NativeEngine.auditionPreview() }) {
-            Text(stringResource(if (playing) Res.string.sound_stop else Res.string.sound_play), color = c.accent, fontSize = 12.sp)
+            Text(stringResource(if (playing) Res.string.sound_stop else Res.string.sound_play), color = c.accent, fontSize = AcidText.body)
         }
-        TextButton(onClick = { start = 0f; end = 1f }) { Text(stringResource(Res.string.sound_all), color = c.accent, fontSize = 12.sp) }
+        TextButton(onClick = { start = 0f; end = 1f }) { Text(stringResource(Res.string.sound_all), color = c.accent, fontSize = AcidText.body) }
         // Normalise and reverse apply to the whole file, so they sit up here.
         TextButton(onClick = { normalise = !normalise }) {
-            Text(stringResource(Res.string.sound_norm), color = if (normalise) c.accent else c.textMid, fontSize = 12.sp)
+            Text(stringResource(Res.string.sound_norm), color = if (normalise) c.accent else c.textMid, fontSize = AcidText.body)
         }
         TextButton(onClick = { reverse = !reverse }) {
-            Text(stringResource(Res.string.sound_rev), color = if (reverse) c.accent else c.textMid, fontSize = 12.sp)
+            Text(stringResource(Res.string.sound_rev), color = if (reverse) c.accent else c.textMid, fontSize = AcidText.body)
         }
         if (view.zoomed) {
-            TextButton(onClick = { view = WaveView() }) { Text(stringResource(Res.string.sound_fit), color = c.teal, fontSize = 12.sp) }
+            TextButton(onClick = { view = WaveView() }) { Text(stringResource(Res.string.sound_fit), color = c.teal, fontSize = AcidText.body) }
         }
     }
 
@@ -564,7 +565,7 @@ private fun EditPage(file: File?, samples: File, onSaved: (File) -> Unit) {
         }
     }
 
-    if (message.isNotEmpty()) Text(message, color = c.textDim, fontSize = 11.sp)
+    if (message.isNotEmpty()) Text(message, color = c.textDim, fontSize = AcidText.label)
 
     Row(
         Modifier.fillMaxWidth(),
@@ -573,7 +574,7 @@ private fun EditPage(file: File?, samples: File, onSaved: (File) -> Unit) {
     ) {
         OutlinedTextField(
             value = saveAs, onValueChange = { saveAs = it }, singleLine = true,
-            label = { Text(stringResource(Res.string.sound_save_as), fontSize = 11.sp) },
+            label = { Text(stringResource(Res.string.sound_save_as), fontSize = AcidText.label) },
             modifier = Modifier.typing() then Modifier.weight(1f), enabled = !busy,
         )
         Button(
@@ -603,7 +604,7 @@ private fun EditPage(file: File?, samples: File, onSaved: (File) -> Unit) {
             start = 0f; end = 1f; fadeIn = 0f; fadeOut = 0f; gainDb = 0f
             normalise = false; reverse = false; lowCut = 0f; cutoff = 0f; reso = 0f
             squash = 0f; message = ""
-        }) { Text(stringResource(Res.string.sound_revert), color = c.textMid, fontSize = 12.sp) }
+        }) { Text(stringResource(Res.string.sound_revert), color = c.textMid, fontSize = AcidText.body) }
     }
 }
 
@@ -630,7 +631,7 @@ private fun LibraryPage(
     var renaming by remember { mutableStateOf<File?>(null) }
 
     if (files.isEmpty()) {
-        Text(stringResource(Res.string.sound_library_none), fontSize = 12.sp, color = c.textDim)
+        Text(stringResource(Res.string.sound_library_none), fontSize = AcidText.body, color = c.textDim)
     }
     files.forEach { file ->
         val rel = "samples/${file.name}"
@@ -665,10 +666,10 @@ private fun LibraryPage(
         ) { armed = null; onChoose(file) }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TextButton(onClick = { NativeEngine.auditionFile(file.absolutePath) }) {
-                Text(stringResource(Res.string.sound_play), color = c.accent, fontSize = 11.sp)
+                Text(stringResource(Res.string.sound_play), color = c.accent, fontSize = AcidText.label)
             }
-            TextButton(onClick = { onEdit(file) }) { Text(stringResource(Res.string.sound_edit), color = c.teal, fontSize = 11.sp) }
-            TextButton(onClick = { renaming = file }) { Text(stringResource(Res.string.sound_rename), color = c.textMid, fontSize = 11.sp) }
+            TextButton(onClick = { onEdit(file) }) { Text(stringResource(Res.string.sound_edit), color = c.teal, fontSize = AcidText.label) }
+            TextButton(onClick = { renaming = file }) { Text(stringResource(Res.string.sound_rename), color = c.textMid, fontSize = AcidText.label) }
         }
     }
 

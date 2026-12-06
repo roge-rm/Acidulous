@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import androidx.compose.foundation.Canvas
@@ -196,7 +197,7 @@ fun MiniSlider(
     }
 }
 
-private fun readoutStyle(c: AcidColors) = TextStyle(color = c.textHi, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+private fun readoutStyle(c: AcidColors) = TextStyle(color = c.textHi, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace)
 
 /** A value read out over what's behind it, on a small card. */
 private fun DrawScope.drawReadout(text: TextLayoutResult, at: Offset, c: AcidColors) {
@@ -276,7 +277,7 @@ fun HeaderButton(
             .clickable(enabled = enabled, onClick = onClick)
             .then(if (description != null) Modifier.button(description, state).hint(description) else Modifier),
         contentAlignment = Alignment.Center,
-    ) { Text(glyph, color = color ?: if (enabled) c.text else c.textFaint, fontSize = 14.sp) }
+    ) { Text(glyph, color = color ?: if (enabled) c.text else c.textFaint, fontSize = AcidText.title) }
 }
 
 /** The same, for a control that needs a word rather than a glyph. */

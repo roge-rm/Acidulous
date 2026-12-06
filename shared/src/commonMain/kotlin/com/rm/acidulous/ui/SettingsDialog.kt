@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import kotlin.math.roundToInt
@@ -131,7 +132,7 @@ private fun DisplayTab() {
     // ui/UiScale.kt for the cap.
     val applied = LocalUiScale.current
     if (applied < UiPrefs.uiScale - 0.001f) {
-        Text(stringResource(Res.string.settings_size_capped, applied), color = Acid.colors.textDim, fontSize = 11.sp)
+        Text(stringResource(Res.string.settings_size_capped, applied), color = Acid.colors.textDim, fontSize = AcidText.label)
     }
 }
 
@@ -306,7 +307,7 @@ private fun AudioTab(trackNames: List<String>) {
             // window is the screen's width anyway.
             if (LocalDialogWide.current) {
                 Text(
-                    lines.joinToString("\n"), color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+                    lines.joinToString("\n"), color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
                     minLines = ReadingLines, maxLines = ReadingLines,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.cardLineFull(),
@@ -315,7 +316,7 @@ private fun AudioTab(trackNames: List<String>) {
                 Modifier.cardLine(),
             ) {
                 for (l in lines) {
-                    Text(l, color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.fillMaxWidth())
+                    Text(l, color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp, modifier = Modifier.fillMaxWidth())
                 }
             }
             if (precise) SwitchGrid("peaks", listOf("reset"), -1) {
@@ -344,7 +345,7 @@ private fun AudioTab(trackNames: List<String>) {
             androidx.compose.foundation.layout.Column(Modifier.cardLine()) {
                 for (l in pad) {
                     Text(
-                        l, color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+                        l, color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.fillMaxWidth(),
                     )
                 }

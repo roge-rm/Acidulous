@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -372,11 +373,12 @@ fun BarHoldButton(
             }
         },
         onClick = {},
-        contentPadding = PaddingValues(horizontal = 4.dp),
-        border = BorderStroke(1.dp, if (held) Acid.colors.accent else Acid.colors.line),
+        // The same padding, outline and size as BarButton.
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        border = if (held) BorderStroke(1.dp, Acid.colors.accent) else ButtonDefaults.outlinedButtonBorder,
     ) {
         Text(
-            label, maxLines = 1, softWrap = false, fontSize = 13.sp,
+            label, maxLines = 1, softWrap = false, fontSize = AcidText.body,
             color = if (held) Acid.colors.accent else Color.Unspecified,
         )
     }
@@ -463,9 +465,9 @@ fun BarButton(
         interactionSource = interactions,
     ) {
         if (captioned) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, color = colour, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, lineHeight = 14.sp)
+            Text(label, color = colour, fontSize = AcidText.body, fontFamily = fontFamily, maxLines = 1, lineHeight = 14.sp)
             Text(caption!!, color = Acid.colors.textDim, fontSize = 9.sp, maxLines = 1, softWrap = false, lineHeight = 10.sp)
-        } else Text(label, color = colour, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1)
+        } else Text(label, color = colour, fontSize = AcidText.body, fontFamily = fontFamily, maxLines = 1)
     }
 }
 

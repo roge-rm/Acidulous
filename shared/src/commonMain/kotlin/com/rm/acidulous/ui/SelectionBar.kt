@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,7 +50,7 @@ fun SelectionBar(actions: SelectionActions, hasNotes: Boolean, pasteTick: Int? =
     Row(modifier.clip(shape).background(c.panelAlt).border(1.dp, c.accent, shape)) {
         if (hasNotes) {
             if (actions.count > 0) Box(Modifier.height(40.dp).padding(start = 10.dp, end = 4.dp), contentAlignment = Alignment.Center) {
-                Text(stringResource(Res.string.edit_selected, actions.count), color = Acid.colors.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+                Text(stringResource(Res.string.edit_selected, actions.count), color = Acid.colors.accent, fontSize = AcidText.body, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
             }
             BarKey("✕", stringResource(Res.string.a11y_delete_notes)) { actions.onDelete() }
             BarKey("⎘", stringResource(Res.string.a11y_copy_notes)) { actions.onCopy() }

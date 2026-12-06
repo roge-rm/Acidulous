@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.io.*
 
 import com.rm.acidulous.util.IO
@@ -777,7 +778,7 @@ internal fun PatchPicker(
         TextButton(onClick = { menu = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text(
                 stringResource(Res.string.machine_patch_menu, label),
-                color = Acid.colors.accent, fontSize = 11.sp, maxLines = 1,
+                color = Acid.colors.accent, fontSize = AcidText.label, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = labelMax),
             )
@@ -793,7 +794,7 @@ internal fun PatchPicker(
     val menuScroll = rememberScrollState()
     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
         ScaledMenu(menuScroll) {
-            for (n in patchNames()) DropdownMenuItem(text = { Text(n, fontSize = 12.sp) }, onClick = { menu = false; onLoad(n) })
+            for (n in patchNames()) DropdownMenuItem(text = { Text(n, fontSize = AcidText.body) }, onClick = { menu = false; onLoad(n) })
         }
     }
     if (saving) {
@@ -844,8 +845,7 @@ private fun machineStamp(m: Machine): String {
     return stampOf(m.params) + if (names.isBlank()) "" else names
 }
 
-// The panel palette. Teal is the ordinary control, amber marks the knob that
-// gives a group its character, pink marks drive and output.
+// The panel palette, see the note on AcidColors.pink.
 internal val PanelTeal: Color @Composable get() = Acid.colors.teal
 internal val PanelAmber: Color @Composable get() = Acid.colors.accent
 internal val PanelPink: Color @Composable get() = Acid.colors.pink
@@ -994,7 +994,7 @@ internal fun ToggleSquare(label: String, on: Boolean, modifier: Modifier = Modif
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
-            Text(state, color = if (on) col.onAccent else col.text, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+            Text(state, color = if (on) col.onAccent else col.text, fontSize = AcidText.label, fontFamily = FontFamily.Monospace, maxLines = 1)
         }
         // Where a knob shows its value, so the squares line up with the dials.
         Text(" ", fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
@@ -1022,7 +1022,7 @@ internal fun ButtonSquare(label: String, word: String, lit: Boolean, modifier: M
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                word, color = if (lit) col.onAccent else col.text, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                word, color = if (lit) col.onAccent else col.text, fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
                 maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 6.dp),
             )
         }
@@ -1059,7 +1059,7 @@ internal fun PairSquare(label: String, words: List<String>, idx: Int, modifier: 
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        word, color = if (lit) col.onAccent else col.text, fontSize = 10.sp, fontFamily = FontFamily.Monospace,
+                        word, color = if (lit) col.onAccent else col.text, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace,
                         maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 6.dp),
                     )
                 }
@@ -1153,7 +1153,7 @@ internal fun SwitchGrid(
                         ) {
                             Text(
                                 l, color = if (on) Acid.colors.onAccent else if (live) Acid.colors.textMid else Acid.colors.textFaint,
-                                fontSize = 10.sp, maxLines = 1, softWrap = false,
+                                fontSize = AcidText.caption, maxLines = 1, softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp),
                             )
                         }
@@ -1197,7 +1197,7 @@ internal fun SwitchMenu(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    "$current \u25BE", color = Acid.colors.text, fontSize = 11.sp, maxLines = 1, softWrap = false,
+                    "$current \u25BE", color = Acid.colors.text, fontSize = AcidText.label, maxLines = 1, softWrap = false,
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
             }
@@ -1209,7 +1209,7 @@ internal fun SwitchMenu(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    l, fontSize = 12.sp,
+                                    l, fontSize = AcidText.body,
                                     color = if (on) Acid.colors.accent else Color.Unspecified,
                                     modifier = Modifier.choice(l, on),
                                 )
@@ -1435,7 +1435,7 @@ internal fun SectionChipsStyled(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    l, color = if (on) Color.White else Acid.colors.textMid, fontSize = 10.sp,
+                    l, color = if (on) Color.White else Acid.colors.textMid, fontSize = AcidText.caption,
                     fontFamily = FontFamily.Monospace, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Clip, softWrap = false,
                 )
@@ -1513,7 +1513,7 @@ internal fun SectionChipsScrolling(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    l, color = if (on) Color.White else Acid.colors.textMid, fontSize = 10.sp,
+                    l, color = if (on) Color.White else Acid.colors.textMid, fontSize = AcidText.caption,
                     fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
                 )
             }
@@ -1590,7 +1590,7 @@ private fun PanelActions(vararg actions: Triple<String, Color, () -> Unit>) {
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            label, color = tint, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                            label, color = tint, fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
                             maxLines = 1, softWrap = false,
                             modifier = Modifier.padding(horizontal = 10.dp),
                         )
@@ -1776,7 +1776,7 @@ private fun RefluxPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -1834,7 +1834,7 @@ private fun HexbeatPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -2023,12 +2023,12 @@ private fun ForagePanel(b: ParamBinding, track: Track, pad: Int, onImport: (Int)
     ) {
         Text(
             stringResource(Res.string.kit_clear_note),
-            color = Acid.colors.textMid, fontSize = 12.sp,
+            color = Acid.colors.textMid, fontSize = AcidText.body,
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(Res.string.kit_pad, p + 1), color = hot, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Text(stringResource(Res.string.kit_pad, p + 1), color = hot, fontSize = AcidText.body, fontFamily = FontFamily.Monospace)
             Text(
                 if (info.isEmpty()) (rel?.let { stringResource(Res.string.kit_not_loaded, it) } ?: stringResource(Res.string.kit_no_sample))
                 else stringResource(
@@ -2037,27 +2037,27 @@ private fun ForagePanel(b: ParamBinding, track: Track, pad: Int, onImport: (Int)
                     info.split('|').getOrNull(1)?.toIntOrNull()?.let { "%.2fs".format(it / 48000f) } ?: "",
                     stringResource(if (info.endsWith("|1")) Res.string.kit_stereo_short else Res.string.kit_mono),
                 ),
-                color = Acid.colors.textHi, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f), maxLines = 1,
+                color = Acid.colors.textHi, fontSize = AcidText.label, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f), maxLines = 1,
             )
-            if (rel != null) Text(peakDb, color = Acid.colors.textDim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            if (rel != null) Text(peakDb, color = Acid.colors.textDim, fontSize = AcidText.label, fontFamily = FontFamily.Monospace)
             else if (sliceRel != null && p < (track.machine.settings["slice_count"]?.toIntOrNull() ?: 0)) {
                 val from = b.infoOf(n("start"))?.map(b.value(n("start"))) ?: 0f
                 val to = b.infoOf(n("end"))?.map(b.value(n("end"))) ?: 0f
                 Text(
                     stringResource(Res.string.kit_slice_of, p + 1, track.machine.settings["slice_count"].orEmpty(), from * 100, to * 100),
-                    color = Acid.colors.textDim, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                    color = Acid.colors.textDim, fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
                 )
             }
             // Only per-pad controls here. The three kit-wide ones are in the
             // group row below, since they didn't all fit across a phone.
-            TextButton(onClick = { resetTrim(p); onImport(p) }) { Text(stringResource(Res.string.kit_load), color = hot, fontSize = 11.sp) }
-            TextButton(onClick = { picking = true }) { Text(stringResource(Res.string.kit_samples), color = hot, fontSize = 11.sp) }
+            TextButton(onClick = { resetTrim(p); onImport(p) }) { Text(stringResource(Res.string.kit_load), color = hot, fontSize = AcidText.label) }
+            TextButton(onClick = { picking = true }) { Text(stringResource(Res.string.kit_samples), color = hot, fontSize = AcidText.label) }
             // Only when there's something to trim. An empty pad has no sample
             // to show.
             if (info.isNotEmpty()) {
-                TextButton(onClick = { onOpenSample(p) }) { Text(stringResource(Res.string.kit_edit), color = hot, fontSize = 11.sp) }
+                TextButton(onClick = { onOpenSample(p) }) { Text(stringResource(Res.string.kit_edit), color = hot, fontSize = AcidText.label) }
             }
-            if (rel != null) TextButton(onClick = { resetTrim(p); onClear(p) }) { Text(stringResource(Res.string.kit_clear_pad), color = Acid.colors.textMid, fontSize = 11.sp) }
+            if (rel != null) TextButton(onClick = { resetTrim(p); onClear(p) }) { Text(stringResource(Res.string.kit_clear_pad), color = Acid.colors.textMid, fontSize = AcidText.label) }
         }
         PanelSections(listOf("pad", "macros"), section, { section = it }) { sec ->
             if (sec == 1) {
@@ -2066,7 +2066,7 @@ private fun ForagePanel(b: ParamBinding, track: Track, pad: Int, onImport: (Int)
                         Text(
                             macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                             color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                            fontSize = 12.sp, maxLines = 1,
+                            fontSize = AcidText.body, maxLines = 1,
                         )
                     }
                     val p = "mac${k}_"
@@ -2082,9 +2082,9 @@ private fun ForagePanel(b: ParamBinding, track: Track, pad: Int, onImport: (Int)
             } else {
                 Group("sample") { PanelKnob(b, n("start"), "start"); PanelKnob(b, n("end"), "end"); PanelKnob(b, n("pitch"), "pitch", hot); PanelSwitch(b, n("reverse"), listOf("fwd", "rev"), "reverse"); PanelSwitch(b, n("play"), listOf("once", "loop", "hold"), "play") }
                 Group("amp") { PanelKnob(b, n("decay"), "decay"); PanelKnob(b, n("level"), "level"); PanelKnob(b, n("pan"), "pan"); PanelSwitch(b, n("choke"), listOf("-", "1", "2", "3", "4"), "choke") }
-                Group("tone") { PanelKnob(b, n("cutoff"), "cutoff", hot); PanelKnob(b, n("reso"), "reso", hot); PanelSwitch(b, n("mode"), listOf("lp", "bp"), "mode"); PanelKnob(b, n("crush"), "crush", Acid.colors.pink) }
+                Group("tone") { PanelKnob(b, n("cutoff"), "cutoff", hot); PanelKnob(b, n("reso"), "reso", hot); PanelSwitch(b, n("mode"), listOf("lp", "bp"), "mode"); PanelKnob(b, n("crush"), "crush", PanelPink) }
                 Group("punch") { PanelKnob(b, n("penv"), "pitch env"); PanelKnob(b, n("pdecay"), "decay") }
-                Group("play") { PanelKnob(b, "accent"); PanelKnob(b, "velocity", "vel"); PanelKnob(b, "volume", "volume", hot) }
+                Group("play") { PanelKnob(b, "accent"); PanelKnob(b, "velocity", "vel"); PanelKnob(b, "volume", "volume") }
                 // The kit-wide controls.
                 Group("kit") {
                     PanelActions(
@@ -2136,27 +2136,27 @@ private fun SliceDialog(name: String, onChoose: () -> Unit, onDismiss: () -> Uni
             Text(
                 name.ifEmpty { stringResource(Res.string.slice_no_file) },
                 color = if (name.isEmpty()) Acid.colors.textDim else Acid.colors.textHi,
-                fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                fontSize = AcidText.body, fontFamily = FontFamily.Monospace,
                 modifier = Modifier.weight(1f), maxLines = 1,
             )
             TextButton(onClick = onChoose) {
-                Text(stringResource(if (name.isEmpty()) Res.string.slice_choose else Res.string.slice_change), color = Acid.colors.accent, fontSize = 12.sp)
+                Text(stringResource(if (name.isEmpty()) Res.string.slice_choose else Res.string.slice_change), color = Acid.colors.accent, fontSize = AcidText.body)
             }
         }
-        Text(stringResource(Res.string.slice_where), color = Acid.colors.textDim, fontSize = 11.sp)
+        Text(stringResource(Res.string.slice_where), color = Acid.colors.textDim, fontSize = AcidText.label)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             stringArrayResource(Res.array.slice_modes).forEachIndexed { i, label ->
                 TextButton(onClick = { mode = i }) {
-                    Text(label, color = if (mode == i) Acid.colors.accent else Acid.colors.textMid, fontSize = 12.sp)
+                    Text(label, color = if (mode == i) Acid.colors.accent else Acid.colors.textMid, fontSize = AcidText.body)
                 }
             }
         }
         Text(
             stringResource(if (mode == 0) Res.string.slice_transients_note else Res.string.slice_even_note),
-            color = Acid.colors.textDim, fontSize = 11.sp,
+            color = Acid.colors.textDim, fontSize = AcidText.label,
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(Res.string.slice_count), color = Acid.colors.textDim, fontSize = 11.sp)
+            Text(stringResource(Res.string.slice_count), color = Acid.colors.textDim, fontSize = AcidText.label)
             TextButton(onClick = { count = (count - 1).coerceAtLeast(2) }) {
                 Text("−", color = Acid.colors.accent, fontSize = 15.sp)
             }
@@ -2167,7 +2167,7 @@ private fun SliceDialog(name: String, onChoose: () -> Unit, onDismiss: () -> Uni
         }
         Text(
             stringResource(Res.string.slice_count_note, count),
-            color = Acid.colors.textDim, fontSize = 11.sp,
+            color = Acid.colors.textDim, fontSize = AcidText.label,
         )
     }
 }
@@ -2280,7 +2280,7 @@ private fun TrinityPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -2452,7 +2452,7 @@ private fun RatioPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: S
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -2586,7 +2586,7 @@ private fun ManualPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -2851,7 +2851,7 @@ private fun InputListen() {
             } else {
                 permissions.ask(Permissions.RECORD_AUDIO)
             }
-        }) { Text(stringResource(if (running) Res.string.machine_listening else Res.string.machine_open), color = if (running) PanelTeal else PanelAmber, fontSize = 11.sp) }
+        }) { Text(stringResource(if (running) Res.string.machine_listening else Res.string.machine_open), color = if (running) PanelTeal else PanelAmber, fontSize = AcidText.label) }
         Meter(level, Modifier.width(70.dp).height(8.dp), vertical = false)
     }
 }
@@ -2871,7 +2871,7 @@ private fun CipherPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -3081,7 +3081,7 @@ private fun CumulusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -3222,7 +3222,7 @@ private fun FormulatePanel(b: ParamBinding, track: Track, trackIndex: Int, edito
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -3351,13 +3351,13 @@ private fun FormulaButton(track: Track, error: String, onEdit: () -> Unit) {
         Text(
             text.ifEmpty { stringResource(Res.string.formula_none) },
             color = if (text.isEmpty()) c.textDim else c.textHi,
-            fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 2,
+            fontSize = AcidText.label, fontFamily = FontFamily.Monospace, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
         if (error.isNotEmpty()) {
-            Text(error, color = c.red, fontSize = 10.sp, maxLines = 2)
+            Text(error, color = c.red, fontSize = AcidText.caption, maxLines = 2)
         }
-        TextButton(onClick = onEdit) { Text(stringResource(Res.string.formula_edit), color = Acid.colors.accent, fontSize = 12.sp) }
+        TextButton(onClick = onEdit) { Text(stringResource(Res.string.formula_edit), color = Acid.colors.accent, fontSize = AcidText.body) }
     }
 }
 
@@ -3399,8 +3399,8 @@ private fun FormulaDialog(
                         textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
                         modifier = Modifier.typing() then Modifier.fillMaxWidth(),
                     )
-                    if (error.isNotEmpty()) Text(error, color = c.red, fontSize = 12.sp)
-                    Text(stringResource(Res.string.formula_examples), color = c.teal, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                    if (error.isNotEmpty()) Text(error, color = c.red, fontSize = AcidText.body)
+                    Text(stringResource(Res.string.formula_examples), color = c.teal, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace)
                     Column(
                         Modifier.heightIn(max = 180.dp).verticalScrollWithBar(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -3410,13 +3410,13 @@ private fun FormulaDialog(
                                 Modifier.fillMaxWidth().clickable { formula = example }.padding(vertical = 3.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(example, color = c.textHi, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                                Text(example, color = c.textHi, fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
                                     modifier = Modifier.weight(1f), maxLines = 1)
-                                Text(panelWord(what), color = c.textDim, fontSize = 10.sp, maxLines = 1)
+                                Text(panelWord(what), color = c.textDim, fontSize = AcidText.caption, maxLines = 1)
                             }
                         }
                     }
-                    Text(stringResource(Res.string.formula_tables), color = c.teal, fontSize = 10.sp,
+                    Text(stringResource(Res.string.formula_tables), color = c.teal, fontSize = AcidText.caption,
                         fontFamily = FontFamily.Monospace)
                     androidx.compose.material3.OutlinedTextField(
                         value = arp, onValueChange = { arp = it }, label = { Text(stringResource(Res.string.formula_arp)) },
@@ -3480,7 +3480,7 @@ private fun GenesisPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -3616,10 +3616,10 @@ private fun ResonancePanel(b: ParamBinding, pad: Int, track: Track, trackIndex: 
     val macroNames = (1..8).map { track.machine.settings["macro$it"].orEmpty() }
     PanelSections(listOf("play", "object", "kit", "macros"), section, { section = it }, above = { sec ->
         if (sec == 1) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(Res.string.resonance_object, pd + 1), color = hot, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Text(stringResource(Res.string.resonance_object, pd + 1), color = hot, fontSize = AcidText.body, fontFamily = FontFamily.Monospace)
             Text(
                 stringResource(Res.string.resonance_about),
-                color = Acid.colors.textDim, fontSize = 10.sp, maxLines = 1,
+                color = Acid.colors.textDim, fontSize = AcidText.caption, maxLines = 1,
             )
         }
     }) { sec ->
@@ -3647,7 +3647,7 @@ private fun ResonancePanel(b: ParamBinding, pad: Int, track: Track, trackIndex: 
                     PanelKnob(b, n("bendtime"), "time")
                 }
                 Group("out") {
-                    PanelKnob(b, n("drive"), "drive", Acid.colors.pink)
+                    PanelKnob(b, n("drive"), "drive", PanelPink)
                     PanelKnob(b, n("level"), "level")
                     PanelKnob(b, n("pan"), "pan")
                     PanelKnob(b, n("couple"), "listens", hot)
@@ -3667,7 +3667,7 @@ private fun ResonancePanel(b: ParamBinding, pad: Int, track: Track, trackIndex: 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -3747,7 +3747,7 @@ private fun MoltPanel(
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -3766,12 +3766,12 @@ private fun MoltPanel(
                         Text(
                             sample.substringAfterLast('/').ifEmpty { stringResource(Res.string.machine_no_take) },
                             color = if (sample.isEmpty()) c.textDim else c.textHi,
-                            fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                            fontSize = AcidText.label, fontFamily = FontFamily.Monospace, maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                         Row {
-                            TextButton(onClick = onImport) { Text(stringResource(Res.string.machine_import), color = c.textMid, fontSize = 11.sp) }
-                            TextButton(onClick = { picking = true }) { Text(stringResource(Res.string.machine_samples), color = c.textMid, fontSize = 11.sp) }
+                            TextButton(onClick = onImport) { Text(stringResource(Res.string.machine_import), color = c.textMid, fontSize = AcidText.label) }
+                            TextButton(onClick = { picking = true }) { Text(stringResource(Res.string.machine_samples), color = c.textMid, fontSize = AcidText.label) }
                         }
                     }
                 }
@@ -3880,7 +3880,7 @@ private fun DicePanel(
             if (sec == 3) {
                 Text(
                     stringResource(Res.string.dice_slice, slot + 1),
-                    color = Acid.colors.accent, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                    color = Acid.colors.accent, fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
                     modifier = Modifier.padding(bottom = 2.dp),
                 )
             }
@@ -3895,7 +3895,7 @@ private fun DicePanel(
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -3914,7 +3914,7 @@ private fun DicePanel(
                         Text(
                             sample.substringAfterLast('/').ifEmpty { stringResource(Res.string.machine_no_loop) },
                             color = if (sample.isEmpty()) c.textDim else c.textHi,
-                            fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                            fontSize = AcidText.label, fontFamily = FontFamily.Monospace, maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                         if (shape != null) {
@@ -3925,12 +3925,12 @@ private fun DicePanel(
                                     if (loopBars < 1f) "½" else loopBars.toInt().toString(), kotlin.math.round(loopBpm).toInt(),
                                 ),
                                 color = if (loopBpm == null) c.accent else c.textMid,
-                                fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                                fontSize = AcidText.label, fontFamily = FontFamily.Monospace, maxLines = 1,
                             )
                         }
                         Row {
-                            TextButton(onClick = onImport) { Text(stringResource(Res.string.machine_import), color = c.textMid, fontSize = 11.sp) }
-                            TextButton(onClick = { picking = true }) { Text(stringResource(Res.string.machine_samples), color = c.textMid, fontSize = 11.sp) }
+                            TextButton(onClick = onImport) { Text(stringResource(Res.string.machine_import), color = c.textMid, fontSize = AcidText.label) }
+                            TextButton(onClick = { picking = true }) { Text(stringResource(Res.string.machine_samples), color = c.textMid, fontSize = AcidText.label) }
                         }
                     }
                 }
@@ -4064,7 +4064,7 @@ private fun PollenPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -4089,7 +4089,7 @@ private fun PollenPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                         Text(
                             sample.substringAfterLast('/').ifEmpty { stringResource(Res.string.machine_no_file) },
                             color = if (sample.isEmpty()) c.textDim else c.textHi,
-                            fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                            fontSize = AcidText.label, fontFamily = FontFamily.Monospace, maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                         if (live) {
@@ -4099,8 +4099,8 @@ private fun PollenPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                             )
                         }
                         Row {
-                            TextButton(onClick = onImport) { Text(stringResource(Res.string.machine_import), color = c.textMid, fontSize = 11.sp) }
-                            TextButton(onClick = { picking = true }) { Text(stringResource(Res.string.machine_samples), color = c.textMid, fontSize = 11.sp) }
+                            TextButton(onClick = onImport) { Text(stringResource(Res.string.machine_import), color = c.textMid, fontSize = AcidText.label) }
+                            TextButton(onClick = { picking = true }) { Text(stringResource(Res.string.machine_samples), color = c.textMid, fontSize = AcidText.label) }
                         }
                     }
                 }
@@ -4226,7 +4226,7 @@ private fun MomentaryButton(b: ParamBinding, name: String, label: String) {
     TextButton(onClick = {
         b.set(name, 1f)
         scope.launch { delay(120); b.set(name, 0f) }
-    }) { Text(panelWord(label), color = Acid.colors.accent, fontSize = 12.sp) }
+    }) { Text(panelWord(label), color = Acid.colors.accent, fontSize = AcidText.body) }
 }
 
 // --- Bias -------------------------------------------------------------------------
@@ -4318,7 +4318,7 @@ private fun BiasPanel(b: ParamBinding, track: Track, trackIndex: Int, sceneId: S
                         if (take == null) "empty"
                         else take.heardFile()?.substringAfterLast('/') ?: stringResource(Res.string.bias_heard_comp),
                         color = if (take == null) c.textDim else c.textHi,
-                        fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                        fontSize = AcidText.label, fontFamily = FontFamily.Monospace, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                     // The tempo it was recorded at, when it differs from the
@@ -4340,17 +4340,17 @@ private fun BiasPanel(b: ParamBinding, track: Track, trackIndex: Int, sceneId: S
                         }) {
                             Text(
                                 stringResource(Res.string.bias_take_of, take.heardTake() + 1, take.takeCount),
-                                color = c.textMid, fontSize = 11.sp,
+                                color = c.textMid, fontSize = AcidText.label,
                             )
                         }
                     }
                     Row {
                         TextButton(onClick = { picking = lane }) {
-                            Text(stringResource(Res.string.bias_audio), color = c.textMid, fontSize = 11.sp)
+                            Text(stringResource(Res.string.bias_audio), color = c.textMid, fontSize = AcidText.label)
                         }
                         if (take != null) TextButton(onClick = {
                             editor.editClip(trackIndex, sceneId) { cl -> cl.withTake(lane, null) }
-                        }) { Text(stringResource(Res.string.bias_clear), color = c.textMid, fontSize = 11.sp) }
+                        }) { Text(stringResource(Res.string.bias_clear), color = c.textMid, fontSize = AcidText.label) }
                     }
                 }
                 PanelKnob(b, "lane${lane + 1}", "level")
@@ -4414,7 +4414,7 @@ private fun FilamentPanel(b: ParamBinding, track: Track, trackIndex: Int, editor
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -4595,7 +4595,7 @@ private fun BrazenPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -4761,7 +4761,7 @@ private fun DrawPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: So
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -4825,7 +4825,7 @@ private fun DrawPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: So
                     PanelKnob(b, "bend", "bend")
                 }
                 Group("out") {
-                    PanelKnob(b, "volume", "volume", PanelAmber)
+                    PanelKnob(b, "volume", "volume")
                 }
             }
         }
@@ -4873,7 +4873,7 @@ private fun FretPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: So
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -4933,7 +4933,7 @@ private fun FretPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: So
                     PanelKnob(b, "bend", "bend")
                 }
                 Group("out") {
-                    PanelKnob(b, "volume", "volume", PanelAmber)
+                    PanelKnob(b, "volume", "volume")
                 }
             }
         }
@@ -4977,7 +4977,7 @@ private fun TinePanel(b: ParamBinding, track: Track, trackIndex: Int, editor: So
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -5035,7 +5035,7 @@ private fun TinePanel(b: ParamBinding, track: Track, trackIndex: Int, editor: So
                     PanelKnob(b, "bend", "bend")
                 }
                 Group("out") {
-                    PanelKnob(b, "volume", "volume", PanelAmber)
+                    PanelKnob(b, "volume", "volume")
                 }
             }
         }
@@ -5079,7 +5079,7 @@ private fun SympathPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -5144,7 +5144,7 @@ private fun SympathPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     PanelKnob(b, "bend", "bend")
                 }
                 Group("out") {
-                    PanelKnob(b, "volume", "volume", PanelAmber)
+                    PanelKnob(b, "volume", "volume")
                 }
             }
         }
@@ -5187,7 +5187,7 @@ private fun PalmPanel(b: ParamBinding, pad: Int, track: Track, trackIndex: Int, 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -5260,7 +5260,7 @@ private fun PalmPanel(b: ParamBinding, pad: Int, track: Track, trackIndex: Int, 
                     PanelKnob(b, "bend", "bend")
                 }
                 Group("out") {
-                    PanelKnob(b, "volume", "volume", PanelAmber)
+                    PanelKnob(b, "volume", "volume")
                 }
             }
         }
@@ -5302,7 +5302,7 @@ private fun ChanterPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -5364,7 +5364,7 @@ private fun ChanterPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     PanelKnob(b, "bend", "bend")
                 }
                 Group("out") {
-                    PanelKnob(b, "volume", "volume", PanelAmber)
+                    PanelKnob(b, "volume", "volume")
                 }
             }
         }
@@ -5405,7 +5405,7 @@ private fun AviaryPanel(b: ParamBinding, pad: Int, track: Track, trackIndex: Int
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -5469,7 +5469,7 @@ private fun AviaryPanel(b: ParamBinding, pad: Int, track: Track, trackIndex: Int
                     PanelKnob(b, "bend", "bend")
                 }
                 Group("out") {
-                    PanelKnob(b, "volume", "volume", PanelAmber)
+                    PanelKnob(b, "volume", "volume")
                 }
             }
         }
@@ -5513,7 +5513,7 @@ private fun FathomPanel(b: ParamBinding, pad: Int, track: Track, trackIndex: Int
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -5580,7 +5580,7 @@ private fun FathomPanel(b: ParamBinding, pad: Int, track: Track, trackIndex: Int
                     PanelKnob(b, "bend", "bend")
                 }
                 Group("out") {
-                    PanelKnob(b, "volume", "volume", PanelAmber)
+                    PanelKnob(b, "volume", "volume")
                 }
             }
         }
@@ -5627,7 +5627,7 @@ private fun DivisiPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -5705,7 +5705,7 @@ private fun DivisiPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "velocity", "velocity")
                 }
                 Group("out") {
-                    PanelKnob(b, "volume", "volume", PanelAmber)
+                    PanelKnob(b, "volume", "volume")
                 }
             }
         }
@@ -5812,14 +5812,14 @@ private fun AbacusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                                 else -> BorrowFiles.displayName(sample)
                             },
                             color = if (sample.isEmpty()) c.textDim else c.textHi,
-                            fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                            fontSize = AcidText.label, fontFamily = FontFamily.Monospace, maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                         Row {
-                            TextButton(onClick = onImport) { Text(stringResource(Res.string.machine_import), color = c.textMid, fontSize = 11.sp) }
-                            TextButton(onClick = { picking = true }) { Text(stringResource(Res.string.machine_samples), color = c.textMid, fontSize = 11.sp) }
+                            TextButton(onClick = onImport) { Text(stringResource(Res.string.machine_import), color = c.textMid, fontSize = AcidText.label) }
+                            TextButton(onClick = { picking = true }) { Text(stringResource(Res.string.machine_samples), color = c.textMid, fontSize = AcidText.label) }
                             TextButton(onClick = { editor.edit(trackIndex) { t -> t.withSetting("sample", BorrowFiles.FACTORY + "voice") } }) {
-                                Text(stringResource(Res.string.abacus_file_voice), color = c.textMid, fontSize = 11.sp)
+                                Text(stringResource(Res.string.abacus_file_voice), color = c.textMid, fontSize = AcidText.label)
                             }
                         }
                     }
@@ -5832,7 +5832,7 @@ private fun AbacusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -5983,7 +5983,7 @@ private fun TonguePanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -6062,7 +6062,7 @@ private fun TonguePanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "bend", "bend")
                 }
                 Group("out") {
-                    PanelKnob(b, "volume", "volume", PanelAmber)
+                    PanelKnob(b, "volume", "volume")
                 }
             }
         }
@@ -6121,7 +6121,7 @@ private fun HammerPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -6411,7 +6411,7 @@ private fun DictionPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -6545,7 +6545,7 @@ private fun TimberPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"
@@ -6685,12 +6685,12 @@ private fun NexusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: S
                                 pluralStringResource(Res.plurals.nexus_modules, patch.modules.size, patch.modules.size),
                                 pluralStringResource(Res.plurals.nexus_cables, patch.cables.size, patch.cables.size),
                             ).joinToString(" · "),
-                            color = Acid.colors.text, fontSize = 11.sp, maxLines = 1)
+                            color = Acid.colors.text, fontSize = AcidText.label, maxLines = 1)
                         Text(patch.modules.take(6).joinToString(" ") { it.type },
                             color = Acid.colors.textDim, fontSize = 9.sp,
                             fontFamily = FontFamily.Monospace, maxLines = 1)
                         TextButton(onClick = onOpenPatch) {
-                            Text(stringResource(Res.string.nexus_patch), color = PanelAmber, fontSize = 11.sp)
+                            Text(stringResource(Res.string.nexus_patch), color = PanelAmber, fontSize = AcidText.label)
                         }
                     }
                 }
@@ -6701,7 +6701,7 @@ private fun NexusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: S
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
             } }
@@ -6803,7 +6803,7 @@ private fun MosaicPanel(
                     // of edited.
                     Text(
                         stringResource(Res.string.mosaic_soundfont, sf2.substringAfterLast('/'), info.ifEmpty { stringResource(Res.string.mosaic_loading) }),
-                        color = Acid.colors.textDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace,
+                        color = Acid.colors.textDim, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace,
                         modifier = Modifier.padding(bottom = 4.dp), maxLines = 1,
                     )
                 }
@@ -6815,7 +6815,7 @@ private fun MosaicPanel(
                 Group("instrument") {
                     Column(horizontalAlignment = Alignment.Start) {
                         Text(info.split('|').firstOrNull().orEmpty().ifEmpty { stringResource(Res.string.mosaic_nothing) },
-                            color = Acid.colors.text, fontSize = 11.sp, maxLines = 1)
+                            color = Acid.colors.text, fontSize = AcidText.label, maxLines = 1)
                         Text(
                             info.split('|').let { f ->
                                 if (f.size >= 4) stringResource(Res.string.mosaic_preset_info, f[1], f[2], f[3].toFloatOrNull() ?: 0f)
@@ -6824,16 +6824,16 @@ private fun MosaicPanel(
                             color = Acid.colors.textDim, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
                         )
                         Row {
-                            TextButton(onClick = onImportSoundFont) { Text(stringResource(Res.string.mosaic_import_soundfont), color = PanelAmber, fontSize = 10.sp) }
-                            if (sf2.isNotEmpty()) TextButton(onClick = onPickPreset) { Text(stringResource(Res.string.mosaic_preset), color = PanelAmber, fontSize = 10.sp) }
-                            TextButton(onClick = onImportZoneSamples) { Text(stringResource(Res.string.mosaic_samples), color = Acid.colors.textMid, fontSize = 10.sp) }
-                            TextButton(onClick = { pickingZone = true }) { Text(stringResource(Res.string.mosaic_samples), color = Acid.colors.textMid, fontSize = 10.sp) }
+                            TextButton(onClick = onImportSoundFont) { Text(stringResource(Res.string.mosaic_import_soundfont), color = PanelAmber, fontSize = AcidText.caption) }
+                            if (sf2.isNotEmpty()) TextButton(onClick = onPickPreset) { Text(stringResource(Res.string.mosaic_preset), color = PanelAmber, fontSize = AcidText.caption) }
+                            TextButton(onClick = onImportZoneSamples) { Text(stringResource(Res.string.mosaic_samples), color = Acid.colors.textMid, fontSize = AcidText.caption) }
+                            TextButton(onClick = { pickingZone = true }) { Text(stringResource(Res.string.mosaic_samples), color = Acid.colors.textMid, fontSize = AcidText.caption) }
                         }
                     }
                 }
                 if (sf2.isEmpty()) Group("zones") {
                     Column {
-                        Text(pluralStringResource(Res.plurals.mosaic_zones, zones.size, zones.size), color = Acid.colors.text, fontSize = 11.sp)
+                        Text(pluralStringResource(Res.plurals.mosaic_zones, zones.size, zones.size), color = Acid.colors.text, fontSize = AcidText.label)
                         Row {
                             TextButton(
                                 onClick = {
@@ -6849,9 +6849,9 @@ private fun MosaicPanel(
                                     }
                                 },
                                 enabled = zones.size > 1,
-                            ) { Text(stringResource(Res.string.mosaic_spread), color = PanelAmber, fontSize = 10.sp) }
+                            ) { Text(stringResource(Res.string.mosaic_spread), color = PanelAmber, fontSize = AcidText.caption) }
                             TextButton(onClick = { putZones(emptyList()) }, enabled = zones.isNotEmpty()) {
-                                Text(stringResource(Res.string.mosaic_clear), color = Acid.colors.red, fontSize = 10.sp)
+                                Text(stringResource(Res.string.mosaic_clear), color = Acid.colors.red, fontSize = AcidText.caption)
                             }
                         }
                     }
@@ -6941,7 +6941,7 @@ private fun MosaicPanel(
                     Text(
                         macroNames[k - 1].ifBlank { stringResource(Res.string.macro_unnamed) },
                         color = if (macroNames[k - 1].isBlank()) Acid.colors.textDim else PanelAmber,
-                        fontSize = 12.sp, maxLines = 1,
+                        fontSize = AcidText.body, maxLines = 1,
                     )
                 }
                 val p = "mac${k}_"

@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import androidx.compose.foundation.Canvas
@@ -150,7 +151,7 @@ fun AutomationStrip(
                     .clickable { onToggleCollapse() }
                     .button(stringResource(if (collapsed) Res.string.a11y_unfold_lane else Res.string.a11y_fold_lane)),
                 contentAlignment = Alignment.Center,
-            ) { Text(if (collapsed) "▴" else "▾", color = Acid.colors.textMid, fontSize = 11.sp) }
+            ) { Text(if (collapsed) "▴" else "▾", color = Acid.colors.textMid, fontSize = AcidText.label) }
             val menuScroll = rememberScrollState()
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 ScaledMenu(menuScroll) {
@@ -158,7 +159,7 @@ fun AutomationStrip(
                     // now (a mod turned off, a step bar's drag), so they can be cleared.
                     for (k in laneKeys + existing.filter { it !in laneKeys }) {
                         DropdownMenuItem(
-                            text = { Text((if (k in existing) "● " else "  ") + nameOf(k), fontSize = 12.sp, fontFamily = FontFamily.Monospace) },
+                            text = { Text((if (k in existing) "● " else "  ") + nameOf(k), fontSize = AcidText.body, fontFamily = FontFamily.Monospace) },
                             // Lanes can be cleared from the list, so any lane
                             // can be removed without selecting it first.
                             trailingIcon = if (k !in existing) null else ({

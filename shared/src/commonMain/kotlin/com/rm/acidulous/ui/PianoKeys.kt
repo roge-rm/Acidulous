@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -316,7 +317,7 @@ private fun OctaveKey(label: String, enabled: Boolean, modifier: Modifier, onCli
         modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(c.controlAlt)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (enabled) c.text else c.textFaint, fontSize = 10.sp) }
+    ) { Text(label, color = if (enabled) c.text else c.textFaint, fontSize = AcidText.caption) }
 }
 
 /**
@@ -531,7 +532,7 @@ fun ScaleDialog(current: ScaleSetting, onDismiss: () -> Unit, onApply: (ScaleSet
                         Text(
                             com.rm.acidulous.model.Scales.rootName(i, s.scale),
                             color = if (on) Color.White else c.textMid,
-                            fontSize = 12.sp, maxLines = 1,
+                            fontSize = AcidText.body, maxLines = 1,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         )
                     }
@@ -571,7 +572,7 @@ fun ScaleDialog(current: ScaleSetting, onDismiss: () -> Unit, onApply: (ScaleSet
                     ) {
                         Text(
                             spelling[pc] ?: com.rm.acidulous.model.Scales.keyNames[pc],
-                            color = Color.White, fontSize = 10.sp,
+                            color = Color.White, fontSize = AcidText.caption,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         )
                     }
@@ -618,7 +619,7 @@ fun ScaleDialog(current: ScaleSetting, onDismiss: () -> Unit, onApply: (ScaleSet
                             ) {
                                 Text(
                                     com.rm.acidulous.model.Scales.names[i],
-                                    color = if (on) Color.White else c.textHi, fontSize = 12.sp,
+                                    color = if (on) Color.White else c.textHi, fontSize = AcidText.body,
                                 )
                             }
                         }
@@ -635,7 +636,7 @@ private fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.clip(RoundedCornerShape(4.dp)).background(if (on) c.green else c.controlAlt)
             .clickable(onClick = onClick).choice(label, on).padding(horizontal = 8.dp, vertical = 4.dp),
-    ) { Text(label, color = if (on) Color.White else c.textMid, fontSize = 11.sp) }
+    ) { Text(label, color = if (on) Color.White else c.textMid, fontSize = AcidText.label) }
 }
 
 /**

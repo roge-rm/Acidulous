@@ -32,3 +32,18 @@ val Typography = Typography(
     )
     */
 )
+
+/**
+ * The sizes text is set in: caption for the small print under a control,
+ * label on chips, tabs and knob names, body in menus, dialogs and rows, title
+ * for a heading. Big readouts and glyphs keep their own sizes.
+ *
+ * Words: bars and chips are lowercase, menus and dialogs sentence case. A
+ * window that edits nothing closes with Done, one that edits has OK and Cancel.
+ */
+object AcidText {
+    val caption = 10.sp
+    val label = 11.sp
+    val body = 12.sp
+    val title = 14.sp
+}

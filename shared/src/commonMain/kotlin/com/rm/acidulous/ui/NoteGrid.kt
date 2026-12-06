@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -248,7 +249,7 @@ fun NoteGrid(
             val gap = PadGap.toPx()
             val corner = CornerRadius(4.dp.toPx())
             val down = held.values.toSet() + KeyHub.lit.mapNotNull { (r, note) -> note.takeIf { r == rack } }
-            val nameStyle = TextStyle(fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            val nameStyle = TextStyle(fontSize = AcidText.caption, fontFamily = FontFamily.Monospace)
             for (row in 0 until fit.rows) for (col in 0 until fit.cols) {
                 val note = notes.noteAt(row, col) ?: continue
                 val tl = fit.topLeft(row, col) + Offset(gap / 2f, gap / 2f)

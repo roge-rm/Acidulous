@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -145,9 +146,9 @@ fun RoomCaptureDialog(onDismiss: () -> Unit, onSaved: ((String) -> Unit)? = null
 
     val capturePage: @Composable () -> Unit = {
         if (!havePermission) {
-            Text(stringResource(Res.string.sound_permission), color = c.red, fontSize = 11.sp)
+            Text(stringResource(Res.string.sound_permission), color = c.red, fontSize = AcidText.label)
             TextButton(onClick = { asking.ask(Permissions.RECORD_AUDIO) }) {
-                Text(stringResource(Res.string.sound_allow), color = c.accent, fontSize = 12.sp)
+                Text(stringResource(Res.string.sound_allow), color = c.accent, fontSize = AcidText.body)
             }
         }
         WindowCards {
@@ -213,7 +214,7 @@ fun RoomCaptureDialog(onDismiss: () -> Unit, onSaved: ((String) -> Unit)? = null
                 }
                 OutlinedTextField(
                     value = name, onValueChange = { name = it }, singleLine = true,
-                    label = { Text(stringResource(Res.string.sound_name), fontSize = 11.sp) },
+                    label = { Text(stringResource(Res.string.sound_name), fontSize = AcidText.label) },
                     modifier = Modifier.typing() then Modifier.roomLine(200.dp),
                 )
                 val readout = r?.let {
@@ -227,7 +228,7 @@ fun RoomCaptureDialog(onDismiss: () -> Unit, onSaved: ((String) -> Unit)? = null
                     // Sized for the longest readout, so a turned window is wide enough for it on one line.
                     Text(
                         stringResource(Res.string.room_readout, 10f, stringResource(Res.string.sound_stereo), 99f, 999f),
-                        fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                        fontSize = AcidText.caption, fontFamily = FontFamily.Monospace, maxLines = 1,
                         modifier = Modifier.alpha(0f).silent(),
                     )
                     Readout(readout, good = r != null)
@@ -236,16 +237,16 @@ fun RoomCaptureDialog(onDismiss: () -> Unit, onSaved: ((String) -> Unit)? = null
         }
         // A warning, and what happened: the only lines under the cards.
         if (sweepPeak >= 0.99f && !working) {
-            Text(stringResource(Res.string.room_clipped), color = c.red, fontSize = 11.sp)
+            Text(stringResource(Res.string.room_clipped), color = c.red, fontSize = AcidText.label)
         }
-        if (message.isNotEmpty()) Text(message, color = if (failed) c.red else c.textDim, fontSize = 11.sp)
+        if (message.isNotEmpty()) Text(message, color = if (failed) c.red else c.textDim, fontSize = AcidText.label)
     }
 
     TabbedDialog(
         title = stringResource(Res.string.room_title),
         selected = tab,
         onDismiss = onDismiss,
-        dismissLabel = stringResource(Res.string.close),
+        dismissLabel = stringResource(Res.string.done),
         confirmLabel = if (tab != 0) "" else stringResource(if (isSaved) Res.string.room_saved_button else Res.string.room_save),
         confirmEnabled = result != null && !sweeping && !working && !saving && name.isNotBlank() && !isSaved,
         onConfirm = confirm@{
@@ -293,7 +294,7 @@ private fun RoomsPage(dir: File, generation: Int, onChanged: () -> Unit) {
     }
     var armed by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<File?>(null) }
-    if (files.isEmpty()) Text(stringResource(Res.string.room_none), fontSize = 12.sp, color = c.textDim)
+    if (files.isEmpty()) Text(stringResource(Res.string.room_none), fontSize = AcidText.body, color = c.textDim)
     files.forEach { file ->
         val setting = "${VenueRooms.FOLDER}/${file.name}"
         val isArmed = armed == setting
@@ -318,7 +319,7 @@ private fun RoomsPage(dir: File, generation: Int, onChanged: () -> Unit) {
             },
         ) { armed = null; NativeEngine.auditionFile(file.absolutePath) }
         TextButton(onClick = { armed = null; renaming = file }) {
-            Text(stringResource(Res.string.sound_rename), color = c.textMid, fontSize = 11.sp)
+            Text(stringResource(Res.string.sound_rename), color = c.textMid, fontSize = AcidText.label)
         }
     }
     renaming?.let { file ->

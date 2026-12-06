@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -117,7 +118,7 @@ fun HintHost() {
         },
     ) {
         Text(
-            text, color = Acid.colors.text, fontSize = 12.sp,
+            text, color = Acid.colors.text, fontSize = AcidText.body,
             modifier = Modifier.background(Acid.colors.card, RoundedCornerShape(4.dp))
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )

@@ -178,12 +178,16 @@ private fun StepColumn(
 @Composable
 private fun Toggle(label: String, on: Boolean, colour: Color, onClick: () -> Unit, enabled: Boolean = true, said: String = label) {
     Box(
-        Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(3.dp))
-            .background(if (on) colour.copy(alpha = 0.35f) else Acid.colors.card)
+        Modifier.fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .button(said, stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off)),
-        contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (on) colour else Acid.colors.textFaint, fontSize = 8.sp, fontFamily = FontFamily.Monospace) }
+            .button(said, stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off))
+            .reach(),
+        propagateMinConstraints = true,
+    ) {
+        Box(Modifier.height(22.dp).clip(RoundedCornerShape(3.dp)).background(toggleFill(on, colour)), contentAlignment = Alignment.Center) {
+            Text(label, color = toggleInk(on, colour), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+        }
+    }
 }
 
 private val NAMES = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")

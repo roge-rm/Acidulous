@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -237,14 +238,14 @@ internal fun VoiceCutDialog(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { NativeEngine.auditionFile(file.absolutePath) }) {
-                    Text(stringResource(Res.string.voice_play), fontSize = 12.sp)
+                    Text(stringResource(Res.string.voice_play), fontSize = AcidText.body)
                 }
                 TextButton(onClick = { playPart() }, enabled = cutNow != null) {
-                    Text(stringResource(Res.string.voice_cut_part), fontSize = 12.sp)
+                    Text(stringResource(Res.string.voice_cut_part), fontSize = AcidText.body)
                 }
                 TextButton(onClick = {
                     scope.launch { recut()?.let { fresh -> edited = usable(prompt, fresh, frames, consonantNear(frames.toFloat() / CUT_RATE)) } }
-                }) { Text(stringResource(Res.string.voice_cut_auto), fontSize = 12.sp) }
+                }) { Text(stringResource(Res.string.voice_cut_auto), fontSize = AcidText.body) }
             }
         }
     }

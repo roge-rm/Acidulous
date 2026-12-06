@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.System
 
 import com.rm.acidulous.util.format
@@ -666,7 +667,7 @@ fun MainScreen(
                 HeaderButton("◀", description = stringResource(Res.string.a11y_prev_scenes)) { scenePage = (page - 1 + pages) % pages }
                 Text(
                     stringResource(Res.string.main_scene_page, first, last, song.scenes.size),
-                    color = Acid.colors.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                    color = Acid.colors.accent, fontSize = AcidText.body, fontFamily = FontFamily.Monospace, maxLines = 1,
                     // Announced when it changes, so pressing either arrow says
                     // where it went.
                     modifier = Modifier.semantics {
@@ -802,7 +803,7 @@ fun MainScreen(
                     onClick = { dialog = Dialog.PickMachine(null) },
                     modifier = Modifier.width(cell.trackW).height(cell.cellH.coerceAtMost(CELL_H * AddButtonMax)).padding(3.dp),
                     contentPadding = PaddingValues(4.dp),
-                ) { Text(stringResource(Res.string.main_add_track), fontSize = 11.sp, maxLines = 1) }
+                ) { Text(stringResource(Res.string.main_add_track), fontSize = AcidText.label, maxLines = 1) }
             }
             // Scenes, scrolling horizontally.
             Column(if (talkBack) Modifier else Modifier.horizontalScrollWithBar(hScroll)) {
@@ -827,6 +828,7 @@ fun MainScreen(
                         }
                         SceneHeader(
                             index = index, name = scene.name, repeat = scene.repeat, bars = bars,
+                            isFirst = index == 0, isLast = index == song.scenes.lastIndex,
                             hasTempo = scene.tempo != null,
                             // Which way the tempo ramp goes, if the scene has
                             // one.
@@ -902,7 +904,7 @@ fun MainScreen(
                         onClick = { editor.editSong { it.addScene() } },
                         modifier = Modifier.width(cell.cellW).height(cell.sceneH.coerceAtMost(SCENE_H * AddButtonMax)).padding(3.dp),
                         contentPadding = PaddingValues(4.dp),
-                    ) { Text(stringResource(Res.string.main_add_scene), fontSize = 11.sp, maxLines = 1) }
+                    ) { Text(stringResource(Res.string.main_add_scene), fontSize = AcidText.label, maxLines = 1) }
                 }
                 song.tracks.forEachIndexed { trackIndex, track ->
                     Row(Modifier.rowEnd()) {
@@ -1171,7 +1173,7 @@ fun MainScreen(
         ) {
             Text(
                 stringResource(Res.string.main_unsaved_note, song.name),
-                color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+                color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
             )
             TextButton(onClick = { dialog = null; d.then() }) {
                 Text(stringResource(Res.string.main_dont_save), color = Acid.colors.red, fontSize = 13.sp)
@@ -1185,7 +1187,7 @@ fun MainScreen(
         ) {
             Text(
                 stringResource(Res.string.main_replace_note),
-                color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+                color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
             )
         }
     }
@@ -1234,6 +1236,8 @@ private fun SceneHeader(
     onAudition: () -> Unit, onLoopThis: () -> Unit, onPlayThrough: () -> Unit,
     onSettings: () -> Unit, onRename: () -> Unit, onInsertAfter: () -> Unit,
     onDuplicate: () -> Unit, onDelete: () -> Unit, onMoveLeft: () -> Unit, onMoveRight: () -> Unit,
+    /** First or last in the song, where the move that way is left out. */
+    isFirst: Boolean = false, isLast: Boolean = false,
     /** How many clips in this scene could be frozen, and how many already are. */
     freezable: Int, frozen: Int,
     onFreeze: () -> Unit, onThaw: () -> Unit,
@@ -1256,6 +1260,7 @@ private fun SceneHeader(
                 },
             )
             .combinedClickable(onClick = onAudition, onLongClick = { menu = true })
+            .holdMark()
             .button(
                 listOfNotNull(
                     stringResource(Res.string.a11y_scene, index + 1, name),
@@ -1291,7 +1296,7 @@ private fun SceneHeader(
                     holding -> "${index + 1} $name ⟳"
                     else -> "${index + 1} $name"
                 },
-                color = Acid.colors.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = Acid.colors.text, fontSize = AcidText.body, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 buildString {
@@ -1300,7 +1305,7 @@ private fun SceneHeader(
                     if (rampMark != null) append(" $rampMark")
                     if (repeatIdx != null) append(" ").append(stringResource(Res.string.main_repeat_short, repeatIdx + 1))
                 },
-                color = Acid.colors.textMid, fontSize = 10.sp, fontFamily = FontFamily.Monospace,
+                color = Acid.colors.textMid, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1321,8 +1326,8 @@ private fun SceneHeader(
                 }
                 DropdownMenuItem(text = { Text(stringResource(Res.string.main_insert_after)) }, onClick = { menu = false; onInsertAfter() })
                 DropdownMenuItem(text = { Text(stringResource(Res.string.main_duplicate)) }, onClick = { menu = false; onDuplicate() })
-                DropdownMenuItem(text = { Text(stringResource(Res.string.main_move_left)) }, onClick = { menu = false; onMoveLeft() })
-                DropdownMenuItem(text = { Text(stringResource(Res.string.main_move_right)) }, onClick = { menu = false; onMoveRight() })
+                if (!isFirst) DropdownMenuItem(text = { Text(stringResource(Res.string.main_move_left)) }, onClick = { menu = false; onMoveLeft() })
+                if (!isLast) DropdownMenuItem(text = { Text(stringResource(Res.string.main_move_right)) }, onClick = { menu = false; onMoveRight() })
                 DropdownMenuItem(text = { Text(stringResource(Res.string.main_delete)) }, onClick = { menu = false; onDelete() })
             }
         }
@@ -1339,7 +1344,7 @@ private fun TrackHeader(
     name: String, machine: String, colour: Color,
     onChangeMachine: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
     freezable: Int, frozen: Int, onFreeze: () -> Unit, onThaw: () -> Unit,
-    /** The track's settings, from a hold on the header or from the menu. */
+    /** The track's settings, from a tap on the header or from the menu. */
     onSettings: () -> Unit = {},
 ) {
     val cell = LocalSongCell.current
@@ -1352,17 +1357,18 @@ private fun TrackHeader(
             .width(cell.trackW).height(cell.cellH).padding(3.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (hot) Acid.colors.red.copy(alpha = glow) else Acid.colors.control)
-            .combinedClickable(onClick = { menu = true }, onLongClick = onSettings)
+            .combinedClickable(onClick = onSettings, onLongClick = { menu = true })
+            .holdMark()
             .button(
                 stringResource(Res.string.a11y_track, name, machine),
                 if (hot) stringResource(Res.string.a11y_track_hot) else null,
-                listOf(action(stringResource(Res.string.a11y_track_settings)) { onSettings() }),
+                listOf(action(stringResource(Res.string.a11y_track_menu)) { menu = true }),
             ),
     ) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(if (hot) Acid.colors.red else colour))
         Column(Modifier.padding(start = 10.dp, top = 4.dp, end = 4.dp)) {
-            Text(name, color = Acid.colors.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(machine, color = Acid.colors.textMid, fontSize = 10.sp, maxLines = 1)
+            Text(name, color = Acid.colors.text, fontSize = AcidText.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(machine, color = Acid.colors.textMid, fontSize = AcidText.caption, maxLines = 1)
         }
         // A scrollbar, since freeze and thaw come and go and the height depends
         // on the song. See ui/Scrollbar.kt.
@@ -1545,14 +1551,14 @@ private fun ClipCell(
                     // U+FE0E asks for the text form of the snowflake. Without
                     // it Android draws the blue emoji and the teal/amber
                     // colours are lost.
-                    "\u2744\uFE0E", color = if (stale) Acid.colors.accent else Acid.colors.teal, fontSize = 11.sp,
+                    "\u2744\uFE0E", color = if (stale) Acid.colors.accent else Acid.colors.teal, fontSize = AcidText.label,
                     modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 3.dp),
                 )
             }
             // A loop being recorded is drawn over everything so the playhead
             // shading can't hide it.
             if (recording) {
-                Text("\u25CF", color = Acid.colors.red, fontSize = 11.sp, modifier = Modifier.align(Alignment.TopStart).padding(4.dp))
+                Text("\u25CF", color = Acid.colors.red, fontSize = AcidText.label, modifier = Modifier.align(Alignment.TopStart).padding(4.dp))
             }
             if (clipMode) {
                 val mark = when {
@@ -1565,7 +1571,7 @@ private fun ClipCell(
                     Text(
                         mark,
                         color = if (playing && !stopping) Acid.colors.green else Acid.colors.sceneQueued,
-                        fontSize = 11.sp,
+                        fontSize = AcidText.label,
                         modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 3.dp),
                     )
                 }
@@ -1594,7 +1600,7 @@ internal fun quantiseShort(bars: Int): String =
  */
 @Composable
 private fun QuantiseDialog(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    PlainDialog(title = stringResource(Res.string.quantise_title), onDismiss = onDismiss, dismissLabel = stringResource(Res.string.close)) {
+    PlainDialog(title = stringResource(Res.string.quantise_title), onDismiss = onDismiss, dismissLabel = stringResource(Res.string.done)) {
         Section(stringResource(Res.string.quantise_clips_start), stringResource(Res.string.quantise_clips_start_note, Res.string.quantise_clips_start_note_mouse)) {
             for (bars in listOf(0, 1, 2, 4, 8)) {
                 Choice(quantiseLabel(bars), bars == current) { onPick(bars); onDismiss() }
@@ -1639,7 +1645,7 @@ private fun ModeToggle(clipMode: Boolean, onClipMode: (Boolean) -> Unit) {
         Text(
             stringResource(if (clipMode) Res.string.main_mode_clip else Res.string.main_mode_song),
             color = Acid.colors.textMid,
-            fontSize = 11.sp, maxLines = 1,
+            fontSize = AcidText.label, maxLines = 1,
         )
     }
 }

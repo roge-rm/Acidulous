@@ -58,6 +58,9 @@ data class AcidColors(
     val greenDim: Color,
     val teal: Color,
     val green: Color,
+    // Knob arcs in every machine panel: teal for an ordinary knob (volume, pan,
+    // velocity), amber for what shapes the voice (pitch, filter cutoff, reso),
+    // pink for drive and grit. Nothing else tints an arc.
     val pink: Color,
     val red: Color,
     // The roll: row shading, then the same three for the name gutter.

@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import androidx.compose.ui.layout.onSizeChanged
@@ -335,7 +336,7 @@ private fun MixerRows(
         if (title == null) {
             inWindow = null
         } else {
-            PlainDialog(title = title, onDismiss = { inWindow = null }, dismissLabel = stringResource(Res.string.close)) {
+            PlainDialog(title = title, onDismiss = { inWindow = null }, dismissLabel = stringResource(Res.string.done)) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     OneStrip(song, editor, which, rackPeaks, masterPeak, clickOn, onClick)
                 }
@@ -469,7 +470,7 @@ private fun MixerRow(
         Column(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    name, color = if (open) c.accent else c.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    name, color = if (open) c.accent else c.text, fontSize = AcidText.body, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).heightIn(min = ROW_CHIP_H).wrapContentHeight(Alignment.CenterVertically)
                         .clickable(onClick = onOpen).button(name, stringResource(if (open) Res.string.a11y_open else Res.string.a11y_closed), onClick = onOpen, keyFocus = false),
                 )
@@ -516,7 +517,7 @@ private fun GroupStrip(
             confirmLabel = stringResource(Res.string.mixer_delete),
             onConfirm = { deleting = false; editor.editSong { s -> s.deleteGroup(g) } },
         ) {
-            Text(stringResource(Res.string.mixer_group_delete_note), color = c.textDim, fontSize = 11.sp)
+            Text(stringResource(Res.string.mixer_group_delete_note), color = c.textDim, fontSize = AcidText.label)
         }
     }
     editingInsert?.let { slot ->
@@ -543,11 +544,11 @@ private fun GroupStrip(
         // Tap the name to rename, the cross beside it removes the group.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                group.name, color = c.accent, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                group.name, color = c.accent, fontSize = AcidText.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 lineHeight = if (knobs) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                 modifier = Modifier.weight(1f).onLongPress { deleting = true }.holdMark().clickable { renaming = true },
             )
-            Text("✕", color = c.textDim, fontSize = 11.sp, modifier = Modifier.clickable { deleting = true }.padding(horizontal = 3.dp))
+            Text("✕", color = c.textDim, fontSize = AcidText.label, modifier = Modifier.clickable { deleting = true }.padding(horizontal = 3.dp))
         }
         Row(if (knobs) Modifier.weight(1f).heightIn(min = FADER_MIN) else Modifier.height(faderH), horizontalArrangement = Arrangement.spacedBy(if (knobs) 3.dp else 4.dp)) {
             Meter(peak, Modifier.width(8.dp).fillMaxHeight())
@@ -583,7 +584,7 @@ private fun GroupStrip(
                 state = panSaid(group.pan),
                 readout = PAN_READOUT,
                 onReset = { backMaster(editor, "g${n}pan", EngineParams.pan01(GROUP_DEFAULT.pan)) { it.withGroupPan(g, GROUP_DEFAULT.pan) } },
-                modifier = Modifier.width(STRIP_W - 8.dp).height(20.dp).mappable(MapTargets.param(0, "master", "g${n}pan")),
+                modifier = Modifier.width(STRIP_W - 8.dp).height(36.dp).mappable(MapTargets.param(0, "master", "g${n}pan")),
                 onStart = { editor.beginSongGesture() },
                 onChange = { v ->
                     NativeEngine.setParam(0, "master", "g${n}pan", v)
@@ -596,7 +597,7 @@ private fun GroupStrip(
         val members = song.tracks.filter { it.mixer.output == g + 1 }.map { it.name }
         Text(
             if (members.isEmpty()) stringResource(Res.string.mixer_nothing_routed) else members.joinToString("\n"),
-            color = c.textDim, fontSize = 10.sp, lineHeight = 13.sp,
+            color = c.textDim, fontSize = AcidText.caption, lineHeight = 13.sp,
             maxLines = 4, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
         )
@@ -710,7 +711,7 @@ private fun ChannelStrip(
                     Res.plurals.mixer_clear_note, automated.size,
                     automated.joinToString(stringResource(Res.string.list_separator)),
                 ),
-                color = c.textDim, fontSize = 11.sp, lineHeight = 14.sp,
+                color = c.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
             )
         }
     }
@@ -728,7 +729,7 @@ private fun ChannelStrip(
         // so it costs no height and the faders still line up. Tapping it opens
         // a window listing the lanes.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(track.name, color = c.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(track.name, color = c.text, fontSize = AcidText.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 lineHeight = if (knobs) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified)
             if (automated.isNotEmpty()) {
                 // The glyph is small, so the touch area is padded out to 32 dp
@@ -739,7 +740,7 @@ private fun ChannelStrip(
                     Text(
                         "\u223F",
                         color = c.accent,
-                        fontSize = 11.sp,
+                        fontSize = AcidText.label,
                         modifier = Modifier.padding(start = 3.dp)
                             .minimumInteractiveComponentSize()
                             .clickable { askClear = true },
@@ -793,7 +794,7 @@ private fun ChannelStrip(
         if (!knobs) Labeled(stringResource(Res.string.mixer_pan)) {
             MiniSlider(
                 value = EngineParams.pan01(m.pan), centered = true,
-                modifier = Modifier.width(STRIP_W - 8.dp).height(20.dp).mappable(map("pan")),
+                modifier = Modifier.width(STRIP_W - 8.dp).height(36.dp).mappable(map("pan")),
                 onStart = { editor.beginGesture(index) },
                 onChange = { v -> gesture("pan", v) { it.copy(pan = EngineParams.panFrom01(v)) } },
                 onEnd = { editor.endGesture() },
@@ -806,7 +807,7 @@ private fun ChannelStrip(
         if (!knobs) Labeled(sendNames.getOrElse(0) { stringResource(Res.string.mixer_send, 1) }) {
             MiniSlider(
                 value = m.sendReverb,
-                modifier = Modifier.width(STRIP_W - 8.dp).height(20.dp).mappable(map("sendreverb")),
+                modifier = Modifier.width(STRIP_W - 8.dp).height(36.dp).mappable(map("sendreverb")),
                 onStart = { editor.beginGesture(index) },
                 onChange = { v -> gesture("sendreverb", v) { it.copy(sendReverb = v) } },
                 onEnd = { editor.endGesture() },
@@ -818,7 +819,7 @@ private fun ChannelStrip(
         if (!knobs) Labeled(sendNames.getOrElse(1) { stringResource(Res.string.mixer_send, 2) }) {
             MiniSlider(
                 value = m.sendDelay,
-                modifier = Modifier.width(STRIP_W - 8.dp).height(20.dp).mappable(map("senddelay")),
+                modifier = Modifier.width(STRIP_W - 8.dp).height(36.dp).mappable(map("senddelay")),
                 onStart = { editor.beginGesture(index) },
                 onChange = { v -> gesture("senddelay", v) { it.copy(sendDelay = v) } },
                 onEnd = { editor.endGesture() },
@@ -848,13 +849,25 @@ private fun ChannelStrip(
                 }
             }
         }
-        // Where the sound goes: the master, or one of the mixer's groups. A tap
-        // steps through them.
+        // Where the sound goes: the master, or one of the mixer's groups, from a menu.
         if (groups.isNotEmpty()) {
             val to = groups.getOrNull(m.output - 1)
-            ToggleChip(stringResource(Res.string.mixer_to, to ?: stringResource(Res.string.mixer_master)), to != null, c.teal, Modifier.width(stripW - 8.dp).mappable(map("output")), padding = 3.dp,
-                said = stringResource(Res.string.a11y_output, track.name), state = to ?: stringResource(Res.string.mixer_master)) {
-                tap { it.copy(output = if (it.output in 0 until groups.size) it.output + 1 else 0) }
+            val master = stringResource(Res.string.mixer_master)
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                ToggleChip(stringResource(Res.string.mixer_to, to ?: master), false, c.teal, Modifier.width(stripW - 8.dp).mappable(map("output")), padding = 3.dp,
+                    said = stringResource(Res.string.a11y_output, track.name), state = to ?: master) { menu = true }
+                val menuScroll = rememberScrollState()
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    ScaledMenu(menuScroll) {
+                        for ((i, name) in (listOf(master) + groups).withIndex()) {
+                            DropdownMenuItem(
+                                text = { Text(name, fontSize = AcidText.body, color = if (i == m.output) c.accent else c.text) },
+                                onClick = { menu = false; tap { it.copy(output = i) } },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -913,7 +926,7 @@ private fun MasterStrip(
             .padding(4.dp).together(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(stringResource(Res.string.mixer_master), color = c.text, fontSize = 11.sp,
+        Text(stringResource(Res.string.mixer_master), color = c.text, fontSize = AcidText.label,
             lineHeight = if (knobs) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified)
         // Loudness: integrated since play started, with short-term and true
         // peak under it. Polled while the mixer is open, which also keeps the
@@ -964,7 +977,7 @@ private fun MasterStrip(
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(fmt(lufs[2]), color = c.textHi, fontSize = 16.sp, lineHeight = 17.sp, maxLines = 1, softWrap = false)
-                        Text("LUFS", color = c.textMid, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1, softWrap = false)
+                        Text("LUFS", color = c.textMid, fontSize = AcidText.caption, lineHeight = 11.sp, maxLines = 1, softWrap = false)
                         LoudnessFigure(stringResource(Res.string.mixer_lufs_short), fmt(lufs[1]), c.textMid, big = true)
                         LoudnessFigure(stringResource(Res.string.mixer_true_peak), fmt(lufs[3]), if (lufs[3] > -1f) c.red else c.textMid, big = true)
                     }
@@ -1117,18 +1130,18 @@ private fun GridChip(
     var tooLong by remember(label) { mutableStateOf(false) }
     Box(
         modifier
-            .height(height)
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (on) colour.copy(alpha = 0.25f) else c.raised)
             .clickable(onClick = onClick)
-            .then(if (said != null) Modifier.button(said, stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off), actions) else Modifier),
-        contentAlignment = Alignment.Center,
+            .then(if (said != null) Modifier.button(said, stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off), actions) else Modifier)
+            .reach(),
+        propagateMinConstraints = true,
     ) {
-        Text(
-            if (short != null && tooLong) short else label, color = if (on) colour else c.textMid, fontSize = 12.sp,
-            maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
-            onTextLayout = { if (short != null && it.didOverflowWidth) tooLong = true },
-        )
+        Box(Modifier.height(height).clip(RoundedCornerShape(4.dp)).background(toggleFill(on, colour)), contentAlignment = Alignment.Center) {
+            Text(
+                if (short != null && tooLong) short else label, color = toggleInk(on, colour), fontSize = AcidText.body,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                onTextLayout = { if (short != null && it.didOverflowWidth) tooLong = true },
+            )
+        }
     }
 }
 
@@ -1159,18 +1172,17 @@ private fun ToggleChip(
     val c = Acid.colors
     Box(
         modifier
-            .height(height)
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (on) colour.copy(alpha = 0.25f) else c.raised)
             .clickable(onClick = onClick)
             .then(if (said != null) Modifier.button(said, state ?: stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off)) else Modifier)
-            .padding(horizontal = padding),
-        contentAlignment = Alignment.Center,
+            .reach(),
+        propagateMinConstraints = true,
     ) {
-        // Never wrapped. A label that wraps at a space and is then cut to one
-        // line only shows its first word.
-        Text(label, color = if (on) colour else c.textMid, fontSize = 11.sp, maxLines = 1,
-             softWrap = false, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.height(height).clip(RoundedCornerShape(4.dp)).background(toggleFill(on, colour)).padding(horizontal = padding), contentAlignment = Alignment.Center) {
+            // Never wrapped. A label that wraps at a space and is then cut to one
+            // line only shows its first word.
+            Text(label, color = toggleInk(on, colour), fontSize = AcidText.label, maxLines = 1,
+                 softWrap = false, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -1351,12 +1363,12 @@ fun SongSlotDialog(
                 val menuScroll = rememberScrollState()
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     ScaledMenu(menuScroll) {
-                        DropdownMenuItem(text = { Text(stringResource(Res.string.mixer_none), fontSize = 12.sp) }, onClick = {
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.mixer_none), fontSize = AcidText.body) }, onClick = {
                             menu = false
                             editor.editSong { s -> withType(s, slot, "") }
                             edits++
                         })
-                        for (t in types) DropdownMenuItem(text = { Text(t, fontSize = 12.sp) }, onClick = {
+                        for (t in types) DropdownMenuItem(text = { Text(t, fontSize = AcidText.body) }, onClick = {
                             menu = false
                             if (t != send.type) editor.editSong { s -> withType(s, slot, t) }
                             edits++

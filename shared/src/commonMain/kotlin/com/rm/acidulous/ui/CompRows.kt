@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.io.*
 
 import androidx.compose.foundation.Canvas
@@ -73,7 +74,7 @@ import kotlin.math.abs
  * Drag along a row and it plays over exactly the stretch you dragged. Each is
  * one undo step that writes the lane's pieces; the engine places the joins.
  */
-private val RowH = 28.dp
+private val RowH = 36.dp
 
 /** The region frame under [x] on a lane [width] wide. */
 internal fun frameAt(take: TakeRef, total: Int, width: Float, x: Float): Int {
@@ -226,8 +227,6 @@ internal fun TakeRows(
                 Row(Modifier.fillMaxWidth().height(RowH).padding(bottom = 1.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.width(GutterW).fillMaxHeight()
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(if (lit) c.accent.copy(alpha = 0.45f) else if (heard.isNotEmpty()) c.control else c.card)
                             .clickable { menu = true }
                             .button(
                                 stringResource(Res.string.a11y_take_row, k + 1),
@@ -236,28 +235,35 @@ internal fun TakeRows(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            "${k + 1}", color = if (heard.isNotEmpty()) c.textHi else c.textDim,
-                            fontSize = 9.sp, lineHeight = 9.sp, fontFamily = FontFamily.Monospace,
-                        )
+                        // Drawn 28 dp tall inside the 36 dp touch area.
+                        Box(
+                            Modifier.fillMaxSize().padding(vertical = 4.dp).clip(RoundedCornerShape(2.dp))
+                                .background(if (lit) c.accent.copy(alpha = 0.45f) else if (heard.isNotEmpty()) c.control else c.card),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "${k + 1}", color = if (heard.isNotEmpty()) c.textHi else c.textDim,
+                                fontSize = 9.sp, lineHeight = 9.sp, fontFamily = FontFamily.Monospace,
+                            )
+                        }
                         val menuScroll = rememberScrollState()
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             ScaledMenu(menuScroll) {
                                 // The same choice as the actions above, for a phrase that can take it.
                                 if (onKeep != null) DropdownMenuItem(
-                                    text = { Text(forPhrase, fontSize = 12.sp, color = c.text) },
+                                    text = { Text(forPhrase, fontSize = AcidText.body, color = c.text) },
                                     onClick = { menu = false; onKeep(k) },
                                 )
                                 else if (phrase in 0 until cuts.size - 1) DropdownMenuItem(
-                                    text = { Text(forPhrase, fontSize = 12.sp, color = c.text) },
+                                    text = { Text(forPhrase, fontSize = AcidText.body, color = c.text) },
                                     onClick = { menu = false; onChoose(k, cuts[phrase], cuts[phrase + 1], phrase) },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(everywhere, fontSize = 12.sp, color = c.text) },
+                                    text = { Text(everywhere, fontSize = AcidText.body, color = c.text) },
                                     onClick = { menu = false; onEverywhere(k) },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(delete, fontSize = 12.sp, color = c.red) },
+                                    text = { Text(delete, fontSize = AcidText.body, color = c.red) },
                                     onClick = { menu = false; onDelete(k) },
                                 )
                             }

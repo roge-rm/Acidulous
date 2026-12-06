@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -88,7 +89,7 @@ private fun DevicesTab() {
 
     WindowCards {
         if (!MidiHub.supported) {
-            Text(stringResource(Res.string.midi_unsupported), color = Acid.colors.red, fontSize = 12.sp)
+            Text(stringResource(Res.string.midi_unsupported), color = Acid.colors.red, fontSize = AcidText.body)
         }
         WindowCard(stringResource(if (MidiHub.canFindBluetooth) Res.string.midi_inputs else Res.string.midi_inputs_cable)) {
             // At the top, above the devices: the Bluetooth search, and how far
@@ -337,19 +338,19 @@ private fun MappingCard(song: Song, onRemoveSongMapping: (Mapping) -> Unit) {
             Row(Modifier.cardLine(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     m.sourceLabel().padEnd(10),
-                    color = Acid.colors.accent, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                    color = Acid.colors.accent, fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
                 )
                 Text(
                     m.targetLabel(track, laneWord).let { m.rack?.let { r -> stringResource(Res.string.midi_mapping_track, it, r + 1) } ?: it },
-                    color = Acid.colors.text, fontSize = 11.sp, modifier = Modifier.weight(1f),
+                    color = Acid.colors.text, fontSize = AcidText.label, modifier = Modifier.weight(1f),
                 )
-                Text(whose, color = Acid.colors.textDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                Text(whose, color = Acid.colors.textDim, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace)
                 val remove = { if (inSong) onRemoveSongMapping(m) else UiPrefs.chooseMappings(UiPrefs.mappings - m) }
                 Box(
                     Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)).clickable(onClick = remove)
                         .button(stringResource(Res.string.a11y_delete, m.sourceLabel().trim()), onClick = remove, keyFocus = false),
                     contentAlignment = Alignment.Center,
-                ) { Text("✕", color = Acid.colors.red, fontSize = 14.sp) }
+                ) { Text("✕", color = Acid.colors.red, fontSize = AcidText.title) }
             }
         }
         if (confirmForget) PlainDialog(
@@ -358,7 +359,7 @@ private fun MappingCard(song: Song, onRemoveSongMapping: (Mapping) -> Unit) {
             confirmLabel = stringResource(Res.string.midi_forget_confirm),
             onConfirm = { confirmForget = false; UiPrefs.chooseMappings(emptyList()); UiPrefs.chooseMapWaiting(null) },
         ) {
-            Text(stringResource(Res.string.midi_forget_note), color = Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp)
+            Text(stringResource(Res.string.midi_forget_note), color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp)
         }
         val claimed = Mappings.claimedNotes(song, device)
         if (claimed.isNotEmpty()) {

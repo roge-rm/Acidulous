@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -237,7 +238,7 @@ fun NoteLane(
                         Text(
                             valueText(live, prop),
                             color = if (prop == NoteProp.Chance && live.chance < 100) c.pink else c.accent,
-                            fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                            fontSize = AcidText.body, fontFamily = FontFamily.Monospace,
                             maxLines = 1, softWrap = false,
                         )
                     } else {
@@ -253,11 +254,11 @@ fun NoteLane(
             }
             Box(
                 Modifier.fillMaxWidth()
-                    .then(if (collapsed) Modifier.fillMaxHeight() else Modifier.height(18.dp))
+                    .then(if (collapsed) Modifier.fillMaxHeight() else Modifier.height(36.dp))
                     .clickable { onToggleCollapse() }
                     .button(stringResource(if (collapsed) Res.string.a11y_unfold_note_lane else Res.string.a11y_fold_note_lane)),
                 contentAlignment = Alignment.Center,
-            ) { Text(if (collapsed) "▴" else "▾", color = c.textMid, fontSize = 11.sp) }
+            ) { Text(if (collapsed) "▴" else "▾", color = c.textMid, fontSize = AcidText.label) }
             // Scrolls, since it has a row per pitch in the clip and can be
             // taller than the screen. See ui/Scrollbar.kt.
             val menuScroll = rememberScrollState()
@@ -269,7 +270,7 @@ fun NoteLane(
                             text = {
                                 Text(
                                     (if (p == prop) "● " else "  ") + stringResource(p.label),
-                                    fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                                    fontSize = AcidText.body, fontFamily = FontFamily.Monospace,
                                 )
                             },
                             onClick = { menu = false; onProp(p) },
@@ -286,7 +287,7 @@ fun NoteLane(
                                     Text(
                                         (if (pitch == pitchFilter) "● " else "  ") +
                                             (pitch?.let { pitchName(it) } ?: stringResource(Res.string.note_lane_all_notes)),
-                                        fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                                        fontSize = AcidText.body, fontFamily = FontFamily.Monospace,
                                     )
                                 },
                                 onClick = { menu = false; onPitchFilter(pitch) },
@@ -530,7 +531,7 @@ private fun DrawScope.drawWordBoxes(
         if (lyric.isBlank() || room < 6.dp.toPx()) continue
         val layout = measurer.measure(
             lyric,
-            androidx.compose.ui.text.TextStyle(color = c.accent, fontSize = 11.sp, fontFamily = FontFamily.Monospace),
+            androidx.compose.ui.text.TextStyle(color = c.accent, fontSize = AcidText.label, fontFamily = FontFamily.Monospace),
             maxLines = 1, softWrap = false,
             overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
             constraints = androidx.compose.ui.unit.Constraints(maxWidth = room),

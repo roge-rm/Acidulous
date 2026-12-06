@@ -11,8 +11,8 @@ en-tête, puis la scène suivante commence.
 - Touchez l’en-tête d’une scène pour commencer là. Avec **⟳**, cette scène se
   répète, et avec **⇥ fin**, le morceau joue à partir d’elle jusqu’à la fin et
   s’arrête.
-- Maintenez l’en-tête d’une scène pour son menu : réglages, renommer, insérer, dupliquer,
-  supprimer et déplacer à gauche ou à droite.
+- Maintenez l’en-tête d’une scène pour son menu : réglages, renommer, insérer une scène
+  après, dupliquer, supprimer et déplacer à gauche ou à droite (pas aux bouts).
 - Touchez le bouton de boucle à gauche de la barre du bas pour boucler tout le
   morceau ou seulement la scène en cours. Maintenez-le pour choisir **⟳** pour
   boucler sans fin ou **⇥ fin** pour jouer une fois jusqu’au bout et arrêter.
@@ -34,7 +34,7 @@ en-tête, puis la scène suivante commence.
 
 Dans les réglages d’une scène, **tempo** peut suivre le morceau ou être propre
 à la scène, soit en sautant au début de la scène, soit en glissant sur sa
-première mesure.
+première mesure. Son bpm et le **vers** de la rampe se tapent ou se changent par pas comme le tempo du morceau.
 
 **Rampe à la fin** amène le tempo au bpm réglé par **vers** sur les dernières
 mesures réglées par **sur**, pour ralentir vers la scène suivante ou accélérer
@@ -45,8 +45,8 @@ chaque temps.
 
 ## Les pistes
 
-Touchez le nom d’une piste pour son menu : changer de machine, réglages,
-renommer, figer, dupliquer et supprimer. Maintenez le nom, ou choisissez
+Maintenez le nom d’une piste pour son menu : changer de machine, réglages,
+renommer, figer, dupliquer et supprimer. Touchez le nom, ou choisissez
 **Réglages…**, pour les réglages de la piste :
 
 - **nom** et **couleur**. Sinon, la couleur d’une piste vient de sa place.
@@ -60,7 +60,7 @@ renommer, figer, dupliquer et supprimer. Maintenez le nom, ou choisissez
 - **swing** - celui du morceau, ou une quantité propre à la piste.
 - **sortie midi** et **canal** - **non**, **les deux** (la machine et le
   matériel) ou **seule** (le matériel seulement).
-- **sortie** - la sortie principale ou un des groupes du mixage.
+- **sortie** - la sortie principale ou un des groupes du mixage. Sur la tranche du mixage, c’est un menu.
 
 Les deux derniers sont aussi sur la tranche de mixage de la piste.
 

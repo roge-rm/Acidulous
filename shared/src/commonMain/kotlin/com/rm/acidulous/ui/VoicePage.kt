@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -140,7 +141,7 @@ private fun GuideBar(parts: List<Pair<String, Float>>, progress: Float, recordin
         Row(Modifier.fillMaxWidth()) {
             var from = 0f
             for ((label, to) in parts) {
-                Text(label, Modifier.weight(to - from), color = c.textMid, fontSize = 12.sp, textAlign = TextAlign.Center)
+                Text(label, Modifier.weight(to - from), color = c.textMid, fontSize = AcidText.body, textAlign = TextAlign.Center)
                 from = to
             }
             if (from < 1f) Spacer(Modifier.weight(1f - from))
@@ -387,17 +388,17 @@ internal fun VoicePage(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { naming = true }, enabled = !busy) {
-                    Text(stringResource(Res.string.voice_new), color = c.accent, fontSize = 12.sp)
+                    Text(stringResource(Res.string.voice_new), color = c.accent, fontSize = AcidText.body)
                 }
                 TextButton(onClick = { importPicker(arrayOf("application/zip")) }, enabled = !busy) {
-                    Text(stringResource(Res.string.voice_import), color = c.accent, fontSize = 12.sp)
+                    Text(stringResource(Res.string.voice_import), color = c.accent, fontSize = AcidText.body)
                 }
                 if (bank != null) {
                     TextButton(onClick = { share() }, enabled = !busy && bank?.takes?.isNotEmpty() == true) {
-                        Text(if (zipping) stringResource(Res.string.voice_zipping, zipped, bank?.takes?.size ?: 0) else stringResource(Res.string.voice_share), color = c.accent, fontSize = 12.sp)
+                        Text(if (zipping) stringResource(Res.string.voice_zipping, zipped, bank?.takes?.size ?: 0) else stringResource(Res.string.voice_share), color = c.accent, fontSize = AcidText.body)
                     }
                     TextButton(onClick = { deleting = true }, enabled = !busy) {
-                        Text(stringResource(Res.string.voice_delete), color = c.red, fontSize = 12.sp)
+                        Text(stringResource(Res.string.voice_delete), color = c.red, fontSize = AcidText.body)
                     }
                 }
             }
@@ -453,7 +454,7 @@ internal fun VoicePage(
                     // is about the consonant, not the whole word.
                     val hint = if (prompt.held) stringResource(Res.string.voice_like, prompt.like)
                         else stringResource(Res.string.voice_the_in, prompt.letters, prompt.like)
-                    Text(hint, color = c.textDim, fontSize = 12.sp)
+                    Text(hint, color = c.textDim, fontSize = AcidText.body)
                     // How close the voice is to the note, while it sings, in
                     // whichever octave it sings: a low voice sings it an octave down.
                     val cents = if (hz > 0f) 1200f * log2(hz / (440f * 2f.pow((b.note - 69) / 12f))) else Float.NaN
@@ -474,7 +475,7 @@ internal fun VoicePage(
                     )
                     GuideBar(guide(prompt), if (singing == Singing.Take) progress else 0f, singing == Singing.Take, Modifier.fillMaxWidth())
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(Res.string.voice_mic), color = c.textDim, fontSize = 12.sp)
+                        Text(stringResource(Res.string.voice_mic), color = c.textDim, fontSize = AcidText.body)
                         Meter(level, Modifier.weight(1f).height(6.dp), vertical = false, track = c.sunken)
                     }
                 }
@@ -488,9 +489,9 @@ internal fun VoicePage(
                     TextButton(
                         onClick = { folder()?.let { NativeEngine.auditionFile(File(it, "${prompt.id}.wav").absolutePath) } },
                         enabled = !busy && b.sung(prompt),
-                    ) { Text(stringResource(Res.string.voice_play), fontSize = 12.sp) }
+                    ) { Text(stringResource(Res.string.voice_play), fontSize = AcidText.body) }
                     TextButton(onClick = { cutting = true }, enabled = !busy && b.takes[prompt.id] != null) {
-                        Text(stringResource(Res.string.voice_cut), fontSize = 12.sp)
+                        Text(stringResource(Res.string.voice_cut), fontSize = AcidText.body)
                     }
                     TextButton(onClick = { if (at < VoicePrompts.all.size - 1) at++ }, enabled = !busy && at < VoicePrompts.all.size - 1) {
                         Text("▶", fontSize = 16.sp)

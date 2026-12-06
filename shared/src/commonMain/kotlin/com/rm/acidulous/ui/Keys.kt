@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -628,17 +629,17 @@ fun KeysOverlay(onDismiss: () -> Unit) {
             stringResource(
                 if (UiPrefs.noteLayout == NoteLayout.Tracker) Res.string.keys_notes_line_tracker else Res.string.keys_notes_line,
             ),
-            color = c.textMid, fontSize = 12.sp,
+            color = c.textMid, fontSize = AcidText.body,
         )
         androidx.compose.material3.Text(
             stringResource(Res.string.keys_nav_line),
-            color = c.textMid, fontSize = 12.sp,
+            color = c.textMid, fontSize = AcidText.body,
         )
         for (group in KeyGroup.entries) {
             val actions = live.filter { it.group == group }
             if (actions.isEmpty()) continue
             androidx.compose.material3.Text(
-                stringResource(group.label), color = c.teal, fontSize = 11.sp,
+                stringResource(group.label), color = c.teal, fontSize = AcidText.label,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 modifier = Modifier.padding(top = 6.dp),
             )
@@ -659,7 +660,7 @@ fun KeysOverlay(onDismiss: () -> Unit) {
         // the mouse does instead of a finger.
         if (com.rm.acidulous.AppHost.current.onDesktop) {
             androidx.compose.material3.Text(
-                stringResource(Res.string.keys_group_desktop), color = c.teal, fontSize = 11.sp,
+                stringResource(Res.string.keys_group_desktop), color = c.teal, fontSize = AcidText.label,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 modifier = Modifier.padding(top = 6.dp),
             )

@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -115,7 +116,7 @@ private fun PartRow(part: MidiFile.Part, machine: String?, pick: (String?) -> Un
                     if (lost > 0) stringResource(Res.string.import_part_lost, part.channel + 1, notes, lost)
                     else stringResource(Res.string.import_part, part.channel + 1, notes)
                 },
-                color = c.textDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace,
+                color = c.textDim, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace,
             )
         }
         Box {
@@ -126,15 +127,15 @@ private fun PartRow(part: MidiFile.Part, machine: String?, pick: (String?) -> Un
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(machine ?: stringResource(Res.string.import_skip), color = if (machine == null) c.textMid else c.onAccent, fontSize = 12.sp)
+                Text(machine ?: stringResource(Res.string.import_skip), color = if (machine == null) c.textMid else c.onAccent, fontSize = AcidText.body)
             }
             val scroll = rememberScrollState()
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 ScaledMenu(scroll) {
-                    DropdownMenuItem(text = { Text(stringResource(Res.string.import_skip), fontSize = 12.sp) }, onClick = { open = false; pick(null) })
+                    DropdownMenuItem(text = { Text(stringResource(Res.string.import_skip), fontSize = AcidText.body) }, onClick = { open = false; pick(null) })
                     for (m in PLAYABLE) {
                         DropdownMenuItem(
-                            text = { Text(m, fontSize = 12.sp, color = if (m == machine) c.accent else c.text) },
+                            text = { Text(m, fontSize = AcidText.body, color = if (m == machine) c.accent else c.text) },
                             onClick = { open = false; pick(m) },
                         )
                     }

@@ -101,6 +101,7 @@
     <string name="a11y_track">%1$s, %2$s</string>
     <string name="a11y_track_hot">coûte le plus quand le téléphone prend du retard</string>
     <string name="a11y_track_settings">Réglages de la piste</string>
+    <string name="a11y_track_menu">Menu de la piste</string>
 
     <string name="a11y_grid_mode">Grille</string>
     <string name="a11y_grid_song">le morceau, joué dans l’ordre</string>

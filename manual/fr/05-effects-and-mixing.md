@@ -366,7 +366,7 @@ tonique au milieu du clavier garde sa hauteur habituelle, donc un accordage en
 la laisse le la à 440 et le reste bouge autour. Changez la tonique et
 l’accordage suit.
 
-Une piste peut avoir son propre accordage dans ses réglages (maintenez le nom de
+Une piste peut avoir son propre accordage dans ses réglages (touchez le nom de
 la piste), où **morceau** veut dire qu’elle utilise celui du morceau. Les boîtes
 à rythmes jouent toujours en tempérament égal.
 
@@ -380,7 +380,7 @@ Le swing retarde les contretemps sans changer l’ordre des notes, donc une
 partie jouée librement swingue avec tout le reste.
 
 Une piste peut avoir son propre swing, comme une batterie swinguée sur une
-basse droite. Réglez-le dans les réglages de la piste en maintenant son nom.
+basse droite. Réglez-le dans les réglages de la piste en touchant son nom.
 
 Ce que vous enregistrez est gardé droit. Quand vous jouez sur un morceau
 swingué, le swing est retiré avant que les notes soient écrites, donc la grille

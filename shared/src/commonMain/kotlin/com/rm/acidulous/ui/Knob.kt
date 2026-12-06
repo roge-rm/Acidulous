@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.Math
 
 import androidx.compose.runtime.remember
@@ -149,7 +150,7 @@ fun Knob(
         base.merge(TextStyle(fontSize = 9.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center,
             lineHeight = if (compact) 10.sp else androidx.compose.ui.unit.TextUnit.Unspecified))
     }
-    val markStyle = remember(base) { base.merge(TextStyle(fontSize = 11.sp)) }
+    val markStyle = remember(base) { base.merge(TextStyle(fontSize = AcidText.label)) }
     val mark = if (locked) "\u25C6" else if (automated) "\u223F" else null
     // What measuring worked out, for drawing and for telling a turn from a
     // touch on the words.
@@ -319,7 +320,7 @@ internal fun CountKnob(
                         androidx.compose.material3.DropdownMenuItem(
                             text = {
                                 Text(
-                                    name, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                                    name, fontSize = AcidText.body, fontFamily = FontFamily.Monospace,
                                     color = if (v == value) Acid.colors.accent else Acid.colors.text,
                                 )
                             },

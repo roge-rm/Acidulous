@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.io.*
 
 import androidx.compose.foundation.Canvas
@@ -369,7 +370,7 @@ fun AudioLanes(
                         Text(
                             if (isMuted) stringResource(Res.string.tape_muted_short) else "${lane + 1}",
                             color = if (isMuted) c.red else c.textHi,
-                            fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                            fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
                         )
                     }
                     Box(
@@ -381,7 +382,7 @@ fun AudioLanes(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            "\u25CF", color = if (isArmed) c.red else c.textFaint, fontSize = 11.sp,
+                            "\u25CF", color = if (isArmed) c.red else c.textFaint, fontSize = AcidText.label,
                         )
                     }
                 }
@@ -513,7 +514,7 @@ fun AudioLanes(
                     }
                     if (take == null) {
                         Text(
-                            "−", color = c.textFaint, fontSize = 14.sp,
+                            "−", color = c.textFaint, fontSize = AcidText.title,
                             modifier = Modifier.align(Alignment.Center),
                         )
                     }
@@ -652,7 +653,7 @@ fun CompButton(
             }
         },
     ) {
-        Text(stringResource(Res.string.tape_comp), color = if (lanes > 0) c.textMid else c.textFaint, fontSize = 11.sp)
+        Text(stringResource(Res.string.tape_comp), color = if (lanes > 0) c.textMid else c.textFaint, fontSize = AcidText.label)
     }
 }
 

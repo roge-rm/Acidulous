@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import androidx.compose.foundation.Canvas
@@ -185,7 +186,7 @@ fun OctaveExtras(modifier: Modifier = Modifier, onOpenPiano: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    label, color = if (lit) c.onAccent else c.textDim, fontSize = 9.sp,
+                    label, color = if (lit) c.onAccent else c.textDim, fontSize = AcidText.label,
                     fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
                 )
             }
@@ -224,11 +225,11 @@ fun OctaveStepper(
         // The arrows share the stepper's width instead of each taking a fixed
         // width, so both are always there and the same size. With fixed widths
         // the row could squeeze the up arrow to a few pixels.
-        StepArrow("◀", octave > 0, Modifier.weight(1f).widthIn(max = 32.dp), stringResource(Res.string.a11y_octave_down), playMode, hold, -1) {
+        StepArrow("‹", octave > 0, Modifier.weight(1f).widthIn(max = 32.dp), stringResource(Res.string.a11y_octave_down), playMode, hold, -1) {
             onOctave(octave - 1)
         }
         Text(
-            readout, color = if (playMode) c.onAccent else c.accent, fontSize = 10.sp,
+            readout, color = if (playMode) c.onAccent else c.accent, fontSize = AcidText.caption,
             fontFamily = FontFamily.Monospace, maxLines = 1,
             modifier = (
                 if (onOpenPiano == null) Modifier.clickable { KeyHub.togglePlayMode() }
@@ -244,7 +245,7 @@ fun OctaveStepper(
                 keyFocus = onOpenPiano != null,
             ),
         )
-        StepArrow("▶", octave < 8, Modifier.weight(1f).widthIn(max = 32.dp), stringResource(Res.string.a11y_octave_up), playMode, hold, 1) {
+        StepArrow("›", octave < 8, Modifier.weight(1f).widthIn(max = 32.dp), stringResource(Res.string.a11y_octave_up), playMode, hold, 1) {
             onOctave(octave + 1)
         }
     }
@@ -287,6 +288,6 @@ private fun StepArrow(
             onAccent -> c.onAccent.copy(alpha = if (enabled) 1f else 0.4f)
             enabled -> c.text
             else -> c.textFaint
-        }, fontSize = 12.sp)
+        }, fontSize = AcidText.body)
     }
 }

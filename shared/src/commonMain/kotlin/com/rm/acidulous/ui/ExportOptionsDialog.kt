@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
@@ -174,7 +175,7 @@ fun ExportOptionsDialog(
             if (audio && normalise) stringResource(Res.string.export_about_normalise) else null,
             if (audio && tail <= 0f) stringResource(Res.string.export_about_no_tail) else null,
         )
-        Text(notes.joinToString(stringResource(Res.string.export_about_separator)), color = com.rm.acidulous.ui.theme.Acid.colors.textDim, fontSize = 11.sp, lineHeight = 14.sp)
+        Text(notes.joinToString(stringResource(Res.string.export_about_separator)), color = com.rm.acidulous.ui.theme.Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp)
     }
 }
 

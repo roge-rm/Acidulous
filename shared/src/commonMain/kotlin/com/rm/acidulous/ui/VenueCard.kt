@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -110,12 +111,12 @@ internal fun VenueImpulseControls(impulse: String, onPick: (String) -> Unit) {
                 val yours = remember(menu) { yourImpulses() }
                 @Composable
                 fun heading(text: String) = Text(
-                    text, color = c.teal, fontSize = 10.sp,
+                    text, color = c.teal, fontSize = AcidText.caption,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() },
                 )
                 @Composable
                 fun item(text: String, setting: String) = DropdownMenuItem(
-                    text = { Text(text, fontSize = 12.sp, color = if (setting == impulse) c.accent else c.text) },
+                    text = { Text(text, fontSize = AcidText.body, color = if (setting == impulse) c.accent else c.text) },
                     onClick = { menu = false; onPick(setting) },
                 )
                 heading(stringResource(Res.string.venue_rooms))
@@ -140,6 +141,6 @@ internal fun VenueImpulseControls(impulse: String, onPick: (String) -> Unit) {
     }
     if (held == null && capturing) RoomCaptureDialog(onDismiss = { capturing = false }, onSaved = onPick)
     failed?.let { why ->
-        Text(stringResource(Res.string.venue_open_failed, why), color = c.red, fontSize = 10.sp, maxLines = 2)
+        Text(stringResource(Res.string.venue_open_failed, why), color = c.red, fontSize = AcidText.caption, maxLines = 2)
     }
 }

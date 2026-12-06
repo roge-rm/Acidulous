@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import com.rm.acidulous.ui.theme.AcidText
 import com.rm.acidulous.util.format
 
 import androidx.compose.animation.core.LinearEasing
@@ -263,14 +264,14 @@ fun PatchScreen(
             ),
             spacing = 2.dp,
         ) {
-            HeaderButton("◀", description = stringResource(Res.string.a11y_back)) { onBack() }
+            HeaderTextButton(stringResource(Res.string.patch_back), description = stringResource(Res.string.a11y_back)) { onBack() }
             Text(
                 listOf(
                     track.name,
                     pluralStringResource(Res.plurals.patch_modules, patch.modules.size, patch.modules.size),
                     pluralStringResource(Res.plurals.patch_cables, patch.cables.size, patch.cables.size),
                 ).joinToString(" · "),
-                color = Acid.colors.text, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                color = Acid.colors.text, fontFamily = FontFamily.Monospace, fontSize = AcidText.body,
                 modifier = Modifier.flexible().padding(horizontal = 4.dp), maxLines = 1,
             )
             HeaderTextButton(stringResource(Res.string.patch_add)) { adding = true }
@@ -1081,7 +1082,7 @@ private fun Inspector(
                 val m = patch.moduleAt(selection.slot)
                 val meta = m?.let { NexusPalette.of(it.type) }
                 if (m == null || meta == null) {
-                    Text(stringResource(Res.string.patch_gone), color = Acid.colors.textDim, fontSize = 11.sp)
+                    Text(stringResource(Res.string.patch_gone), color = Acid.colors.textDim, fontSize = AcidText.label)
                 } else {
                     GroupRow {
                         Group("${m.slot} ${m.type}") {
@@ -1095,10 +1096,10 @@ private fun Inspector(
                         Group("slot") {
                             Column {
                                 TextButton(onClick = onTogglePoly, enabled = meta.canPoly && meta.canMono) {
-                                    Text(stringResource(if (m.poly) Res.string.patch_poly else Res.string.patch_mono), color = PanelAmber, fontSize = 11.sp)
+                                    Text(stringResource(if (m.poly) Res.string.patch_poly else Res.string.patch_mono), color = PanelAmber, fontSize = AcidText.label)
                                 }
                                 TextButton(onClick = onDelete) {
-                                    Text(stringResource(Res.string.patch_remove), color = Acid.colors.red, fontSize = 11.sp)
+                                    Text(stringResource(Res.string.patch_remove), color = Acid.colors.red, fontSize = AcidText.label)
                                 }
                             }
                         }
@@ -1121,17 +1122,17 @@ private fun Inspector(
                             // patch text, so they can't be automated and a change rebuilds the patch.
                             TextDepthKnob("depth A", c.depthA) { onSetCable(c.copy(depthA = it)) }
                             TextDepthKnob("depth B", c.depthB) { onSetCable(c.copy(depthB = it)) }
-                            Text(stringResource(Res.string.patch_beyond), color = Acid.colors.textDim, fontSize = 10.sp)
+                            Text(stringResource(Res.string.patch_beyond), color = Acid.colors.textDim, fontSize = AcidText.caption)
                         }
                     }
                     Group("wire") {
                         Column {
                             Text(
                                 if (c == null) "" else "%02d.%d → %02d.%d".format(c.fromSlot, c.fromPort, c.toSlot, c.toPort),
-                                color = Acid.colors.textHi, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                                color = Acid.colors.textHi, fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
                             )
                             TextButton(onClick = onDelete) {
-                                Text(stringResource(Res.string.patch_cut), color = Acid.colors.red, fontSize = 11.sp)
+                                Text(stringResource(Res.string.patch_cut), color = Acid.colors.red, fontSize = AcidText.label)
                             }
                         }
                     }
@@ -1182,14 +1183,14 @@ private fun ModuleFormula(slot: Int, text: String, warning: String, onSet: (Stri
         Text(
             text.ifEmpty { stringResource(Res.string.formula_none) },
             color = if (text.isEmpty()) c.textDim else c.textHi,
-            fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 2,
+            fontSize = AcidText.label, fontFamily = FontFamily.Monospace, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
         // The engine names the module and its slot, so only this one's is shown.
         val prefix = "formula in slot $slot: "
-        if (warning.startsWith(prefix)) Text(warning.removePrefix(prefix), color = c.red, fontSize = 10.sp, maxLines = 2)
+        if (warning.startsWith(prefix)) Text(warning.removePrefix(prefix), color = c.red, fontSize = AcidText.caption, maxLines = 2)
         TextButton(onClick = { editing = true }) {
-            Text(stringResource(Res.string.formula_edit), color = c.accent, fontSize = 12.sp)
+            Text(stringResource(Res.string.formula_edit), color = c.accent, fontSize = AcidText.body)
         }
     }
     if (editing) {
@@ -1207,15 +1208,15 @@ private fun ModuleFormula(slot: Int, text: String, warning: String, onSet: (Stri
                 textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
                 modifier = Modifier.typing() then Modifier.fillMaxWidth(),
             )
-            Text(stringResource(Res.string.formula_examples), color = c.teal, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text(stringResource(Res.string.formula_examples), color = c.teal, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace)
             for ((example, what) in FORMULA_EXAMPLES) {
                 Row(
                     Modifier.fillMaxWidth().clickable { draft = example }.padding(vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(example, color = c.textHi, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                    Text(example, color = c.textHi, fontSize = AcidText.label, fontFamily = FontFamily.Monospace,
                         modifier = Modifier.weight(1f), maxLines = 1)
-                    Text(panelWord(what), color = c.textDim, fontSize = 10.sp, maxLines = 1)
+                    Text(panelWord(what), color = c.textDim, fontSize = AcidText.caption, maxLines = 1)
                 }
             }
         }
@@ -1243,7 +1244,7 @@ private fun AddModuleDialog(
                 row.forEach { info ->
                     Text(
                         info.name,
-                        color = Acid.colors.textHi, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                        color = Acid.colors.textHi, fontSize = AcidText.body, fontFamily = FontFamily.Monospace,
                         modifier = Modifier.weight(1f).clip(RoundedCornerShape(4.dp))
                             .background(c.control)
                             .clickable { onPick(info.name) }

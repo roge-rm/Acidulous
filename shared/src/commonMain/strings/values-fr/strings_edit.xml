@@ -100,4 +100,6 @@
     <string name="patch_beyond">au-delà des deux douzaines automatisables</string>
     <string name="patch_cut">couper</string>
     <string name="patch_add_title">Ajouter un module</string>
+    <string name="edit_back_song">morceau</string>
+    <string name="patch_back">retour</string>
 </resources>
