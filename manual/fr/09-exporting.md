@@ -3,6 +3,7 @@
 réel, par le même moteur qui le joue, queues comprises.
 
 Vous pouvez exporter tout le morceau, la scène courante ou des pistes séparées.
+La fenêtre s’ouvre sur vos derniers choix. Si le morceau joue, il s’arrête d’abord.
 
 ## Formats
 

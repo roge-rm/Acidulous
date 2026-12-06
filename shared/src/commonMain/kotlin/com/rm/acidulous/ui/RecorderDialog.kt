@@ -549,7 +549,7 @@ private fun EditPage(file: File?, samples: File, onSaved: (File) -> Unit) {
             EditKnob(stringResource(Res.string.sound_gain), (gainDb + 24f) / 48f, "%+.1f dB".format(gainDb), PanelAmber, default = 0.5f) {
                 gainDb = it * 48f - 24f
             }
-            EditKnob(stringResource(Res.string.sound_squash), squash, if (squash <= 0f) off else "%.2f".format(squash), PanelPink) {
+            EditKnob(stringResource(Res.string.sound_squash), squash, if (squash <= 0f) off else "%.2f".format(squash), PanelAmber) {
                 squash = it
             }
         }

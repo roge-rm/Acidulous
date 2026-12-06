@@ -23,6 +23,20 @@ import org.jetbrains.compose.resources.StringResource
 const val KeysFractionMin = 0.1f
 const val KeysFractionMax = 0.62f
 
+/** How little and how much of the song screen the mixer may be dragged to. */
+const val MIXER_SPLIT_MIN = 0.25f
+const val MIXER_SPLIT_MAX = 0.75f
+
+/**
+ * The mixer's share after a drag: kept between [MIXER_SPLIT_MIN] and [MIXER_SPLIT_MAX], and
+ * never so tall that the grid is left under [minGridPx] of the [areaPx] they share.
+ */
+fun clampMixerSplit(share: Float, areaPx: Int, minGridPx: Int): Float {
+    val room = if (areaPx > 0) 1f - minGridPx.toFloat() / areaPx else MIXER_SPLIT_MAX
+    val top = minOf(MIXER_SPLIT_MAX, room).coerceAtLeast(MIXER_SPLIT_MIN)
+    return share.coerceIn(MIXER_SPLIT_MIN, top)
+}
+
 /**
  * How far the instrument may be stretched from its normal height, upright.
  * Down to a third, for a thin strip of keys that leaves the roll more room. The upper
@@ -69,6 +83,12 @@ object UiPrefs {
      * [KeysFractionMax] so neither side can be dragged away to nothing.
      */
     var keysFractionLand by mutableStateOf(0.33f)
+
+    /** The share of the song screen the mixer and perform pages take once dragged, 0 for their own height; see [clampMixerSplit]. */
+    var mixerSplit by mutableStateOf(0f)
+
+    /** What the export window was last confirmed with, so it opens on the same choices. */
+    var lastExport by mutableStateOf(ExportOptions())
 
     /**
      * The machine panel folded away. Kept here instead of in the panel because
@@ -360,6 +380,15 @@ object UiPrefs {
         noteLaneFoldedLand = p.getBoolean(KEY_NOTE_FOLDED_LAND, true)
         keysFractionLand = p.getFloat(KEY_KEYS_FRACTION, 0.33f)
             .coerceIn(KeysFractionMin, KeysFractionMax)
+        mixerSplit = p.getFloat(KEY_MIXER_SPLIT, 0f).let { if (it <= 0f) 0f else it.coerceIn(MIXER_SPLIT_MIN, MIXER_SPLIT_MAX) }
+        lastExport = ExportOptions(
+            what = ExportWhat.entries.getOrElse(p.getInt(KEY_EXPORT_WHAT, 0)) { ExportWhat.Song },
+            format = ExportFormat.entries.getOrElse(p.getInt(KEY_EXPORT_FORMAT, 0)) { ExportFormat.Wav },
+            bits = p.getInt(KEY_EXPORT_BITS, 24).takeIf { it in listOf(16, 24, 32) } ?: 24,
+            rate = p.getInt(KEY_EXPORT_RATE, 256).takeIf { it in listOf(128, 192, 256, 320) } ?: 256,
+            tailSeconds = p.getFloat(KEY_EXPORT_TAIL, 2f).takeIf { it == 0f || it == 2f || it == 5f } ?: 2f,
+            normalise = p.getBoolean(KEY_EXPORT_NORMALISE, false),
+        )
         panelFolded = p.getBoolean(KEY_PANEL_FOLDED, false)
         padsFullStrength = p.getBoolean(KEY_PADS_FULL, false)
         keysFullStrength = p.getBoolean(KEY_KEYS_FULL, false)
@@ -700,6 +729,19 @@ object UiPrefs {
     fun chooseKeysFraction(f: Float) {
         keysFractionLand = f.coerceIn(KeysFractionMin, KeysFractionMax)
         store?.edit()?.putFloat(KEY_KEYS_FRACTION, keysFractionLand)?.apply()
+    }
+
+    /** Where the line between the song grid and the mixer was let go; 0 puts it back to the panel's own height. */
+    fun chooseMixerSplit(share: Float) {
+        mixerSplit = if (share <= 0f) 0f else share.coerceIn(MIXER_SPLIT_MIN, MIXER_SPLIT_MAX)
+        store?.edit()?.putFloat(KEY_MIXER_SPLIT, mixerSplit)?.apply()
+    }
+
+    fun chooseLastExport(o: ExportOptions) {
+        lastExport = o.copy(frozenAudio = false)
+        store?.edit()?.putInt(KEY_EXPORT_WHAT, o.what.ordinal)?.putInt(KEY_EXPORT_FORMAT, o.format.ordinal)
+            ?.putInt(KEY_EXPORT_BITS, o.bits)?.putInt(KEY_EXPORT_RATE, o.rate)?.putFloat(KEY_EXPORT_TAIL, o.tailSeconds)
+            ?.putBoolean(KEY_EXPORT_NORMALISE, o.normalise)?.apply()
     }
 
     // Not setClipMode: the property's generated setter already has that JVM
@@ -1091,6 +1133,13 @@ object UiPrefs {
     private const val KEY_AUTO_FOLDED_LAND = "automation_folded_land"
     private const val KEY_NOTE_FOLDED_LAND = "note_lane_folded_land"
     private const val KEY_KEYS_FRACTION = "keys_fraction_land"
+    private const val KEY_MIXER_SPLIT = "mixer_split"
+    private const val KEY_EXPORT_WHAT = "export_what"
+    private const val KEY_EXPORT_FORMAT = "export_format"
+    private const val KEY_EXPORT_BITS = "export_bits"
+    private const val KEY_EXPORT_RATE = "export_rate"
+    private const val KEY_EXPORT_TAIL = "export_tail"
+    private const val KEY_EXPORT_NORMALISE = "export_normalise"
     private const val KEY_PANEL_FOLDED = "panel_folded"
     private const val KEY_PADS_FULL = "pads_full_strength"
     private const val KEY_KEYS_FULL = "keys_full_strength"

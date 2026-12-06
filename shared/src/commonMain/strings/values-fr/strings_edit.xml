@@ -29,8 +29,10 @@
     <string name="perform_on">sur %s</string>
     <string name="perform_on_all">tout</string>
     <!-- The pad's two axes. -->
-    <string name="perform_x">x</string>
-    <string name="perform_y">y</string>
+    <string name="perform_x">côté</string>
+    <string name="perform_y">haut</string>
+    <!-- An axis and what it does, as the pad's two settings read. -->
+    <string name="perform_axis">%1$s : %2$s</string>
     <!-- The pad's edge labels: across, low to high or rate to bits; up, how much goes into the effect. -->
     <string name="perform_pad_low">grave</string>
     <string name="perform_pad_high">aigu</string>
@@ -83,10 +85,6 @@
     <plurals name="patch_modules">
         <item quantity="one">%d module</item>
         <item quantity="other">%d modules</item>
-    </plurals>
-    <plurals name="patch_cables">
-        <item quantity="one">%d câble</item>
-        <item quantity="other">%d câbles</item>
     </plurals>
     <string name="patch_add">ajouter</string>
     <string name="patch_fit">cadrer</string>

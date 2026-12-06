@@ -3,7 +3,8 @@
 
 Each track has four insert effect slots, run in order from FX1 to FX4. **fx** in
 the editor's bottom bar shows them in place of the machine panel. A patch's own
-effects only go in FX1 and FX2, so FX3 and FX4 are always yours.
+effects only go in FX1 and FX2, so FX3 and FX4 are always yours. Tap a slot's name to choose its effect, listed
+under dynamics, time, filter, pitch, space and other, or to move it up or down.
 
 There are thirty-four effects. Each one has the usual controls plus one extra,
 shown in the accent colour. Every effect ends with **gain**, an output level
@@ -114,8 +115,10 @@ keep your options open. Input effects keep their **mix** control.
 
 ## The mixer
 
-The mixer button opens a strip for each track, plus the master. The tabs down
-its left edge switch between the mixer and the three perform pages.
+The mixer button opens a strip for each track, plus the master. The tabs across
+its top switch between the mixer and the three perform pages. Drag the line
+above the tabs to make the panel taller or shorter, and hold it or double tap
+it to put it back.
 
 - **Fader and meter** for each track, with mute and solo. The fader shows its
   level in dB by the cap while you drag, and pan and the sends show theirs.
@@ -141,7 +144,7 @@ it again to put it away.
 
 ## Perform
 
-The tabs down the mixer's left edge are **mix**, **hold**, **pad** and
+The tabs across the top of the mixer are **mix**, **hold**, **pad** and
 **live**. The last three are for playing the song live.
 
 The effects on **hold** and **pad** work on the whole mix, after the master
@@ -174,17 +177,17 @@ of anything held.
 
 ### Pad
 
-Left and right is a filter, low pass to the left of the middle and high pass to
+Across is a filter, low pass to the left of the middle and high pass to
 the right. Up is how much of the mix goes into an echo. Let go and the echo
 keeps repeating and dies away. **echo** sets its time and **feedback** how long
 it lasts.
 
-**x** and **y** change what the pad does:
+**across** and **up** change what the pad does:
 
-- **x crush** makes left and right a bit crusher instead of a filter, with fewer
+- **across: crush** makes left and right a bit crusher instead of a filter, with fewer
   samples to the left of the middle and fewer bits to the right. It crushes a
   quiet mix as much as a loud one.
-- **y wash** throws into a short smeared echo that sounds more like a big reverb
+- **up: wash** throws into a short smeared echo that sounds more like a big reverb
   than repeats. It has no time setting, and **feedback** still sets how long it
   lasts.
 

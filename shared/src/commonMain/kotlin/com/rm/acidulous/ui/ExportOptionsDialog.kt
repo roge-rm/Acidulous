@@ -93,12 +93,16 @@ fun ExportOptionsDialog(
     onDismiss: () -> Unit,
     onExport: (ExportOptions) -> Unit,
 ) {
-    var what by rememberSaveable { mutableStateOf(ExportWhat.Song) }
-    var format by rememberSaveable { mutableStateOf(ExportFormat.Wav) }
-    var bits by rememberSaveable { mutableStateOf(24) }
-    var rate by rememberSaveable { mutableStateOf(256) }
-    var tail by rememberSaveable { mutableStateOf(2f) }
-    var normalise by rememberSaveable { mutableStateOf(false) }
+    // It opens on what it was last confirmed with. AAC only counts where there's an encoder.
+    val last = UiPrefs.lastExport
+    var what by rememberSaveable { mutableStateOf(last.what) }
+    var format by rememberSaveable {
+        mutableStateOf(last.format.takeIf { it != ExportFormat.Aac || com.rm.acidulous.AppHost.current.canEncodeAac } ?: ExportFormat.Wav)
+    }
+    var bits by rememberSaveable { mutableStateOf(if (last.format == ExportFormat.Flac && last.bits == 32) 24 else last.bits) }
+    var rate by rememberSaveable { mutableStateOf(last.rate) }
+    var tail by rememberSaveable { mutableStateOf(last.tailSeconds) }
+    var normalise by rememberSaveable { mutableStateOf(last.normalise) }
     var frozenAudio by rememberSaveable { mutableStateOf(false) }
 
     // The data formats always hold the whole song, there's no per-track bundle.
@@ -110,7 +114,7 @@ fun ExportOptionsDialog(
         title = stringResource(Res.string.export_title),
         onDismiss = onDismiss,
         confirmLabel = stringResource(Res.string.export_confirm),
-        onConfirm = { onExport(options) },
+        onConfirm = { UiPrefs.chooseLastExport(options); onExport(options) },
         spacing = 6.dp,
     ) {
         // Cards of switches, like every window with settings in it.

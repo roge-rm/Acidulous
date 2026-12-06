@@ -215,12 +215,12 @@ private fun PadPageIn(song: Song, editor: SongEditor, track: Int, state: Perform
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Setting(stringResource(Res.string.perform_x), stringArrayResource(Res.array.perform_pad_x_modes)[settings.xMode], Modifier.weight(1f)) {
+                    Setting(stringResource(Res.string.perform_x), stringArrayResource(Res.array.perform_pad_x_modes)[settings.xMode], Modifier.weight(1f), axis = true) {
                         editor.editSong { s ->
                             s.copy(master = s.master.copy(perform = s.master.perform.copy(xMode = (s.master.perform.xMode + 1) % PAD_X_MODES)))
                         }
                     }
-                    Setting(stringResource(Res.string.perform_y), stringArrayResource(Res.array.perform_pad_y_modes)[settings.yMode], Modifier.weight(1f)) {
+                    Setting(stringResource(Res.string.perform_y), stringArrayResource(Res.array.perform_pad_y_modes)[settings.yMode], Modifier.weight(1f), axis = true) {
                         editor.editSong { s ->
                             s.copy(master = s.master.copy(perform = s.master.perform.copy(yMode = (s.master.perform.yMode + 1) % PAD_Y_MODES)))
                         }
@@ -375,13 +375,13 @@ private fun Caption(text: String, modifier: Modifier = Modifier) {
 
 /** A setting you tap through, showing its name and value. */
 @Composable
-private fun Setting(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
+private fun Setting(label: String, value: String, modifier: Modifier, axis: Boolean = false, onClick: () -> Unit) {
     val c = Acid.colors
     Box(
         modifier.height(LocalChipH.current).clip(RoundedCornerShape(4.dp)).background(c.raised)
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(stringResource(Res.string.perform_setting, label, value), color = c.textMid, fontSize = chipText(), maxLines = 1, softWrap = false) }
+    ) { Text(stringResource(if (axis) Res.string.perform_axis else Res.string.perform_setting, label, value), color = c.textMid, fontSize = chipText(), maxLines = 1, softWrap = false) }
 }
 
 /**

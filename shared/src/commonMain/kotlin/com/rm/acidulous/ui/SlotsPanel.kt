@@ -78,6 +78,8 @@ import com.rm.acidulous.model.SongEditor
 import com.rm.acidulous.model.Track
 import com.rm.acidulous.model.effectUnit
 import com.rm.acidulous.model.withEffect
+import com.rm.acidulous.model.withEffectsSwapped
+import com.rm.acidulous.model.withModifiersSwapped
 import com.rm.acidulous.model.withEffectBypass
 import com.rm.acidulous.model.withEffectParam
 import com.rm.acidulous.ui.theme.Acid
@@ -100,13 +102,17 @@ enum class SlotKind(
     val loadPatch: ((Track, Int, Map<String, Float>) -> Track)? = null,
     /** Parameters a preset neither saves nor loads: an insert's mod, a modifier's latch, the chord's key, scale and memory. */
     val presetKeeps: (String) -> Boolean = { false },
+    /** Swaps two slots and their automation, for the menu's move up and down. */
+    val swap: (Track, Int, Int) -> Track = { t, _, _ -> t },
 ) {
     Effects("FX", Res.string.slot_fx, EFFECT_SLOTS, { NativeEngine.effectTypes }, { NativeEngine.effectParamInfo(it) }, ::effectUnit, { t, s -> t.effectAt(s) },
         { t, s, ty -> t.withEffect(s, ty) }, { t, s, n, v -> t.withEffectParam(s, n, v) }, { t, s, b -> t.withEffectBypass(s, b) },
-        patchKey = PatchStore::effectKey, loadPatch = { t, s, p -> t.withEffectPatch(s, p) }, presetKeeps = InsertMod::isModParam),
+        patchKey = PatchStore::effectKey, loadPatch = { t, s, p -> t.withEffectPatch(s, p) }, presetKeeps = InsertMod::isModParam,
+        swap = { t, a, b -> t.withEffectsSwapped(a, b) }),
     Modifiers("MOD", Res.string.slot_mod, MODIFIER_SLOTS, { NativeEngine.inputModTypes }, { NativeEngine.inputModParamInfo(it) }, ::modifierUnit, { t, s -> t.modifierAt(s) },
         { t, s, ty -> t.withModifier(s, ty) }, { t, s, n, v -> t.withModifierParam(s, n, v) }, { t, s, b -> t.withModifierBypass(s, b) },
-        patchKey = PatchStore::modifierKeyOrNull, loadPatch = { t, s, p -> t.withModifierPatch(s, p) }, presetKeeps = PatchStore::modifierKeeps),
+        patchKey = PatchStore::modifierKeyOrNull, loadPatch = { t, s, p -> t.withModifierPatch(s, p) }, presetKeeps = PatchStore::modifierKeeps,
+        swap = { t, a, b -> t.withModifiersSwapped(a, b) }),
 }
 
 /**
@@ -176,9 +182,13 @@ fun SlotsPanel(
         // A side column stacks each slot's cards two knobs to a line, as a
         // machine panel does there, and the column scrolls.
         val side = this.maxWidth < SlotSideW
-        androidx.compose.runtime.CompositionLocalProvider(LocalPanelStacked provides side) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalPanelStacked provides side,
+            // The header buttons are 36 dp tall, not 48, so a slot's header lines take less before the knobs.
+            androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 36.dp,
+        ) {
             Column(
-                Modifier.heightIn(max = maxHeight).verticalScrollWithBar(rememberScrollState()).padding(6.dp),
+                Modifier.heightIn(max = maxHeight).verticalScrollFaded(rememberScrollState()).padding(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 for (slot in 0 until kind.slots) SlotRow(kind, track, trackIndex, slot, types, editor, pickerInHeader = roomy)
@@ -559,7 +569,7 @@ private fun SlotFace(
                 // packed onto lines like its window's.
                 venue -> WindowCards(pack = true) { cards() }
                 else -> Row(
-                    Modifier.fillMaxWidth().horizontalScrollWithBar(rememberScrollState()),
+                    Modifier.fillMaxWidth().horizontalScrollFaded(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) { cards() }
             } }
@@ -1164,10 +1174,26 @@ private fun androidx.compose.foundation.layout.RowScope.SlotHeader(
                         menu = false
                         editor.edit(trackIndex) { t -> kind.withType(t, slot, "") }
                     })
-                    for (t in types) DropdownMenuItem(text = { Text(t, fontSize = AcidText.body) }, onClick = {
+                    if (!fx.isEmpty && slot > 0) DropdownMenuItem(text = { Text(stringResource(Res.string.slot_move_up), fontSize = AcidText.body) }, onClick = {
                         menu = false
-                        if (t != fx.type) editor.edit(trackIndex) { tr -> kind.withType(tr, slot, t) }
+                        editor.edit(trackIndex) { tr -> kind.swap(tr, slot, slot - 1) }
                     })
+                    if (!fx.isEmpty && slot < kind.slots - 1) DropdownMenuItem(text = { Text(stringResource(Res.string.slot_move_down), fontSize = AcidText.body) }, onClick = {
+                        menu = false
+                        editor.edit(trackIndex) { tr -> kind.swap(tr, slot, slot + 1) }
+                    })
+                    // Effects are listed under headings by what they do; modifiers stay in one list.
+                    val sections = if (kind == SlotKind.Effects) groupFxTypes(types) else listOf("" to types)
+                    for ((group, names) in sections) {
+                        if (group.isNotEmpty()) Text(
+                            stringResource(fxGroupTitle(group)), color = Acid.colors.teal, fontSize = AcidText.caption,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                        for (t in names) DropdownMenuItem(text = { Text(t, fontSize = AcidText.body) }, onClick = {
+                            menu = false
+                            if (t != fx.type) editor.edit(trackIndex) { tr -> kind.withType(tr, slot, t) }
+                        })
+                    }
                 }
             }
             if (!fx.isEmpty) {
@@ -1487,4 +1513,14 @@ private fun BypassChip(on: Boolean, onClick: () -> Unit) {
             color = toggleInk(on, Acid.colors.green), fontSize = AcidText.caption, maxLines = 1, softWrap = false,
         )
     }
+}
+
+/** The title string for a group heading from [FX_GROUPS]. */
+private fun fxGroupTitle(group: String): StringResource = when (group) {
+    "dynamics" -> Res.string.slot_group_dynamics
+    "time" -> Res.string.slot_group_time
+    "filter" -> Res.string.slot_group_filter
+    "pitch" -> Res.string.slot_group_pitch
+    "space" -> Res.string.slot_group_space
+    else -> Res.string.slot_group_other
 }

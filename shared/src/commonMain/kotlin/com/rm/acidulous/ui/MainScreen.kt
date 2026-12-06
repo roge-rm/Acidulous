@@ -18,6 +18,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.runtime.rememberUpdatedState
@@ -68,6 +69,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.CompositionLocalProvider
@@ -977,9 +979,9 @@ fun MainScreen(
         }
         }, panel = {
         if (showMixer) {
-            // The tabs are rotated down the left edge so they cost the strips a
-            // little width but no height. The perform pages get the mixer's
-            // height so switching doesn't move the grid.
+            // The tabs run across the top of the panel. The perform pages get the
+            // mixer's height so switching doesn't move the grid, unless the line
+            // above has been dragged, then every page fills the panel.
             val density = androidx.compose.ui.platform.LocalDensity.current
             // On a square screen the mixer gets a ceiling, otherwise its strips
             // take most of the screen. The strips shorten their faders to fit
@@ -989,31 +991,54 @@ fun MainScreen(
             } else {
                 Dp.Unspecified
             }
+            // The dragged share, live while the finger is down and saved when it lifts.
+            var liveSplit by remember { mutableFloatStateOf(0f) }
+            var panelPx by remember { mutableIntStateOf(0) }
+            val share = if (liveSplit > 0f) liveSplit else UiPrefs.mixerSplit
+            val splitH = if (share > 0f && areaPx > 0 && !fillPanel) {
+                with(density) { (clampMixerSplit(share, areaPx, minGridPx) * areaPx).toDp() }
+            } else {
+                Dp.Unspecified
+            }
+            val stretch = fillPanel || splitH != Dp.Unspecified
             // Grouped so TalkBack reads the tabs, then the page, instead of
             // mixing them.
-            Row(
+            Column(
                 Modifier.fillMaxWidth().background(Acid.colors.panelAlt)
-                    .then(if (mixerCap != Dp.Unspecified) Modifier.heightIn(max = mixerCap) else Modifier)
+                    .then(
+                        if (splitH != Dp.Unspecified) Modifier.height(splitH)
+                        else if (mixerCap != Dp.Unspecified) Modifier.heightIn(max = mixerCap) else Modifier,
+                    )
+                    .onSizeChanged { panelPx = it.height }
                     .together(),
             ) {
-                Column(
-                    Modifier.width(PANEL_TAB_W).padding(start = 4.dp, top = 6.dp)
-                        .together().semantics { traversalIndex = -1f },
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                PanelSplitHandle(
+                    onStart = { liveSplit = if (UiPrefs.mixerSplit > 0f) UiPrefs.mixerSplit else panelPx.toFloat() / areaPx.coerceAtLeast(1) },
+                    onDrag = { dy -> liveSplit = clampMixerSplit(liveSplit - dy / areaPx.coerceAtLeast(1), areaPx, minGridPx) },
+                    onEnd = { if (liveSplit > 0f) UiPrefs.chooseMixerSplit(liveSplit); liveSplit = 0f },
+                    onReset = { liveSplit = 0f; UiPrefs.chooseMixerSplit(0f) },
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp).together().semantics { traversalIndex = -1f },
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    stringArrayResource(Res.array.main_panel_pages).forEachIndexed { i, label -> PanelTab(label, panelPage == i) { panelPage = i } }
+                    stringArrayResource(Res.array.main_panel_pages).forEachIndexed { i, label ->
+                        PanelTab(label, panelPage == i, Modifier.weight(1f)) { panelPage = i }
+                    }
                 }
-                val pageModifier = Modifier.weight(1f).height(if (panelH == Dp.Unspecified) PERFORM_H else panelH).together()
+                val pageModifier = Modifier.fillMaxWidth()
+                    .then(if (stretch) Modifier.weight(1f) else Modifier.height(if (panelH == Dp.Unspecified) PERFORM_H else panelH))
+                    .together()
                 when (panelPage) {
                     1 -> HoldPage(song, editor, performTrack, performState, pageModifier)
                     2 -> PadPage(song, editor, performTrack, performState, pageModifier)
                     3 -> LivePage(song, editor, playing, atScene, pageModifier)
                     else -> MixerPanel(
                         song, editor, rackPeaks, masterPeak, clickOn, onClick,
-                        Modifier.weight(1f).then(if (fillPanel) Modifier.fillMaxHeight() else Modifier)
-                            .onSizeChanged { panelH = with(density) { it.height.toDp() } }.together(),
+                        Modifier.fillMaxWidth().then(if (stretch) Modifier.weight(1f) else Modifier)
+                            .onSizeChanged { if (!stretch) panelH = with(density) { it.height.toDp() } }.together(),
                         rows = false,
-                        tall = fillPanel,
+                        tall = stretch,
                     )
                 }
             }
@@ -1703,22 +1728,43 @@ private data class SongCell(val trackW: Dp, val cellW: Dp, val cellH: Dp, val sc
 
 private val LocalSongCell = compositionLocalOf { SongCell(TRACK_W, CELL_W, CELL_H, SCENE_H) }
 
-private val PANEL_TAB_W = 26.dp
-private val PANEL_TAB_H = 64.dp
 /** The perform page's height before the mixer has been measured, about a strip's. */
 private val PERFORM_H = 320.dp
 
-/** One of the slide-up panel's pages, as a rotated label. */
+/** One of the slide-up panel's pages, as a tab across the top of the panel. */
 @Composable
-private fun PanelTab(label: String, on: Boolean, onClick: () -> Unit) {
+private fun PanelTab(label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = Acid.colors
+    // 36 dp to touch, drawn 28.
+    Box(modifier.height(36.dp).clickable(onClick = onClick).choice(label, on, tab = true), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(4.dp))
+                .background(if (on) c.accent.copy(alpha = 0.25f) else c.raised),
+            contentAlignment = Alignment.Center,
+        ) { Text(label, color = if (on) c.accent else c.textMid, fontSize = AcidText.label, maxLines = 1) }
+    }
+}
+
+/**
+ * The line between the song grid and the panel under it: drag it up or down, hold or double tap to
+ * put the panel back to its own height.
+ */
+@Composable
+private fun PanelSplitHandle(onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit, onReset: () -> Unit) {
     val c = Acid.colors
     Box(
-        Modifier.width(22.dp).height(PANEL_TAB_H).clip(RoundedCornerShape(4.dp))
-            .background(if (on) c.accent.copy(alpha = 0.25f) else c.raised)
-            .clickable(onClick = onClick)
-            .choice(label, on, tab = true),
+        Modifier.fillMaxWidth().height(20.dp)
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onReset() }, onLongPress = { onReset() }) }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { onStart() },
+                    onDragEnd = onEnd,
+                    onDragCancel = onEnd,
+                ) { change, dy -> change.consume(); onDrag(dy) }
+            }
+            .silent(),
         contentAlignment = Alignment.Center,
-    ) { SideText(label, if (on) c.accent else c.textMid, 11.sp, length = PANEL_TAB_H) }
+    ) { Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.lineStrong)) }
 }
 
 /** How much of a square screen the mixer and the perform pages may take. */

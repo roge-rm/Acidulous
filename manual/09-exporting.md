@@ -2,7 +2,8 @@
 **Export…** in the file menu renders the song faster than real time, through the
 same engine that plays it, tails included.
 
-You can export the whole song, the current scene or stems.
+You can export the whole song, the current scene or stems. The window opens on
+what you chose last time. If the song is playing, it stops first.
 
 ## Formats
 

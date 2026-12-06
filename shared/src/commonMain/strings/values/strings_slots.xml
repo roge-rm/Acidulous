@@ -16,4 +16,13 @@
     <!-- An insert's mod card: which of the effect's knobs the mod moves (1 or 2), and by how much. -->
     <string name="slot_mod_target">target %d</string>
     <string name="slot_mod_depth">depth %d</string>
+    <!-- The slot menu: move the slot's unit up or down a place, and the headings its type list is grouped under. -->
+    <string name="slot_move_up">Move up</string>
+    <string name="slot_move_down">Move down</string>
+    <string name="slot_group_dynamics">dynamics</string>
+    <string name="slot_group_time">time</string>
+    <string name="slot_group_filter">filter</string>
+    <string name="slot_group_pitch">pitch</string>
+    <string name="slot_group_space">space</string>
+    <string name="slot_group_other">other</string>
 </resources>

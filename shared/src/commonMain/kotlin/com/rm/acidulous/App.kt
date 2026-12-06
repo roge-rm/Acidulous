@@ -2256,7 +2256,8 @@ fun App(modifier: Modifier = Modifier) {
             },
             onDelete = { name -> SongStore.delete(name); Log.i(TAG, "deleted $name") },
             songNames = { SongStore.list() },
-            onExport = { if (!playingNow) exportAsk = true },
+            // The render runs offline, so it doesn't need the transport; it's stopped so the song isn't playing under the window.
+            onExport = { if (playingNow) NativeEngine.transportStop(); exportAsk = true },
             onImport = { importPicker(arrayOf("*/*")) },
             onShareSong = { shareSong() },
             onShareExport = { done -> AppHost.current.share(done.uris.filterIsInstance<Doc>(), done.mime, done.fileName) },

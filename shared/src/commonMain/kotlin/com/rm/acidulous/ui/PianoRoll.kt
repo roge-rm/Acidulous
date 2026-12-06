@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onKeyEvent
@@ -101,6 +102,8 @@ fun PianoRoll(
     scalePitchClasses: Set<Int>?,
     /** How the running scale spells its notes; empty is chromatic. */
     noteSpelling: Map<Int, String> = emptyMap(),
+    /** The scale's root as a pitch class, labelled in the gutter even when rows are short. */
+    rootPitchClass: Int? = null,
     scaleView: ScaleView,
     onCycleScaleView: () -> Unit,
     /** Names the clip, so the Used view forgets its pitches when the clip changes. */
@@ -617,7 +620,7 @@ fun PianoRoll(
             }
         }
 
-        drawNameGutter(geo, textMeasurer, scale, c, noteSpelling)
+        drawNameGutter(geo, textMeasurer, scale, c, noteSpelling, rootPitchClass)
         drawPitchPosition(geo, c)
         drawBarRuler(geo, size, textMeasurer, playheadTick(), c)
         drawScaleCorner(geo, textMeasurer, scalePitchClasses != null, scaleView, c, scaleWords)
@@ -705,17 +708,17 @@ private fun DrawScope.drawPitchPosition(geo: Geometry, c: AcidColors) {
 /**
  * The left gutter names every row instead of drawing a keyboard, which is
  * easier to read and to hit on a phone. Black keys keep a darker fill and
- * every C is in the accent colour. When rows are too short, only the C rows
- * keep a label.
+ * every C is in the accent colour. When rows are too short, only the Cs and
+ * the root keep a label, at a smaller size.
  */
 private fun DrawScope.drawNameGutter(
     geo: Geometry, measurer: TextMeasurer, scale: Set<Int>?, c: AcidColors,
     noteSpelling: Map<Int, String>,
+    root: Int?,
 ) {
     drawRect(c.bg, Offset.Zero, Size(geo.originX, size.height))
-    // A 10sp line is about 12dp tall, so below this only the Cs are named.
-    // The measured check below is the real limit.
-    val labelEveryRow = geo.rowH >= 13.dp.toPx()
+    val rowDp = geo.rowH / density
+    val textSize = gutterTextSp(rowDp).sp
     for (r in 0 until geo.rows) {
         val pitch = geo.pitchOfRow(r)
         if (pitch < 0 || pitch > 127) continue
@@ -732,7 +735,7 @@ private fun DrawScope.drawNameGutter(
             topLeft = Offset(0f, top + 0.5f),
             size = Size(geo.originX - 2f, max(1f, geo.rowH - 1f)),
         )
-        if (!labelEveryRow && !isC) continue
+        if (!gutterShows(pitch, root, rowDp)) continue
         val style = TextStyle(
             color = when {
                 !inScale -> c.textFaint
@@ -740,7 +743,7 @@ private fun DrawScope.drawNameGutter(
                 black -> c.textDim
                 else -> c.textHi
             },
-            fontSize = NameTextSize,
+            fontSize = textSize,
             fontFamily = FontFamily.Monospace,
         )
         val laid = measurer.measure(AnnotatedString(noteName(pitch, noteSpelling)), style)
@@ -1082,3 +1085,14 @@ private class Geometry(
         return null
     }
 }
+
+/** A 10 sp name is about 12 dp tall, so rows under this name only the Cs and the root. */
+private const val GUTTER_ALL_ROW_DP = 13f
+
+/** Whether the gutter names this pitch at a row height in dp. */
+internal fun gutterShows(pitch: Int, root: Int?, rowDp: Float): Boolean =
+    rowDp >= GUTTER_ALL_ROW_DP || pitch % 12 == 0 || (root != null && pitch % 12 == root)
+
+/** The gutter's text size in sp: the usual 10, smaller as rows get short, never under 6. */
+internal fun gutterTextSp(rowDp: Float): Float =
+    if (rowDp >= GUTTER_ALL_ROW_DP) 10f else (rowDp * 0.8f).coerceIn(6f, 10f)

@@ -657,6 +657,8 @@ fun EditScreen(
             // Thin padding because the buttons fill the band.
             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
             spacing = 2.dp,
+            // The title gives up width before the row drops below the camera hole, which leaves an empty band above it.
+            minFlexible = 40.dp,
         ) {
             HeaderTextButton(stringResource(Res.string.edit_back_song), description = stringResource(Res.string.a11y_back)) { onBack() }
             // A frozen clip plays audio, so edits here aren't heard until it's
@@ -879,6 +881,7 @@ fun EditScreen(
             actions = barActions,
             scalePitchClasses = Scales.activeFor(song, track),
             noteSpelling = Scales.spellingFor(song, track),
+            rootPitchClass = Scales.rootFor(song, track),
             scaleView = scaleView,
             clipKey = trackIndex to sceneId,
             firstTick = firstTick,
@@ -1099,7 +1102,7 @@ fun EditScreen(
         androidx.compose.runtime.CompositionLocalProvider(LocalPatchWindow provides patchWindow, LocalRoomCapture provides roomCapture) {
         // The machine panel (knobs go to the engine as gestures and into the document as undo
         // steps), or behind the fx toggle the track's two insert slots.
-        if (panel == 1) { if (body) SlotsPanel(SlotKind.Effects, track, trackIndex, editor, Modifier.fillMaxWidth().padding(top = 4.dp), fxMax) }
+        if (panel == 1) { if (body) SlotsPanel(SlotKind.Effects, track, trackIndex, editor, Modifier.fillMaxWidth().padding(top = 4.dp).then(if (landscape) Modifier.fillMaxHeight() else Modifier), fxMax) }
         else if (panel == 2) {
             if (body) MixerPanel(
                 song, editor, rackPeaks, masterPeak, clickOn, onClick, Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -1209,7 +1212,7 @@ fun EditScreen(
                         // Two knobs wide on every screen size.
                         if ((!panelFolded || panel != 0) && !dropPanel) Column(
                             Modifier.width(CONTROL_W).fillMaxHeight(),
-                        ) { panelSlot(false, true, FX_PANEL_MAX_H) }
+                        ) { panelSlot(false, true, Dp.Infinity) }
                     }
                     keysSlot(
                         keysH,

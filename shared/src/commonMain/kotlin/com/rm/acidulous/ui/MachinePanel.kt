@@ -848,7 +848,6 @@ private fun machineStamp(m: Machine): String {
 // The panel palette, see the note on AcidColors.pink.
 internal val PanelTeal: Color @Composable get() = Acid.colors.teal
 internal val PanelAmber: Color @Composable get() = Acid.colors.accent
-internal val PanelPink: Color @Composable get() = Acid.colors.pink
 
 /**
  * The lanes in the clip the editor has open, as lane keys ("machine:cutoff").
@@ -1274,16 +1273,18 @@ private fun GroupRowCards(content: @Composable () -> Unit) {
         // The cards go down the column and it scrolls that way. Whatever places
         // this must not also scroll vertically. See EditScreen's landscape
         // branch, which passes the height directly.
+        val stops = remember { CardStops(vertical = true) }
         Column(
-            Modifier.fillMaxWidth().verticalScrollWithBar(rememberScrollState()),
+            Modifier.fillMaxWidth().cardScroll(rememberScrollState(), true, stops),
             verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) { content() }
+        ) { CompositionLocalProvider(LocalCardStops provides stops) { content() } }
         return
     }
+    val stops = remember { CardStops(vertical = false) }
     Row(
-        Modifier.fillMaxWidth().horizontalScrollWithBar(rememberScrollState()),
+        Modifier.fillMaxWidth().cardScroll(rememberScrollState(), false, stops),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) { content() }
+    ) { CompositionLocalProvider(LocalCardStops provides stops) { content() } }
 }
 
 /**
@@ -1635,6 +1636,7 @@ internal fun Group(
     val packed = stacked && LocalCardsPacked.current
     Column(
         Modifier.then(if (stacked && !packed) Modifier.fillMaxWidth() else Modifier)
+            .reportsCard()
             .clip(RoundedCornerShape(6.dp)).background(background)
             // A square phone's packed cards use less vertical padding.
             .padding(horizontal = 6.dp, vertical = if (packed && LocalDialogCompact.current) 4.dp else 6.dp).together(),
@@ -1793,7 +1795,7 @@ private fun RefluxPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                 Group("osc") { PanelSwitch(b, "wave", listOf("saw", "pulse")); PanelKnob(b, "mix"); PanelKnob(b, "pw"); PanelKnob(b, "sub"); PanelKnob(b, "tune") }
                 Group("filter") { PanelKnob(b, "cutoff", accent = PanelAmber); PanelKnob(b, "resonance", "reso", PanelAmber); PanelKnob(b, "envmod", accent = PanelAmber); PanelKnob(b, "decay", accent = PanelAmber); PanelSwitch(b, "mode", listOf("lp", "bp")); PanelStepKnob(b, "filter", REFLUX_FILTERS, "type") }
                 Group("touch") { PanelKnob(b, "accent"); PanelKnob(b, "slide"); PanelKnob(b, "velocity", "vel") }
-                Group("out") { PanelKnob(b, "drive", accent = PanelPink); PanelKnob(b, "volume") }
+                Group("out") { PanelKnob(b, "drive", accent = PanelAmber); PanelKnob(b, "volume") }
             }
         }
     }
@@ -2082,7 +2084,7 @@ private fun ForagePanel(b: ParamBinding, track: Track, pad: Int, onImport: (Int)
             } else {
                 Group("sample") { PanelKnob(b, n("start"), "start"); PanelKnob(b, n("end"), "end"); PanelKnob(b, n("pitch"), "pitch", hot); PanelSwitch(b, n("reverse"), listOf("fwd", "rev"), "reverse"); PanelSwitch(b, n("play"), listOf("once", "loop", "hold"), "play") }
                 Group("amp") { PanelKnob(b, n("decay"), "decay"); PanelKnob(b, n("level"), "level"); PanelKnob(b, n("pan"), "pan"); PanelSwitch(b, n("choke"), listOf("-", "1", "2", "3", "4"), "choke") }
-                Group("tone") { PanelKnob(b, n("cutoff"), "cutoff", hot); PanelKnob(b, n("reso"), "reso", hot); PanelSwitch(b, n("mode"), listOf("lp", "bp"), "mode"); PanelKnob(b, n("crush"), "crush", PanelPink) }
+                Group("tone") { PanelKnob(b, n("cutoff"), "cutoff", hot); PanelKnob(b, n("reso"), "reso", hot); PanelSwitch(b, n("mode"), listOf("lp", "bp"), "mode"); PanelKnob(b, n("crush"), "crush", PanelAmber) }
                 Group("punch") { PanelKnob(b, n("penv"), "pitch env"); PanelKnob(b, n("pdecay"), "decay") }
                 Group("play") { PanelKnob(b, "accent"); PanelKnob(b, "velocity", "vel"); PanelKnob(b, "volume", "volume") }
                 // The kit-wide controls.
@@ -2243,8 +2245,8 @@ private fun TrinityPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     PanelStepKnob(b, p + "type", TRINITY_FILTERS, "type", PanelAmber)
                     PanelKnob(b, p + "freq", "freq", PanelAmber)
                     PanelKnob(b, p + "res", "reso", PanelAmber)
-                    PanelStepKnob(b, p + "drivetype", TRINITY_DRIVES, "drive", PanelPink)
-                    PanelKnob(b, p + "drive", "amount", PanelPink)
+                    PanelStepKnob(b, p + "drivetype", TRINITY_DRIVES, "drive", PanelAmber)
+                    PanelKnob(b, p + "drive", "amount", PanelAmber)
                     PanelKnob(b, p + "env", "envmod")
                     PanelKnob(b, p + "key", "key")
                 } }
@@ -2389,7 +2391,7 @@ private fun RatioPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: S
                 PanelKnob(b, p + "fine", "fine")
                 PanelSwitch(b, p + "fixed", listOf("ratio", "Hz"), "pitch")
                 PanelKnob(b, p + "level", "level", PanelAmber)
-                PanelKnob(b, p + "fb", "fb", PanelPink)
+                PanelKnob(b, p + "fb", "fb", PanelAmber)
                 PanelKnob(b, p + "attack", "attack")
                 PanelKnob(b, p + "decay", "decay")
                 PanelKnob(b, p + "sustain", "sustain")
@@ -2615,7 +2617,7 @@ private fun ManualPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     Drawbars(b, "pb_", listOf("1", "2"), listOf(DrawbarBrown))
                 }
                 Group("spray") {
-                    PanelKnob(b, "spray", "spray", PanelPink)
+                    PanelKnob(b, "spray", "spray", PanelAmber)
                     PanelKnob(b, "sprayrate", "rate")
                     PanelKnob(b, "spraywide", "width")
                     PanelStepKnob(b, "spraypat", listOf("up", "down", "fan"), "shape")
@@ -2641,7 +2643,7 @@ private fun ManualPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                 }
                 Group("generator") {
                     PanelStepKnob(b, "model", MANUAL_MODELS, "model", PanelAmber)
-                    PanelKnob(b, "age", "age", PanelPink)
+                    PanelKnob(b, "age", "age", PanelAmber)
                     PanelKnob(b, "leakage", "leakage")
                     PanelKnob(b, "hum", "hum")
                 }
@@ -2726,12 +2728,12 @@ private fun ManualPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "tab2", "2'")
                     PanelKnob(b, "tab2r", "II")
                     PanelKnob(b, "tab4r", "IV")
-                    PanelKnob(b, "reedy", "reedy", PanelPink)
+                    PanelKnob(b, "reedy", "reedy", PanelAmber)
                     PanelKnob(b, "comboatk", "attack")
                 }
                 Group("reeds") {
                     PanelKnob(b, "pressure", "pressure", PanelAmber)
-                    PanelKnob(b, "buzz", "buzz", PanelPink)
+                    PanelKnob(b, "buzz", "buzz", PanelAmber)
                     PanelKnob(b, "reedtrem", "tremolo")
                 }
             }
@@ -2765,8 +2767,8 @@ private fun ManualPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
             } }
             else -> {
                 Group("amp") {
-                    PanelKnob(b, "drive", "drive", PanelPink)
-                    PanelKnob(b, "bias", "bias", PanelPink)
+                    PanelKnob(b, "drive", "drive", PanelAmber)
+                    PanelKnob(b, "bias", "bias", PanelAmber)
                     PanelKnob(b, "volume", "volume")
                     PanelKnob(b, "pan", "pan")
                 }
@@ -2896,7 +2898,7 @@ private fun CipherPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                 Group("follow") {
                     PanelKnob(b, "attack", "attack", PanelAmber)
                     PanelKnob(b, "release", "release", PanelAmber)
-                    PanelKnob(b, "smear", "smear", PanelPink)
+                    PanelKnob(b, "smear", "smear", PanelAmber)
                 }
                 Group("gate") {
                     PanelKnob(b, "gate", "threshold")
@@ -2924,7 +2926,7 @@ private fun CipherPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "frzdecay", "decay")
                 }
                 Group("feedback") {
-                    PanelKnob(b, "feedback", "amount", PanelPink)
+                    PanelKnob(b, "feedback", "amount", PanelAmber)
                     PanelKnob(b, "fbtone", "tone")
                 }
             }
@@ -2940,7 +2942,7 @@ private fun CipherPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     // How much of the carrier is replaced by noise while the
                     // modulator is unvoiced (an "s", "f" or breath).
                     PanelKnob(b, "unvoiced", "unvoiced", PanelAmber)
-                    PanelKnob(b, "cardrive", "drive", PanelPink)
+                    PanelKnob(b, "cardrive", "drive", PanelAmber)
                 }
                 Group("envelope") {
                     PanelKnob(b, "ampatk", "attack"); PanelKnob(b, "ampdec", "decay")
@@ -2996,7 +2998,7 @@ private fun CipherPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
             }
             6 -> {
                 Group("out") {
-                    PanelKnob(b, "drive", "drive", PanelPink)
+                    PanelKnob(b, "drive", "drive", PanelAmber)
                     PanelKnob(b, "volume", "volume")
                     PanelKnob(b, "pan", "pan")
                 }
@@ -3072,7 +3074,7 @@ private fun CumulusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     PanelKnob(b, "bvowel", "vowel", PanelAmber)
                 }
                 Group("morph") {
-                    PanelKnob(b, "morph", "position", PanelPink)
+                    PanelKnob(b, "morph", "position", PanelAmber)
                     PanelKnob(b, "morphkey", "· by key")
                 }
             }
@@ -3121,7 +3123,7 @@ private fun CumulusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     PanelStepKnob(b, "filtertype", CUMULUS_FILTERS, "type")
                     PanelKnob(b, "filterenv", "env", PanelAmber)
                     PanelKnob(b, "filterkey", "key")
-                    PanelKnob(b, "filterdrive", "drive", PanelPink)
+                    PanelKnob(b, "filterdrive", "drive", PanelAmber)
                 }
             }
             4 -> {
@@ -3156,7 +3158,7 @@ private fun CumulusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
             }
             else -> {
                 Group("out") {
-                    PanelKnob(b, "drive", "drive", PanelPink)
+                    PanelKnob(b, "drive", "drive", PanelAmber)
                     PanelKnob(b, "volume", "volume")
                     PanelKnob(b, "pan", "pan")
                 }
@@ -3248,8 +3250,8 @@ private fun FormulatePanel(b: ParamBinding, track: Track, trackIndex: Int, edito
                     PanelSwitch(b, "noiseshort", listOf("long", "short"), "noise")
                 }
                 Group("hardware") {
-                    PanelStepKnob(b, "bits", (1..8).map { "$it" }, "bits", PanelPink)
-                    PanelKnob(b, "crush", "sample rate", PanelPink)
+                    PanelStepKnob(b, "bits", (1..8).map { "$it" }, "bits", PanelAmber)
+                    PanelKnob(b, "crush", "sample rate", PanelAmber)
                     PanelKnob(b, "smooth", "smooth")
                 }
             }
@@ -3305,7 +3307,7 @@ private fun FormulatePanel(b: ParamBinding, track: Track, trackIndex: Int, edito
             }
             else -> {
                 Group("out") {
-                    PanelKnob(b, "drive", "drive", PanelPink)
+                    PanelKnob(b, "drive", "drive", PanelAmber)
                     PanelKnob(b, "volume", "volume")
                     PanelKnob(b, "pan", "pan")
                 }
@@ -3500,7 +3502,7 @@ private fun GenesisPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     PanelKnob(b, "kickpunch", "punch", PanelAmber)
                     PanelKnob(b, "kicksweep", "sweep")
                     PanelKnob(b, "kickclick", "click")
-                    PanelKnob(b, "kickdrive", "drive", PanelPink)
+                    PanelKnob(b, "kickdrive", "drive", PanelAmber)
                     PanelKnob(b, "kicklevel", "level")
                 }
             }
@@ -3571,7 +3573,7 @@ private fun GenesisPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     PanelKnob(b, "accent", "accent")
                 }
                 Group("out") {
-                    PanelKnob(b, "drive", "drive", PanelPink)
+                    PanelKnob(b, "drive", "drive", PanelAmber)
                     PanelKnob(b, "volume", "volume")
                     PanelKnob(b, "pan", "pan")
                 }
@@ -3647,7 +3649,7 @@ private fun ResonancePanel(b: ParamBinding, pad: Int, track: Track, trackIndex: 
                     PanelKnob(b, n("bendtime"), "time")
                 }
                 Group("out") {
-                    PanelKnob(b, n("drive"), "drive", PanelPink)
+                    PanelKnob(b, n("drive"), "drive", PanelAmber)
                     PanelKnob(b, n("level"), "level")
                     PanelKnob(b, n("pan"), "pan")
                     PanelKnob(b, n("couple"), "listens", hot)
@@ -3990,7 +3992,7 @@ private fun DicePanel(
                     PanelStepKnob(b, "filtertype", CUMULUS_FILTERS, "type")
                 }
                 Group("out") {
-                    PanelKnob(b, "drive", "drive", PanelPink)
+                    PanelKnob(b, "drive", "drive", PanelAmber)
                     PanelKnob(b, "volume", "volume")
                     PanelKnob(b, "pan", "pan")
                 }
@@ -4107,7 +4109,7 @@ private fun PollenPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                 Group("listen") { InputListen() }
                 Group("in") {
                     PanelKnob(b, "ingain", "gain", PanelAmber)
-                    PanelKnob(b, "feedback", "feedback", PanelPink)
+                    PanelKnob(b, "feedback", "feedback", PanelAmber)
                     PanelKnob(b, "dry", "thru")
                 }
             }
@@ -4133,7 +4135,7 @@ private fun PollenPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "position", "position", PanelAmber)
                     PanelKnob(b, "scan", "scan", PanelAmber)
                     PanelKnob(b, "spray", "spray", PanelAmber)
-                    PanelKnob(b, "snap", "onset snap", PanelPink)
+                    PanelKnob(b, "snap", "onset snap", PanelAmber)
                 }
                 Group("pitch") {
                     PanelKnob(b, "pitch", "pitch", PanelAmber)
@@ -4164,13 +4166,13 @@ private fun PollenPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelStepKnob(b, "filtertype", CUMULUS_FILTERS, "type")
                 }
                 Group("lo-fi") {
-                    PanelStepKnob(b, "bits", (1..16).map { "$it" }, "bits", PanelPink)
-                    PanelKnob(b, "crush", "rate", PanelPink)
+                    PanelStepKnob(b, "bits", (1..16).map { "$it" }, "bits", PanelAmber)
+                    PanelKnob(b, "crush", "rate", PanelAmber)
                     PanelKnob(b, "wobble", "wobble")
                     PanelKnob(b, "wobblerate", "· rate")
                 }
                 Group("out") {
-                    PanelKnob(b, "drive", "drive", PanelPink)
+                    PanelKnob(b, "drive", "drive", PanelAmber)
                     PanelKnob(b, "volume", "volume")
                     PanelKnob(b, "pan", "pan")
                 }
@@ -4262,10 +4264,10 @@ private fun BiasPanel(b: ParamBinding, track: Track, trackIndex: Int, sceneId: S
                 PanelKnob(b, "bumpfreq", "· at")
             }
             Group("noise") {
-                PanelKnob(b, "hiss", "hiss", PanelPink)
+                PanelKnob(b, "hiss", "hiss", PanelAmber)
                 PanelKnob(b, "hisstone", "· tone")
-                PanelKnob(b, "drop", "dropouts", PanelPink)
-                PanelKnob(b, "bleed", "bleed", PanelPink)
+                PanelKnob(b, "drop", "dropouts", PanelAmber)
+                PanelKnob(b, "bleed", "bleed", PanelAmber)
             }
             Group("transport") {
                 PanelKnob(b, "wow", "wow", PanelAmber)
@@ -4273,12 +4275,12 @@ private fun BiasPanel(b: ParamBinding, track: Track, trackIndex: Int, sceneId: S
                 PanelKnob(b, "speed", "· rate")
             }
             Group("level") {
-                PanelKnob(b, "sat", "saturate", PanelPink)
-                PanelKnob(b, "comp", "squash", PanelPink)
+                PanelKnob(b, "sat", "saturate", PanelAmber)
+                PanelKnob(b, "comp", "squash", PanelAmber)
             }
             Group("digital") {
-                PanelStepKnob(b, "bits", (4..24).map { "$it" }, "bits", PanelPink)
-                PanelKnob(b, "rate", "rate", PanelPink)
+                PanelStepKnob(b, "bits", (4..24).map { "$it" }, "bits", PanelAmber)
+                PanelKnob(b, "rate", "rate", PanelAmber)
                 PanelKnob(b, "smear", "smear")
             }
             Group("out") {
@@ -4290,7 +4292,7 @@ private fun BiasPanel(b: ParamBinding, track: Track, trackIndex: Int, sceneId: S
                 PanelSwitch(b, "stretch", listOf("as sung", "follow"), "takes")
             }
             Group("input") {
-                PanelKnob(b, "monitor", "monitor", PanelPink)
+                PanelKnob(b, "monitor", "monitor", PanelAmber)
                 InputListen()
             }
             // The song's input effects, which are printed into the take. They
@@ -4433,7 +4435,7 @@ private fun FilamentPanel(b: ParamBinding, track: Track, trackIndex: Int, editor
                     PanelKnob(b, "position", "where", PanelAmber)
                     PanelKnob(b, "hardness", "hardness")
                     PanelKnob(b, "length", "length")
-                    PanelKnob(b, "grit", "grit", PanelPink)
+                    PanelKnob(b, "grit", "grit", PanelAmber)
                 }
                 Group("sustained") {
                     PanelKnob(b, "pressure", "pressure", PanelAmber)
@@ -4459,7 +4461,7 @@ private fun FilamentPanel(b: ParamBinding, track: Track, trackIndex: Int, editor
                 Group("stiffness") {
                     PanelKnob(b, "stiffness", "amount", PanelAmber)
                     PanelKnob(b, "stages", "stages")
-                    PanelKnob(b, "tension", "tension", PanelPink)
+                    PanelKnob(b, "tension", "tension", PanelAmber)
                 }
                 Group("course") {
                     PanelKnob(b, "detune", "detune", PanelAmber)
@@ -4473,7 +4475,7 @@ private fun FilamentPanel(b: ParamBinding, track: Track, trackIndex: Int, editor
                     PanelKnob(b, "damper", "pressure", PanelAmber)
                 }
                 Group("rattle") {
-                    PanelKnob(b, "rattle", "amount", PanelPink)
+                    PanelKnob(b, "rattle", "amount", PanelAmber)
                     PanelKnob(b, "rattle at", "above")
                 }
                 Group("sympathy") {
@@ -4537,7 +4539,7 @@ private fun FilamentPanel(b: ParamBinding, track: Track, trackIndex: Int, editor
             }
             else -> {
                 Group("out") {
-                    PanelKnob(b, "drive", "drive", PanelPink)
+                    PanelKnob(b, "drive", "drive", PanelAmber)
                     PanelKnob(b, "exciter out", "exciter")
                     PanelKnob(b, "volume", "volume")
                     PanelKnob(b, "pan", "pan")
@@ -4628,16 +4630,16 @@ private fun BrazenPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                 Group("lips") {
                     PanelKnob(b, "tension", "tension", PanelAmber)
                     PanelKnob(b, "lipdamp", "damping", PanelAmber)
-                    PanelKnob(b, "bite", "bite", PanelPink)
+                    PanelKnob(b, "bite", "bite", PanelAmber)
                 }
                 Group("air") {
                     PanelKnob(b, "pressure", "pressure", PanelAmber)
                     PanelKnob(b, "breath", "breath")
                     PanelKnob(b, "mpetimbre", "slide")
-                    PanelKnob(b, "brass", "brassiness", PanelPink)
+                    PanelKnob(b, "brass", "brassiness", PanelAmber)
                 }
                 Group("growl") {
-                    PanelKnob(b, "growl", "growl", PanelPink)
+                    PanelKnob(b, "growl", "growl", PanelAmber)
                     PanelKnob(b, "growlrate", "rate")
                 }
                 Group("swell") {
@@ -4645,7 +4647,7 @@ private fun BrazenPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "swelltime", "time")
                 }
                 Group("flutter") {
-                    PanelKnob(b, "flutter", "amount", PanelPink)
+                    PanelKnob(b, "flutter", "amount", PanelAmber)
                     PanelKnob(b, "flutterrate", "rate")
                 }
             }
@@ -4657,8 +4659,8 @@ private fun BrazenPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "width", "width")
                 }
                 Group("listening") {
-                    PanelKnob(b, "lock", "lock", PanelPink)
-                    PanelKnob(b, "drift", "drift", PanelPink)
+                    PanelKnob(b, "lock", "lock", PanelAmber)
+                    PanelKnob(b, "drift", "drift", PanelAmber)
                 }
             }
             4 -> {
@@ -4685,7 +4687,7 @@ private fun BrazenPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
             else -> {
                 Group("out") {
                     PanelKnob(b, "velocity", "velocity", PanelAmber)
-                    PanelKnob(b, "drive", "drive", PanelPink)
+                    PanelKnob(b, "drive", "drive", PanelAmber)
                     PanelKnob(b, "volume", "volume")
                     PanelKnob(b, "pan", "pan")
                 }
@@ -4783,7 +4785,7 @@ private fun DrawPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: So
                     PanelKnob(b, "set", "set", PanelAmber)
                     PanelKnob(b, "chamber", "chamber")
                     PanelStepKnob(b, "register", DRAW_REGISTERS, "register", PanelAmber)
-                    PanelKnob(b, "detune", "detune", PanelPink)
+                    PanelKnob(b, "detune", "detune", PanelAmber)
                     PanelStepKnob(b, "cassotto", listOf("off", "on"), "cassotto")
                 }
                 Group("ranks") {
@@ -4811,7 +4813,7 @@ private fun DrawPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: So
                     PanelStepKnob(b, "sidechain", listOf("off") + (1..16).map { "$it" }, "from track")
                 }
                 Group("hands") {
-                    PanelKnob(b, "cup", "cup", PanelPink)
+                    PanelKnob(b, "cup", "cup", PanelAmber)
                     PanelKnob(b, "vibrato", "vibrato")
                     PanelKnob(b, "vib rate", "rate")
                     PanelKnob(b, "words", "words")
@@ -4910,7 +4912,7 @@ private fun FretPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: So
                     PanelKnob(b, "swell", "swell")
                 }
                 Group("fretting") {
-                    PanelKnob(b, "mute", "mute", PanelPink)
+                    PanelKnob(b, "mute", "mute", PanelAmber)
                     PanelStepKnob(b, "harmonic", FRET_HARMONICS, "harmonic")
                     PanelKnob(b, "buzz", "buzz")
                     PanelKnob(b, "slide", "slide")
@@ -4924,7 +4926,7 @@ private fun FretPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: So
             else -> {
                 Group("amp") {
                     PanelKnob(b, "drive", "drive", PanelAmber)
-                    PanelKnob(b, "feedback", "feedback", PanelPink)
+                    PanelKnob(b, "feedback", "feedback", PanelAmber)
                 }
                 Group("play") {
                     PanelStepKnob(b, "voices", (1..6).map { "$it" }, "voices")
@@ -5009,7 +5011,7 @@ private fun TinePanel(b: ParamBinding, track: Track, trackIndex: Int, editor: So
                 Group("decay") {
                     PanelKnob(b, "decay", "decay")
                     PanelKnob(b, "bright", "bright")
-                    PanelKnob(b, "damp", "damp", PanelPink)
+                    PanelKnob(b, "damp", "damp", PanelAmber)
                 }
             }
             2 -> {
@@ -5123,7 +5125,7 @@ private fun SympathPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     val songLabels = listOf(panelWord("off")) + (0 until SIDECHAIN_STEPS - 1).map { i ->
                         editor.song.tracks.getOrNull(i)?.name ?: "${i + 1}"
                     }
-                    PanelStepKnob(b, "sidechain", songLabels, "from track", PanelPink)
+                    PanelStepKnob(b, "sidechain", songLabels, "from track", PanelAmber)
                     PanelKnob(b, "ring", "ring~strings")
                     PanelKnob(b, "listen", "listen")
                 }
@@ -5228,13 +5230,13 @@ private fun PalmPanel(b: ParamBinding, pad: Int, track: Track, trackIndex: Int, 
                 }
                 Group("head") {
                     PanelKnob(b, "decay", "decay")
-                    PanelKnob(b, "damp", "damp", PanelPink)
+                    PanelKnob(b, "damp", "damp", PanelAmber)
                 }
             }
             2 -> {
                 Group("head") {
                     PanelKnob(b, "drop", "pitch drop")
-                    PanelKnob(b, "squeeze", "squeeze", PanelPink)
+                    PanelKnob(b, "squeeze", "squeeze", PanelAmber)
                 }
                 Group("body") {
                     PanelKnob(b, "rattle", "rattle", PanelAmber)
@@ -5329,7 +5331,7 @@ private fun ChanterPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     val songLabels = listOf(panelWord("off")) + (0 until SIDECHAIN_STEPS - 1).map { i ->
                         editor.song.tracks.getOrNull(i)?.name ?: "${i + 1}"
                     }
-                    PanelStepKnob(b, "sidechain", songLabels, "from track", PanelPink)
+                    PanelStepKnob(b, "sidechain", songLabels, "from track", PanelAmber)
                     PanelKnob(b, "follow", "follow", PanelAmber)
                     PanelKnob(b, "glide", "glide")
                 }
@@ -5340,7 +5342,7 @@ private fun ChanterPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                 }
                 Group("chanter") {
                     PanelKnob(b, "reed", "reed")
-                    PanelKnob(b, "grace", "grace", PanelPink)
+                    PanelKnob(b, "grace", "grace", PanelAmber)
                     PanelKnob(b, "drift", "drift")
                     PanelKnob(b, "air", "air")
                 }
@@ -5351,7 +5353,7 @@ private fun ChanterPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     PanelKnob(b, "rosin", "rosin")
                 }
                 Group("dog") {
-                    PanelKnob(b, "dog", "dog", PanelPink)
+                    PanelKnob(b, "dog", "dog", PanelAmber)
                     PanelKnob(b, "threshold", "threshold")
                     PanelStepKnob(b, "coup", CHANTER_COUPS, "coup")
                     PanelStepKnob(b, "coupbeats", CHANTER_COUP_BEATS, "beats")
@@ -5442,7 +5444,7 @@ private fun AviaryPanel(b: ParamBinding, pad: Int, track: Track, trackIndex: Int
                 Group("syllables") {
                     PanelStepKnob(b, "rate", AVIARY_RATES, "rate")
                     PanelKnob(b, "length", "length")
-                    PanelKnob(b, "sweep", "sweep", PanelPink)
+                    PanelKnob(b, "sweep", "sweep", PanelAmber)
                 }
             }
             2 -> {
@@ -5656,7 +5658,7 @@ private fun DivisiPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "brass", "level", PanelAmber)
                     PanelKnob(b, "sweep", "sweep")
                     PanelKnob(b, "brassdecay", "decay")
-                    PanelKnob(b, "blat", "blat", PanelPink)
+                    PanelKnob(b, "blat", "blat", PanelAmber)
                 }
             }
             2 -> {
@@ -5801,7 +5803,7 @@ private fun AbacusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     val trackLabels = listOf(panelWord("off")) + (0 until SIDECHAIN_STEPS - 1).map { i ->
                         editor.song.tracks.getOrNull(i)?.name ?: "${i + 1}"
                     }
-                    PanelStepKnob(b, "sidechain", trackLabels, "track", PanelPink)
+                    PanelStepKnob(b, "sidechain", trackLabels, "track", PanelAmber)
                 }
                 Group("file") {
                     Column(Modifier.widthIn(min = 140.dp, max = 260.dp)) {
@@ -5869,7 +5871,7 @@ private fun AbacusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "bodd", "odd/even")
                     PanelKnob(b, "bpeak", "peak")
                     PanelKnob(b, "bcomb", "comb")
-                    PanelKnob(b, "morph", "morph", PanelPink)
+                    PanelKnob(b, "morph", "morph", PanelAmber)
                 }
             }
             2 -> {
@@ -5900,7 +5902,7 @@ private fun AbacusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelStepKnob(b, "cfrom", (1..32).map { "$it" }, "from")
                     PanelStepKnob(b, "cwidth", (1..8).map { "$it" }, "width")
                     PanelKnob(b, "cdepth", "depth", PanelAmber)
-                    PanelKnob(b, "cglide", "glide", PanelPink)
+                    PanelKnob(b, "cglide", "glide", PanelAmber)
                 }
             }
             else -> {
@@ -6007,7 +6009,7 @@ private fun TonguePanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "ring", "ring~strings")
                 }
                 Group("pluck") {
-                    PanelKnob(b, "pluck", "pluck", PanelPink)
+                    PanelKnob(b, "pluck", "pluck", PanelAmber)
                     PanelKnob(b, "overtones", "overtones")
                     PanelKnob(b, "velocity", "velocity")
                 }
@@ -6016,7 +6018,7 @@ private fun TonguePanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                 Group("reeds") {
                     PanelStepKnob(b, "reeds", TONGUE_REEDS, "reeds", PanelAmber)
                     PanelStepKnob(b, "chord", TONGUE_CHORDS, "chord", PanelAmber)
-                    PanelKnob(b, "strum", "strum", PanelPink)
+                    PanelKnob(b, "strum", "strum", PanelAmber)
                     PanelStepKnob(b, "order", TONGUE_ORDERS, "order")
                 }
             }
@@ -6027,14 +6029,14 @@ private fun TonguePanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "depth", "depth")
                     PanelKnob(b, "glide", "glide")
                     PanelKnob(b, "words", "words")
-                    PanelKnob(b, "wah", "wah", PanelPink)
+                    PanelKnob(b, "wah", "wah", PanelAmber)
                     PanelStepKnob(b, "wahrate", TONGUE_WAH_RATES, "wah rate")
                     PanelStepKnob(b, "wahshape", TONGUE_WAH_SHAPES, "wah shape")
                 }
                 Group("breath") {
                     PanelKnob(b, "breath", "breath", PanelAmber)
                     PanelKnob(b, "air", "air")
-                    PanelKnob(b, "sustain", "sustain", PanelPink)
+                    PanelKnob(b, "sustain", "sustain", PanelAmber)
                 }
             }
             4 -> {
@@ -6046,10 +6048,10 @@ private fun TonguePanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     val followLabels = listOf(panelWord("off")) + (0 until SIDECHAIN_STEPS - 1).map { i ->
                         editor.song.tracks.getOrNull(i)?.name ?: "${i + 1}"
                     }
-                    PanelStepKnob(b, "sidechain", followLabels, "follow", PanelPink)
+                    PanelStepKnob(b, "sidechain", followLabels, "follow", PanelAmber)
                 }
                 Group("rhythm") {
-                    PanelStepKnob(b, "pattern", TONGUE_PATTERNS, "pattern", PanelPink)
+                    PanelStepKnob(b, "pattern", TONGUE_PATTERNS, "pattern", PanelAmber)
                     PanelKnob(b, "accent", "accent")
                     PanelKnob(b, "ratchet", "ratchet")
                 }
@@ -6147,7 +6149,7 @@ private fun HammerPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "hardness", "hardness", PanelAmber)
                     PanelKnob(b, "hardkey", "by key")
                     PanelKnob(b, "weight", "weight")
-                    PanelKnob(b, "position", "strike at", PanelPink)
+                    PanelKnob(b, "position", "strike at", PanelAmber)
                 }
                 Group("over the felt") {
                     PanelKnob(b, "tacks", "tacks")
@@ -6167,7 +6169,7 @@ private fun HammerPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "tonekey", "by key")
                 }
                 Group("strings") {
-                    PanelKnob(b, "stiffness", "stiffness", PanelPink)
+                    PanelKnob(b, "stiffness", "stiffness", PanelAmber)
                     PanelKnob(b, "stretch", "stretch")
                     PanelKnob(b, "tension", "tension")
                     PanelStepKnob(b, "strings", HAMMER_STRINGS, "strings")
@@ -6185,7 +6187,7 @@ private fun HammerPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "damp time", "time")
                 }
                 Group("sustain pedal") {
-                    PanelKnob(b, "pedal at", "lifts at", PanelPink)
+                    PanelKnob(b, "pedal at", "lifts at", PanelAmber)
                     PanelKnob(b, "pedal span", "span")
                     PanelKnob(b, "sympathy", "sympathy", PanelAmber)
                     PanelKnob(b, "noises", "noises")
@@ -6201,7 +6203,7 @@ private fun HammerPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "tail", "room")
                 }
                 Group("heard from") {
-                    PanelStepKnob(b, "mic", HAMMER_MICS, "mic", PanelPink)
+                    PanelStepKnob(b, "mic", HAMMER_MICS, "mic", PanelAmber)
                     PanelKnob(b, "width", "width")
                 }
             }
@@ -6209,7 +6211,7 @@ private fun HammerPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                 Group("prepare") {
                     PanelStepKnob(b, "prep", HAMMER_PREPS, "what", PanelAmber)
                     PanelStepKnob(b, "prepkeys", HAMMER_PREP_KEYS, "keys")
-                    PanelKnob(b, "prep at", "where", PanelPink)
+                    PanelKnob(b, "prep at", "where", PanelAmber)
                     PanelKnob(b, "prepamt", "amount")
                 }
             }
@@ -6220,7 +6222,7 @@ private fun HammerPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "tonebar", "tonebar")
                 }
                 Group("tangent") {
-                    PanelStepKnob(b, "pickups", HAMMER_PICKUPS, "pickups", PanelPink)
+                    PanelStepKnob(b, "pickups", HAMMER_PICKUPS, "pickups", PanelAmber)
                     PanelKnob(b, "mute", "mute")
                 }
                 Group("amp") {
@@ -6432,8 +6434,8 @@ private fun DictionPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     PanelKnob(b, "track", "track~follow")
                 }
                 Group("cross") {
-                    PanelKnob(b, "source", "source", PanelPink)
-                    PanelKnob(b, "throat", "throat", PanelPink)
+                    PanelKnob(b, "source", "source", PanelAmber)
+                    PanelKnob(b, "throat", "throat", PanelAmber)
                     // Another track's sound mouthing the words: off, or the track.
                     val off = panelWord("off")
                     val talkLabels = listOf(off) + (0 until SIDECHAIN_STEPS - 1).map { i ->
@@ -6443,10 +6445,10 @@ private fun DictionPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                 }
                 Group("morph") {
                     DictionVoiceKnob(track, trackIndex, editor, com.rm.acidulous.model.voice.VoiceBank.SETTING_MORPH, panelWord("off"))
-                    PanelKnob(b, "morph", "morph", PanelPink)
+                    PanelKnob(b, "morph", "morph", PanelAmber)
                 }
                 Group("words") {
-                    PanelKnob(b, "consonants", "consonants", PanelPink)
+                    PanelKnob(b, "consonants", "consonants", PanelAmber)
                     PanelKnob(b, "consonantlevel", "level")
                     PanelStepKnob(b, "accent", DICTION_ACCENTS, "accent", PanelAmber)
                     PanelActions(Triple(stringResource(Res.string.diction_from), PanelAmber) { forming = true })
@@ -6455,13 +6457,13 @@ private fun DictionPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
             2 -> {
                 Group("air") {
                     PanelKnob(b, "breath", "breath")
-                    PanelKnob(b, "clean", "clean", PanelPink)
+                    PanelKnob(b, "clean", "clean", PanelAmber)
                     PanelKnob(b, "whisper", "whisper", PanelAmber)
                 }
                 Group("tone") {
                     PanelKnob(b, "effort", "effort", PanelAmber)
                     PanelKnob(b, "rasp", "rasp")
-                    PanelKnob(b, "growl", "growl", PanelPink)
+                    PanelKnob(b, "growl", "growl", PanelAmber)
                 }
                 Group("choir") {
                     PanelKnob(b, "singers", "singers", PanelAmber)
@@ -6476,7 +6478,7 @@ private fun DictionPanel(b: ParamBinding, track: Track, trackIndex: Int, editor:
                     PanelKnob(b, "vibratodelay", "delay")
                 }
                 Group("singer") {
-                    PanelKnob(b, "drift", "drift", PanelPink)
+                    PanelKnob(b, "drift", "drift", PanelAmber)
                     PanelKnob(b, "glide", "glide")
                     PanelKnob(b, "scoop", "scoop", PanelAmber)
                 }
@@ -6589,8 +6591,8 @@ private fun TimberPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "swelltime", "time")
                 }
                 Group("jet") {
-                    PanelKnob(b, "jet", "crossing", PanelPink)
-                    PanelKnob(b, "aim", "aim", PanelPink)
+                    PanelKnob(b, "jet", "crossing", PanelAmber)
+                    PanelKnob(b, "aim", "aim", PanelAmber)
                 }
             }
             3 -> {
@@ -6600,9 +6602,9 @@ private fun TimberPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelStepKnob(b, "register", TIMBER_REGISTER, "vent", PanelAmber)
                 }
                 Group("below") {
-                    PanelKnob(b, "fingering", "forked", PanelPink)
-                    PanelKnob(b, "below", "length", PanelPink)
-                    PanelKnob(b, "answer", "answers", PanelPink)
+                    PanelKnob(b, "fingering", "forked", PanelAmber)
+                    PanelKnob(b, "below", "length", PanelAmber)
+                    PanelKnob(b, "answer", "answers", PanelAmber)
                 }
             }
             4 -> {
@@ -6611,7 +6613,7 @@ private fun TimberPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
                     PanelKnob(b, "tonguetime", "time")
                 }
                 Group("flutter") {
-                    PanelKnob(b, "flutter", "amount", PanelPink)
+                    PanelKnob(b, "flutter", "amount", PanelAmber)
                     PanelKnob(b, "flutterrate", "rate")
                 }
                 Group("keys") { PanelKnob(b, "keys", "key noise") }
@@ -6640,7 +6642,7 @@ private fun TimberPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: 
             else -> {
                 Group("out") {
                     PanelKnob(b, "velocity", "velocity", PanelAmber)
-                    PanelKnob(b, "drive", "drive", PanelPink)
+                    PanelKnob(b, "drive", "drive", PanelAmber)
                     PanelKnob(b, "volume", "volume")
                     PanelKnob(b, "pan", "pan")
                 }
@@ -6717,7 +6719,7 @@ private fun NexusPanel(b: ParamBinding, track: Track, trackIndex: Int, editor: S
                 PanelKnob(b, "volume", "volume")
                 PanelKnob(b, "velocity", "vel")
                 PanelKnob(b, "pan", "pan")
-                PanelKnob(b, "drive", "drive", PanelPink)
+                PanelKnob(b, "drive", "drive", PanelAmber)
             }
         }
     }

@@ -269,10 +269,10 @@ fun PatchScreen(
                 listOf(
                     track.name,
                     pluralStringResource(Res.plurals.patch_modules, patch.modules.size, patch.modules.size),
-                    pluralStringResource(Res.plurals.patch_cables, patch.cables.size, patch.cables.size),
                 ).joinToString(" · "),
                 color = Acid.colors.text, fontFamily = FontFamily.Monospace, fontSize = AcidText.body,
                 modifier = Modifier.flexible().padding(horizontal = 4.dp), maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             HeaderTextButton(stringResource(Res.string.patch_add)) { adding = true }
             // Fit rearranges the modules to the canvas's shape and then shows all of
@@ -803,6 +803,8 @@ private fun DrawScope.drawRails(m: NexusModule, screen: (Offset) -> Offset, zoom
 private fun TextMeasurer.fitted(
     text: String, size: Float, textZoom: Float, color: Color, maxWidth: Float,
     bold: Boolean = false, spaced: Boolean = false,
+    /** The smallest it's drawn in sp; a label too wide for that at this width ends in an ellipsis. */
+    minSp: Float = 0f,
 ): TextLayoutResult {
     fun style(s: Float) = TextStyle(
         color = color, fontSize = (s * textZoom).sp, fontFamily = FontFamily.Monospace,
@@ -812,8 +814,16 @@ private fun TextMeasurer.fitted(
     val first = measure(AnnotatedString(text), style(size), maxLines = 1, softWrap = false)
     if (first.size.width <= maxWidth || maxWidth <= 0f) return first
     val smaller = (size * maxWidth / first.size.width).coerceAtLeast(size * 0.6f)
-    return measure(AnnotatedString(text), style(smaller), maxLines = 1, softWrap = false)
+    val floored = if (minSp > 0f && textZoom > 0f) smaller.coerceAtLeast(minSp / textZoom) else smaller
+    return measure(
+        AnnotatedString(text), style(floored), maxLines = 1, softWrap = false,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxWidth.toInt().coerceAtLeast(1)),
+    )
 }
+
+/** Jack names are never drawn smaller than this, whatever the zoom. */
+private const val JACK_LABEL_MIN_SP = 7f
 
 private fun DrawScope.drawModule(
     m: NexusModule,
@@ -936,10 +946,12 @@ private fun DrawScope.drawModule(
             drawSocket(u(p.x, p.y), if (output) col.accent else col.teal, zoom, col)
             val name = names.getOrNull(i).orEmpty()
             if (labels && name.isNotEmpty()) {
+                // Above the socket, so a cable hanging from it doesn't cross the name.
                 val t = measurer.fitted(
                     word(name).uppercase(), 6.4f, textZoom, if (output) col.outBoxText else col.textDim, (face.span - 2f) * zoom,
+                    minSp = JACK_LABEL_MIN_SP,
                 )
-                drawText(t, topLeft = u(p.x, p.y + 8.5f) - Offset(t.size.width / 2f, 0f))
+                drawText(t, topLeft = u(p.x, p.y - 5.5f) - Offset(t.size.width / 2f, t.size.height.toFloat()))
             }
         }
     }
@@ -1146,7 +1158,7 @@ private fun Inspector(
                 Group("out") {
                     PanelKnob(binding, "volume", "volume")
                     PanelKnob(binding, "pan", "pan")
-                    PanelKnob(binding, "drive", "drive", PanelPink)
+                    PanelKnob(binding, "drive", "drive", PanelAmber)
                 }
             }
         }

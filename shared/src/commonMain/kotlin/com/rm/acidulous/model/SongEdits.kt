@@ -670,3 +670,30 @@ fun Song.withImpulseChanged(old: String, new: String): Song {
     )
     return if (changed) next else this
 }
+
+/** Swaps what two lane keys of [a] and [b] unit name, so automation follows its unit. */
+private fun Map<String, Lane>.withUnitsSwapped(a: String, b: String): Map<String, Lane> =
+    entries.associate { (k, v) ->
+        val unit = k.substringBefore(':')
+        val name = k.substringAfter(':', "")
+        (if (unit == a) laneKey(b, name) else if (unit == b) laneKey(a, name) else k) to v
+    }
+
+private fun Track.withUnitsSwapped(a: String, b: String): Track =
+    copy(clips = clips.mapValues { (_, c) -> if (c.automation.isEmpty()) c else c.copy(automation = c.automation.withUnitsSwapped(a, b)) })
+
+/** Swaps insert effects [a] and [b], with their automation, so the sound follows the move. */
+fun Track.withEffectsSwapped(a: Int, b: Int): Track {
+    if (a == b || a !in 0 until EFFECT_SLOTS || b !in 0 until EFFECT_SLOTS) return this
+    val list = List(EFFECT_SLOTS) { effectAt(it) }.toMutableList()
+    list[a] = list[b].also { list[b] = list[a] }
+    return copy(effects = list).withUnitsSwapped(effectUnit(a), effectUnit(b))
+}
+
+/** Swaps modifiers [a] and [b], with their automation. */
+fun Track.withModifiersSwapped(a: Int, b: Int): Track {
+    if (a == b || a !in 0 until MODIFIER_SLOTS || b !in 0 until MODIFIER_SLOTS) return this
+    val list = List(MODIFIER_SLOTS) { modifierAt(it) }.toMutableList()
+    list[a] = list[b].also { list[b] = list[a] }
+    return copy(modifiers = list).withUnitsSwapped(modifierUnit(a), modifierUnit(b))
+}

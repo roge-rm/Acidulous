@@ -4,7 +4,9 @@
 Chaque piste a quatre emplacements d’effet en insertion, joués dans l’ordre de
 FX1 à FX4. **fx** dans la barre du bas de l’éditeur les affiche à la place du
 panneau de la machine. Les effets d’un son vont seulement dans FX1 et FX2, donc
-FX3 et FX4 sont toujours à vous.
+FX3 et FX4 sont toujours à vous. Touchez le nom d’un emplacement pour choisir
+son effet, classé sous dynamique, temps, filtre, hauteur, espace et autres, ou
+pour le monter ou le descendre.
 
 Il y a trente-quatre effets. Chacun a les réglages habituels plus un extra, affiché
 dans la couleur d’accent. Chaque effet finit par **gain**, un réglage du niveau
@@ -127,7 +129,9 @@ piste pour garder vos options. Les effets d’entrée gardent leur réglage
 ## Le mixage
 
 Le bouton de mixage ouvre une tranche par piste, plus la sortie principale. Les
-onglets le long du bord gauche passent du mixage aux trois pages de jeu.
+onglets en haut passent du mixage aux trois pages de jeu. Glissez la ligne
+au-dessus des onglets pour agrandir ou réduire le panneau, et maintenez-la ou
+touchez-la deux fois pour le remettre à sa hauteur.
 
 - **Fader et vumètre** pour chaque piste, avec muet et solo. Le fader montre son
   niveau en dB près du curseur pendant le glissement, et le panoramique et les
@@ -156,7 +160,7 @@ piste à côté du mixage, et touchez-le encore pour la ranger.
 
 ## Jeu
 
-Les onglets le long du bord gauche du mixage sont **mix**, **tenir**, **pad**
+Les onglets en haut du mixage sont **mix**, **tenir**, **pad**
 et **direct**. Les trois derniers servent à jouer le morceau en direct.
 
 Les effets de **tenir** et de **pad** agissent sur tout le mixage, après les
@@ -198,12 +202,12 @@ passe-haut à droite. Vers le haut, c’est la part du mixage envoyée dans un
 écho. Relâchez et l’écho continue de se répéter en s’éteignant. **écho** règle
 son temps et **retour** sa durée.
 
-**x** et **y** changent ce que fait le pad :
+**côté** et **haut** changent ce que fait le pad :
 
-- **x : crush** fait de la gauche et de la droite un bitcrusher au lieu d’un
+- **côté : crush** fait de la gauche et de la droite un bitcrusher au lieu d’un
   filtre, avec moins d’échantillons à gauche du milieu et moins de bits à
   droite. Il écrase un mixage doux autant qu’un mixage fort.
-- **y : nappe** envoie dans un court écho étalé qui ressemble plus à une grosse
+- **haut : nappe** envoie dans un court écho étalé qui ressemble plus à une grosse
   réverbération qu’à des répétitions. Il n’a pas de réglage de temps, et
   **retour** règle encore sa durée.
 
