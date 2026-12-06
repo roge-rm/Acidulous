@@ -3,7 +3,7 @@
 # Usage: tools/build-release.sh VERSION. Output goes in ~/Projects/releases/acidulous-VERSION.
 set -euo pipefail
 V=${1:?version}
-REPO=/home/dan/Projects/AndroidStudioProjects/Acidulous
+REPO=/home/dan/Projects/music/acidulous/android
 OUT=/home/dan/Projects/releases/acidulous-$V
 mkdir -p "$OUT"
 cd "$REPO"
