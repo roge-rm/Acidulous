@@ -90,7 +90,7 @@ There are 34 effects, including filters, distortion, amps, dynamics, delays, rev
 - Piano roll and drum grid.
 - Scale, chord and arp that act on notes as you play them in.
 - Swing and tunings per song, with per-track overrides. Just, meantone and others are built in, or bring your own Scala files.
-- Transpose a track, give it a fixed velocity or its own colour by holding its name.
+- Transpose a track, give it a fixed velocity or its own colour by tapping its name.
 - Automation, mod wheel and pressure lanes, and per-note pitch bend, pressure and slide.
 - Probability, conditions, ratchets and micro-timing on single notes.
 - Pattern generators for even rhythms, lines in key and mutating what's there.
