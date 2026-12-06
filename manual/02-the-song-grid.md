@@ -22,7 +22,7 @@ the next scene starts.
   it to show the time left instead, or the time since you pressed play, and
   tap again to go back.
 - If something keeps sounding, hold play to silence every note, echo and
-  tail. **Panic** in About… does the same.
+  tail. **Stop all sound** in **file** and **Panic** in About… do the same.
 - Playing stops by itself when a call comes in, another app starts playing or
   headphones are unplugged.
 - If Acidulous ever closes unexpectedly, it says so next time it opens and

@@ -118,3 +118,5 @@ fun fallbackKey(event: KeyEvent): Boolean {
 
 @androidx.compose.runtime.Composable
 internal actual fun HideSystemBars() {}
+
+actual val hoverTooltips: Boolean = true

@@ -59,3 +59,5 @@ private fun hasKeys(input: android.hardware.input.InputManager?): Boolean =
             has(android.view.InputDevice.SOURCE_DPAD) ||
             (has(android.view.InputDevice.SOURCE_KEYBOARD) && d.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC)
     } == true
+
+actual val hoverTooltips: Boolean = false

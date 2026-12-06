@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.rm.acidulous.model.MASTER_INSERT_SLOTS
@@ -524,6 +525,7 @@ private fun GroupStrip(
             { song, s -> song.master.groups.getOrNull(g)?.insertAt(s) ?: UnitSlot() },
             { song, s, t -> song.withGroupInsert(g, s, t) },
             { song, s, name, v -> song.withGroupInsertParam(g, s, name, v) },
+            { song, s, b -> song.withGroupInsertBypass(g, s, b) },
             hideMix = false, editor = editor,
         ) { editingInsert = null }
     }
@@ -543,7 +545,7 @@ private fun GroupStrip(
             Text(
                 group.name, color = c.accent, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 lineHeight = if (knobs) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                modifier = Modifier.weight(1f).onLongPress { deleting = true }.clickable { renaming = true },
+                modifier = Modifier.weight(1f).onLongPress { deleting = true }.holdMark().clickable { renaming = true },
             )
             Text("✕", color = c.textDim, fontSize = 11.sp, modifier = Modifier.clickable { deleting = true }.padding(horizontal = 3.dp))
         }
@@ -611,17 +613,17 @@ private fun GroupStrip(
         insertRows { each ->
             for (slot in 0 until GROUP_INSERT_SLOTS) {
                 val fx = group.insertAt(slot)
-                GridChip(if (fx.isEmpty) stringResource(Res.string.mixer_fx_slot, slot + 1) else shortFx(fx.type), !fx.isEmpty && !fx.bypass, c.accent,
-                         each.onLongPress { editingInsert = slot },
-                         said = stringResource(Res.string.a11y_insert, group.name, slot + 1, fx.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
-                         actions = listOf(action(stringResource(Res.string.a11y_edit)) { editingInsert = slot })) {
-                    if (fx.isEmpty) editingInsert = slot
-                    else {
-                        val bypass = !fx.bypass
-                        editor.editSong { s -> s.withGroupInsertBypass(g, slot, bypass) }
-                        NativeEngine.setParam(0, groupInsertUnit(g, slot), "bypass", if (bypass) 1f else 0f, record = false)
-                    }
+                // A tap opens it; a hold switches a filled one on or off.
+                val flip: () -> Unit = {
+                    val bypass = !fx.bypass
+                    editor.editSong { s -> s.withGroupInsertBypass(g, slot, bypass) }
+                    NativeEngine.setParam(0, groupInsertUnit(g, slot), "bypass", if (bypass) 1f else 0f, record = false)
                 }
+                GridChip(if (fx.isEmpty) stringResource(Res.string.mixer_fx_slot, slot + 1) else fx.type.lowercase(), !fx.isEmpty && !fx.bypass, c.accent,
+                         if (fx.isEmpty) each else each.onLongPress(flip).holdMark(),
+                         short = if (fx.isEmpty) null else shortFx(fx.type),
+                         said = stringResource(Res.string.a11y_insert, group.name, slot + 1, fx.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
+                         actions = if (fx.isEmpty) emptyList() else listOf(action(stringResource(Res.string.a11y_slot_switch), flip))) { editingInsert = slot }
             }
         }
     }
@@ -729,12 +731,20 @@ private fun ChannelStrip(
             Text(track.name, color = c.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 lineHeight = if (knobs) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified)
             if (automated.isNotEmpty()) {
-                Text(
-                    "\u223F",
-                    color = c.accent,
-                    fontSize = 11.sp,
-                    modifier = Modifier.clickable { askClear = true }.padding(start = 3.dp),
-                )
+                // The glyph is small, so the touch area is padded out to 32 dp
+                // without making the name line taller.
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 32.dp,
+                ) {
+                    Text(
+                        "\u223F",
+                        color = c.accent,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(start = 3.dp)
+                            .minimumInteractiveComponentSize()
+                            .clickable { askClear = true },
+                    )
+                }
             }
         }
         Row(
@@ -887,7 +897,7 @@ private fun MasterStrip(
     var editingInsert by remember { mutableStateOf<Int?>(null) }
     editingInsert?.let { slot ->
         SongSlotDialog(stringResource(Res.string.mixer_master_insert, slot + 1), slot, ::masterInsertUnit, { s, i -> s.master.insertAt(i) },
-                       Song::withMasterInsert, Song::withMasterInsertParam,
+                       Song::withMasterInsert, Song::withMasterInsertParam, Song::withMasterInsertBypass,
                        // In series with the mix like a track insert, so a dry
                        // blend makes sense.
                        hideMix = false, editor = editor) { editingInsert = null }
@@ -1016,16 +1026,14 @@ private fun MasterStrip(
         // the two sends, the two master inserts, then the limiter and the
         // click. Tap toggles, hold opens a send or insert to choose and set up
         // the effect.
-        fun sendTap(slot: Int) {
+        fun sendFlip(slot: Int) {
             val send = master.sendAt(slot)
-            if (send.isEmpty) { editing = slot; return }
             val bypass = !send.bypass
             editor.editSong { s -> s.withSendBypass(slot, bypass) }
             NativeEngine.setParam(0, sendUnit(slot), "bypass", if (bypass) 1f else 0f, record = false)
         }
-        fun insertTap(slot: Int) {
+        fun insertFlip(slot: Int) {
             val fx = master.insertAt(slot)
-            if (fx.isEmpty) { editingInsert = slot; return }
             val bypass = !fx.bypass
             editor.editSong { s -> s.withMasterInsertBypass(slot, bypass) }
             NativeEngine.setParam(0, masterInsertUnit(slot), "bypass", if (bypass) 1f else 0f, record = false)
@@ -1034,19 +1042,22 @@ private fun MasterStrip(
         Row(grid, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for (slot in 0 until SEND_SLOTS) {
                 val send = master.sendAt(slot)
-                GridChip(if (send.isEmpty) stringResource(Res.string.mixer_send_short, slot + 1) else shortFx(send.type), !send.isEmpty && !send.bypass, c.teal,
-                         Modifier.weight(1f).onLongPress { editing = slot }, height = if (knobs) 40.dp else 26.dp,
+                GridChip(if (send.isEmpty) stringResource(Res.string.mixer_send, slot + 1) else send.type.lowercase(), !send.isEmpty && !send.bypass, c.teal,
+                         Modifier.weight(1f).let { if (send.isEmpty) it else it.onLongPress { sendFlip(slot) }.holdMark() },
+                         height = if (knobs) 40.dp else 26.dp,
+                         short = if (send.isEmpty) stringResource(Res.string.mixer_send_short, slot + 1) else shortFx(send.type),
                          said = stringResource(Res.string.a11y_send_slot, slot + 1, send.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
-                         actions = listOf(action(stringResource(Res.string.a11y_edit)) { editing = slot })) { sendTap(slot) }
+                         actions = if (send.isEmpty) emptyList() else listOf(action(stringResource(Res.string.a11y_slot_switch)) { sendFlip(slot) })) { editing = slot }
             }
         }
         Row(grid, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for (slot in 0 until MASTER_INSERT_SLOTS) {
                 val fx = master.insertAt(slot)
-                GridChip(if (fx.isEmpty) stringResource(Res.string.mixer_fx_slot, slot + 1) else shortFx(fx.type), !fx.isEmpty && !fx.bypass, c.accent,
-                         Modifier.weight(1f).onLongPress { editingInsert = slot }, height = 26.dp,
+                GridChip(if (fx.isEmpty) stringResource(Res.string.mixer_fx_slot, slot + 1) else fx.type.lowercase(), !fx.isEmpty && !fx.bypass, c.accent,
+                         Modifier.weight(1f).let { if (fx.isEmpty) it else it.onLongPress { insertFlip(slot) }.holdMark() }, height = 26.dp,
+                         short = if (fx.isEmpty) null else shortFx(fx.type),
                          said = stringResource(Res.string.a11y_insert, stringResource(Res.string.a11y_master), slot + 1, fx.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
-                         actions = listOf(action(stringResource(Res.string.a11y_edit)) { editingInsert = slot })) { insertTap(slot) }
+                         actions = if (fx.isEmpty) emptyList() else listOf(action(stringResource(Res.string.a11y_slot_switch)) { insertFlip(slot) })) { editingInsert = slot }
             }
         }
         Row(grid, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1098,9 +1109,12 @@ private fun GridChip(
     /** What TalkBack says when [label] is short, and what a hold does. */
     said: String? = null,
     actions: List<androidx.compose.ui.semantics.CustomAccessibilityAction> = emptyList(),
+    /** Shown instead of [label] when the label doesn't fit the chip's width. */
+    short: String? = null,
     onClick: () -> Unit,
 ) {
     val c = Acid.colors
+    var tooLong by remember(label) { mutableStateOf(false) }
     Box(
         modifier
             .height(height)
@@ -1109,7 +1123,13 @@ private fun GridChip(
             .clickable(onClick = onClick)
             .then(if (said != null) Modifier.button(said, stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off), actions) else Modifier),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (on) colour else c.textMid, fontSize = 12.sp, maxLines = 1, softWrap = false) }
+    ) {
+        Text(
+            if (short != null && tooLong) short else label, color = if (on) colour else c.textMid, fontSize = 12.sp,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+            onTextLayout = { if (short != null && it.didOverflowWidth) tooLong = true },
+        )
+    }
 }
 
 @Composable
@@ -1223,7 +1243,7 @@ private val OUTPUT_ROW = 26.dp
 @Composable
 private fun SendDialog(slot: Int, editor: SongEditor, onDismiss: () -> Unit) =
     SongSlotDialog(stringResource(Res.string.mixer_send, slot + 1), slot, ::sendUnit, { s, i -> s.master.sendAt(i) },
-                   Song::withSend, Song::withSendParam,
+                   Song::withSend, Song::withSendParam, Song::withSendBypass,
                    // A send's dry path would play the track twice, so mix is
                    // pinned and hidden.
                    hideMix = true, editor = editor, onDismiss = onDismiss)
@@ -1240,7 +1260,7 @@ fun InputChainChips(editor: SongEditor) {
     var editing by remember { mutableStateOf<Int?>(null) }
     editing?.let { slot ->
         SongSlotDialog(stringResource(Res.string.mixer_input, slot + 1), slot, ::inputUnit, { s, i -> s.inputAt(i) },
-                       Song::withInputFx, Song::withInputFxParam,
+                       Song::withInputFx, Song::withInputFxParam, Song::withInputFxBypass,
                        // An input effect is in series with the signal, so a dry
                        // blend makes sense.
                        hideMix = false, editor = editor) { editing = null }
@@ -1251,15 +1271,12 @@ fun InputChainChips(editor: SongEditor) {
             if (fx.isEmpty) stringResource(Res.string.mixer_input_short, slot + 1) else fx.type.lowercase(),
             !fx.isEmpty && !fx.bypass,
             c.pink,
-            Modifier.onLongPress { editing = slot },
-        ) {
-            if (fx.isEmpty) editing = slot
-            else {
+            if (fx.isEmpty) Modifier else Modifier.onLongPress {
                 val bypass = !fx.bypass
                 editor.editSong { s -> s.withInputFxBypass(slot, bypass) }
                 NativeEngine.setParam(0, inputUnit(slot), "bypass", if (bypass) 1f else 0f, record = false)
-            }
-        }
+            }.holdMark(),
+        ) { editing = slot }
     }
 }
 
@@ -1278,6 +1295,7 @@ fun SongSlotDialog(
     at: (Song, Int) -> UnitSlot,
     withType: (Song, Int, String) -> Song,
     withParam: (Song, Int, String, Float) -> Song,
+    withBypass: (Song, Int, Boolean) -> Song,
     hideMix: Boolean,
     editor: SongEditor,
     onDismiss: () -> Unit,
@@ -1312,6 +1330,10 @@ fun SongSlotDialog(
                 for (p in modInfo) if (p.name !in opened.params && now.params[p.name] != null) out = withParam(out, slot, p.name, p.defaultNormalized)
             }
             out
+        }
+        if (now.bypass != opened.bypass) {
+            editor.editSong { s -> withBypass(s, slot, opened.bypass) }
+            NativeEngine.setParam(0, unitOf(slot), "bypass", if (opened.bypass) 1f else 0f, record = false)
         }
         edits++
         if (now.type == opened.type) {
@@ -1369,6 +1391,14 @@ fun SongSlotDialog(
                 }
             }
             if (!send.isEmpty) {
+                SwitchGrid(
+                    stringResource(Res.string.mixer_slot_state), stringArrayResource(Res.array.off_on).toList(), if (send.bypass) 0 else 1,
+                ) { v ->
+                    val bypass = v == 0
+                    editor.editSong { s -> withBypass(s, slot, bypass) }
+                    NativeEngine.setParam(0, unitOf(slot), "bypass", if (bypass) 1f else 0f, record = false)
+                    edits++
+                }
                 // The knobs read the document, not the engine. Nothing else
                 // controls this slot, and a parameter the song never set shows
                 // the effect's default instead of 0.

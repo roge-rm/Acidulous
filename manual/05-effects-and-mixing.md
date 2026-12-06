@@ -129,8 +129,10 @@ After the tracks come the **groups**, if the song has any, and a **+ group**
 button. Last is the master strip, with the master fader, the limiter's
 **limit drive** and the loudness readout. Under that is a grid of buttons: the
 two sends on top, the two master inserts (**fx1**, **fx2**) in the middle, and
-the limiter (**lim**) and the click (**♩**) at the bottom. Tap one to turn it on
-or off, and hold a send or insert to choose its effect and set it up.
+the limiter (**lim**) and the click (**♩**) at the bottom. Tap a send or insert
+to choose its effect, set it up and turn it on or off. Hold one to switch it on
+or off without opening it. The little triangle in a corner of a button means it
+does something when held. Tap the limiter or the click to turn it on or off.
 
 In the editor's side panel on a phone held sideways, or on a Steam Deck, the
 mixer is a row per track instead: its name, mute and solo, and its fader
@@ -286,8 +288,8 @@ and choosing another effect clears it.
 ## The two sends
 
 They start as a reverb and a delay, but either can hold any effect. The send
-buttons on the master strip show what's on them. Tap to turn one on or off, and
-hold to choose and set up the effect. The send sliders on each track are named
+buttons on the master strip show what's on them. Tap to choose and set up the
+effect and turn it on or off, and hold to switch it on or off without opening it. The send sliders on each track are named
 after what's on the sends.
 
 A send is always fully wet, since the dry sound is already in the mix, so a

@@ -274,7 +274,7 @@ fun HeaderButton(
         modifier.size(width = width, height = LocalHeaderBand.current)
             .clip(RoundedCornerShape(4.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .then(if (description != null) Modifier.button(description, state) else Modifier),
+            .then(if (description != null) Modifier.button(description, state).hint(description) else Modifier),
         contentAlignment = Alignment.Center,
     ) { Text(glyph, color = color ?: if (enabled) c.text else c.textFaint, fontSize = 14.sp) }
 }

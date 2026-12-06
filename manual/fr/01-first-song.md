@@ -39,7 +39,7 @@ quatre fois en boucle.
 
 Le morceau en cours est sauvegardé au fur et à mesure et revient la prochaine
 fois que vous ouvrez l’appli. **sauver** dans l’en-tête le sauvegarde sous son
-nom, et **fichier** a nouveau morceau, enregistrer sous et vos autres morceaux. Un
+nom, et **fichier** a nouveau morceau, enregistrer sous, vos autres morceaux, le clic, couper tout le son et l’affectation MIDI. Un
 point après le nom dans l’en-tête veut dire des changements non sauvés.
 Nouveau morceau et l’ouverture d’un autre morceau demandent s’il faut sauver
 d’abord, et enregistrer sous et nouveau morceau demandent avant de remplacer un

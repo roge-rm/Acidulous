@@ -9,3 +9,5 @@ actual fun rememberTalkBack(): Boolean = false
 /** A computer always has a keyboard. */
 @Composable
 actual fun rememberBeyondTouch(): Boolean = true
+
+actual val hoverTooltips: Boolean = true

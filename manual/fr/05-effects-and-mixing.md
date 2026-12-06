@@ -143,9 +143,11 @@ Après les pistes viennent les **groupes**, si le morceau en a, et un bouton
 **+ groupe**. En dernier vient la tranche principale, avec le fader général, la
 **sat. limiteur** et la mesure de sonie. Dessous, une grille de boutons : les
 deux envois en haut, les deux insertions générales (**fx1**, **fx2**) au
-milieu, et le limiteur (**lim**) et le clic (**♩**) en bas. Touchez-en un pour
-l’activer ou le désactiver, et maintenez un envoi ou une insertion pour choisir
-son effet et le régler.
+milieu, et le limiteur (**lim**) et le clic (**♩**) en bas. Touchez un envoi ou une
+insertion pour choisir son effet, le régler et l’activer ou le désactiver.
+Maintenez-en un pour l’activer ou le désactiver sans l’ouvrir. Le petit triangle
+dans un coin d’un bouton veut dire qu’il fait autre chose quand on le maintient.
+Touchez le limiteur ou le clic pour l’activer ou le désactiver.
 
 Dans le panneau latéral de l’éditeur, sur un téléphone tenu à l’horizontale ou
 sur un Steam Deck, le mixage est une rangée par piste : son nom, muet et solo,
@@ -314,8 +316,8 @@ autre effet l’efface.
 
 Ils commencent avec une reverb et un delay, mais chacun peut tenir n’importe
 quel effet. Les boutons d’envoi sur la tranche principale montrent ce qu’ils
-contiennent. Touchez pour en activer ou désactiver un, et maintenez pour choisir
-et régler l’effet. Les curseurs d’envoi de chaque piste portent le nom de ce
+contiennent. Touchez pour choisir et régler l’effet et l’activer ou le désactiver,
+et maintenez pour l’activer ou le désactiver sans l’ouvrir. Les curseurs d’envoi de chaque piste portent le nom de ce
 qui est sur les envois.
 
 Un envoi est toujours 100 % traité, puisque le son direct est déjà dans le

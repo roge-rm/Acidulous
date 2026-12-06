@@ -49,4 +49,5 @@
     <string name="mixer_input_short">in%d</string>
     <string name="mixer_none">none</string>
     <string name="mixer_menu">%s ▾</string>
+    <string name="mixer_slot_state">state</string>
 </resources>

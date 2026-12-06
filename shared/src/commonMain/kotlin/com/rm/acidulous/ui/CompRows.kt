@@ -243,6 +243,15 @@ internal fun TakeRows(
                         val menuScroll = rememberScrollState()
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             ScaledMenu(menuScroll) {
+                                // The same choice as the actions above, for a phrase that can take it.
+                                if (onKeep != null) DropdownMenuItem(
+                                    text = { Text(forPhrase, fontSize = 12.sp, color = c.text) },
+                                    onClick = { menu = false; onKeep(k) },
+                                )
+                                else if (phrase in 0 until cuts.size - 1) DropdownMenuItem(
+                                    text = { Text(forPhrase, fontSize = 12.sp, color = c.text) },
+                                    onClick = { menu = false; onChoose(k, cuts[phrase], cuts[phrase + 1], phrase) },
+                                )
                                 DropdownMenuItem(
                                     text = { Text(everywhere, fontSize = 12.sp, color = c.text) },
                                     onClick = { menu = false; onEverywhere(k) },

@@ -82,7 +82,7 @@ c’est relevée ou enfoncée. Les boîtes à rythmes n’en tiennent pas compte
 
 ## Affecter un contrôleur
 
-Maintenez rétablir pour entrer en mode affectation. Les commandes qu’on peut
+Maintenez rétablir pour entrer en mode affectation. **Affectation MIDI** dans **fichier** fait la même chose. Une ligne en bas dit que le mode est actif, et la toucher le quitte. Les commandes qu’on peut
 affecter sont mises en surbrillance. Touchez-en une, puis tournez un bouton ou
 appuyez sur une touche de votre contrôleur pour les relier. Les boutons, les
 curseurs, les commandes de mixage et les boutons de transport peuvent tous être

@@ -6,7 +6,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.sp
+import com.rm.acidulous.res.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -155,4 +161,19 @@ internal fun clearMapping(target: String) {
     val action = if (parts.size == 2) parts[1] else null
     UiPrefs.chooseMappings(Mappings.clearTarget(UiPrefs.mappings, unit, name, action))
     UiPrefs.chooseMapWaiting(null)
+}
+
+/** A line at the bottom of every screen while mapping mode is on. A tap turns it off. */
+@Composable
+fun MappingNotice() {
+    if (!UiPrefs.mapMode) return
+    androidx.compose.material3.Text(
+        stringResource(Res.string.main_mapping_exit),
+        color = Acid.colors.bg,
+        fontSize = 13.sp,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().background(Acid.colors.accent)
+            .clickable { UiPrefs.chooseMapMode(false) }
+            .padding(vertical = 6.dp),
+    )
 }

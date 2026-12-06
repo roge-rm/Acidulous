@@ -23,7 +23,7 @@ en-tête, puis la scène suivante commence.
   Touchez-le pour voir plutôt le temps qui reste, ou le temps depuis que vous
   avez appuyé sur jouer, et touchez encore pour revenir.
 - Si quelque chose continue de sonner, maintenez jouer pour couper chaque note,
-  écho et queue. **Panique** dans À propos… fait la même chose.
+  écho et queue. **Couper tout le son** dans **fichier** et **Panique** dans À propos… font la même chose.
 - La lecture s’arrête d’elle-même quand un appel entre, qu’une autre appli se
   met à jouer ou qu’on débranche les écouteurs.
 - Si Acidulous se ferme sans prévenir, il le dit à la prochaine ouverture et

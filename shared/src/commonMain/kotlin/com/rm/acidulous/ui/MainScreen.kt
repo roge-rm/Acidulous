@@ -427,16 +427,16 @@ fun MainScreen(
                 // whatever this screen edits.
                 BarButton(
                     "\u21B6", Modifier.width(BarAnchor), enabled = editor.canUndoSong(),
-                    description = stringResource(Res.string.a11y_undo),
+                    description = stringResource(Res.string.a11y_undo), caption = stringResource(Res.string.bar_undo),
                 ) { editor.undoSong(); lostKeys = 0 to lostKeys.second }
                 // Mapping mode is on a long press of redo instead of its own
                 // button, there's no room for one.
                 BarButton(
                     "\u21B7",
-                    Modifier.width(BarAnchor).onLongPress { UiPrefs.chooseMapMode(!UiPrefs.mapMode) },
+                    Modifier.width(BarAnchor).onLongPress { UiPrefs.chooseMapMode(!UiPrefs.mapMode) }.holdMark(),
                     colour = if (UiPrefs.mapMode) Acid.colors.accent else Color.Unspecified,
                     enabled = editor.canRedoSong(),
-                    description = stringResource(Res.string.a11y_redo),
+                    description = stringResource(Res.string.a11y_redo), caption = stringResource(Res.string.bar_redo),
                     actions = listOf(
                         action(stringResource(if (UiPrefs.mapMode) Res.string.a11y_mapping_off else Res.string.a11y_mapping_on)) {
                             UiPrefs.chooseMapMode(!UiPrefs.mapMode)
@@ -446,7 +446,7 @@ fun MainScreen(
                 BarButton(
                     "\u21C5", Modifier.width(BarAnchor),
                     colour = if (showMixer) Acid.colors.accent else Color.Unspecified,
-                    description = stringResource(Res.string.a11y_panel),
+                    description = stringResource(Res.string.a11y_panel), caption = stringResource(Res.string.bar_mix),
                     state = stringResource(if (showMixer) Res.string.a11y_open else Res.string.a11y_closed),
                 ) { showMixer = !showMixer }
                 BarButton(
@@ -458,7 +458,7 @@ fun MainScreen(
                     Modifier.width(BarAnchor).mappable(MapTargets.action(Action.RecordArm.name)),
                     border = if (armed) Acid.colors.red else null,
                     onLongPress = { if (!UiPrefs.mapMode) onClick(!clickOn) },
-                    description = stringResource(Res.string.a11y_record),
+                    description = stringResource(Res.string.a11y_record), caption = stringResource(Res.string.bar_rec),
                     state = stringResource(if (armed) Res.string.a11y_armed else Res.string.a11y_not_armed)
                         .let { if (clickOn) stringResource(Res.string.a11y_with_click, it) else it },
                     holdName = stringResource(if (clickOn) Res.string.a11y_click_off else Res.string.a11y_click_on),
@@ -472,6 +472,7 @@ fun MainScreen(
                     // to clear a mapping.
                     onLongPress = { if (!UiPrefs.mapMode) panicEverything() },
                     description = stringResource(if (playing) Res.string.a11y_stop else Res.string.a11y_play),
+                    caption = stringResource(if (playing) Res.string.bar_stop else Res.string.bar_play),
                     holdName = stringResource(Res.string.a11y_stop_all),
                 ) {
                     when {
@@ -553,6 +554,15 @@ fun MainScreen(
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_share_song)) }, onClick = { fileMenu = false; onShareSong() })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_midi)) }, onClick = { fileMenu = false; dialog = Dialog.Midi })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_sound)) }, onClick = { fileMenu = false; dialog = Dialog.Sound })
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.main_click).let { if (clickOn) stringResource(Res.string.main_item_on, it) else it }) },
+                            onClick = { fileMenu = false; onClick(!clickOn) },
+                        )
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.main_stop_all)) }, onClick = { fileMenu = false; panicEverything() })
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.main_mapping).let { if (UiPrefs.mapMode) stringResource(Res.string.main_item_on, it) else it }) },
+                            onClick = { fileMenu = false; UiPrefs.chooseMapMode(!UiPrefs.mapMode) },
+                        )
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_settings)) }, onClick = { fileMenu = false; com.rm.acidulous.Incoming.window = com.rm.acidulous.AppWindow.Settings })
                         // Help goes above About.
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_help)) }, onClick = { fileMenu = false; dialog = Dialog.Help })

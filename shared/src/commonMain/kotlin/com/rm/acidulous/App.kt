@@ -2166,7 +2166,8 @@ fun App(modifier: Modifier = Modifier) {
 
     // The song screen stays built under the others, so going back to it is
     // quick. See KeepBuilt.
-    androidx.compose.foundation.layout.Box(modifier) {
+    androidx.compose.foundation.layout.Column(modifier) {
+    androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxWidth()) {
     // Hidden, it's given what it last showed, so playing and editing don't
     // rebuild it behind the editor twelve times a second. The callbacks read
     // the song and transport when they run rather than holding them, for the
@@ -2294,6 +2295,9 @@ fun App(modifier: Modifier = Modifier) {
         )
     }
     }
+    }
+    com.rm.acidulous.ui.MappingNotice()
+    com.rm.acidulous.ui.HintHost()
     }
     }
 

@@ -21,3 +21,6 @@ expect fun rememberTalkBack(): Boolean
  */
 @Composable
 expect fun rememberBeyondTouch(): Boolean
+
+/** Whether a pointer can hover, so a name can show in a tooltip. False on a phone, where a hold means something else. */
+expect val hoverTooltips: Boolean

@@ -208,7 +208,9 @@ fun BottomBar(
             // unbounded width gets no space and isn't drawn. The header row is
             // only as wide as its contents, so every pill gets its anchored
             // size.
-            BarScope(false, true, { m, _ -> m.width(BarAnchor) }).content()
+            CompositionLocalProvider(LocalBarCaptions provides true) {
+                BarScope(false, true, { m, _ -> m.width(BarAnchor) }).content()
+            }
         }
         return
     }
@@ -417,37 +419,58 @@ fun BarButton(
     holdName: String? = null,
     /** Actions for a hold handled elsewhere, like a `Modifier.onLongPress` at the call site. */
     actions: List<androidx.compose.ui.semantics.CustomAccessibilityAction> = emptyList(),
+    /** A word under the glyph, shown only where the bar says there's room (sideways). */
+    caption: String? = null,
     onClick: () -> Unit,
 ) {
     if (LocalBarProbe.current) { Spacer(modifier); return }
     var suppressClick by remember { mutableStateOf(false) }
-    val gestures = if (onLongPress == null) modifier else modifier.onLongPress {
-        suppressClick = true
-        onLongPress()
-    }
+    // A press starts clean, so a hold that ended without a click (a disabled
+    // button, or mapping mode) doesn't swallow the next tap.
+    val gestures = if (onLongPress == null) modifier else modifier
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                suppressClick = false
+            }
+        }
+        .onLongPress {
+            if (!UiPrefs.mapMode) {
+                suppressClick = true
+                onLongPress()
+            }
+        }
+        .holdMark()
+    val captioned = caption != null && LocalBarCaptions.current
     val named = actions + listOfNotNull(if (holdName != null && onLongPress != null) action(holdName, onLongPress) else null)
     // Material's buttons draw their own ripple and skip the app's focus ring,
     // so focus shows here as a thick accent outline round the pill.
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     OutlinedButton(
-        modifier = if (description != null || state != null || named.isNotEmpty()) {
+        modifier = (if (description != null || state != null || named.isNotEmpty()) {
             gestures.button(description ?: label, state, named)
         } else {
             gestures
-        },
+        }).hint(description),
         onClick = { if (suppressClick) suppressClick = false else onClick() },
         enabled = enabled,
-        contentPadding = PaddingValues(horizontal = 4.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = if (captioned) 0.dp else 8.dp),
         // Fall back to Material's outline, not null. Null means no border
         // at all and would strip the outline from every pill.
         border = if (focused) BorderStroke(2.dp, Acid.colors.accent)
             else border?.let { BorderStroke(1.dp, it) } ?: ButtonDefaults.outlinedButtonBorder,
         interactionSource = interactions,
     ) {
-        Text(label, color = colour, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1)
+        if (captioned) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, color = colour, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, lineHeight = 14.sp)
+            Text(caption!!, color = Acid.colors.textDim, fontSize = 9.sp, maxLines = 1, softWrap = false, lineHeight = 10.sp)
+        } else Text(label, color = colour, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1)
     }
 }
+
+/** Whether pills show their [BarButton.caption]. On when the bar runs along the header, sideways. */
+internal val LocalBarCaptions = androidx.compose.runtime.compositionLocalOf { false }
 
 /** A line of numbers above the row. */
 @Composable

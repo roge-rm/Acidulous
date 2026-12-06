@@ -50,6 +50,11 @@
     <string name="main_share_song">Partager le morceau…</string>
     <string name="main_midi">MIDI…</string>
     <string name="main_sound">Son…</string>
+    <string name="main_click">Clic</string>
+    <string name="main_stop_all">Couper tout le son</string>
+    <string name="main_mapping">Affectation MIDI</string>
+    <string name="main_item_on">%s ✓</string>
+    <string name="main_mapping_exit">Affectation, touchez pour quitter</string>
     <string name="main_settings">Réglages…</string>
     <string name="main_help">Aide…</string>
     <string name="main_about">À propos…</string>
@@ -123,4 +128,10 @@
         <item quantity="one">%d mod n’écoute plus aucune piste</item>
         <item quantity="other">%d mods n’écoutent plus aucune piste</item>
     </plurals>
+    <string name="bar_undo">annul.</string>
+    <string name="bar_redo">rétab.</string>
+    <string name="bar_mix">mix</string>
+    <string name="bar_rec">enr.</string>
+    <string name="bar_play">lire</string>
+    <string name="bar_stop">stop</string>
 </resources>

@@ -172,8 +172,11 @@ fun PlayStrip(
         val keyScale = Scales.activeFor(song, track)
         // The octave readout and the keys follow the scale unless all notes show.
         val followsScale = keyScale != null && !UiPrefs.gridAllNotes && !(roomy && UiPrefs.usesGrid(track.id))
-        val icons = maxWidth < PerfWideMin + (if (barInStrip) StripBarW else 0.dp) + (if (roomy) LayoutChipW else 0.dp) +
+        val narrowest = PerfWideMin + (if (barInStrip) StripBarW else 0.dp) + (if (roomy) LayoutChipW else 0.dp) +
             (if (roomy && Scales.activeFor(song, track) != null) LayoutChipW else 0.dp)
+        val icons = maxWidth < narrowest
+        // The keyboard toggle and piano window get their own cells when the row has the room.
+        val extras = maxWidth >= narrowest + OctaveExtrasW
         Row(
             Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -226,10 +229,11 @@ fun PlayStrip(
             // A fixed width (see OctaveW). The wheel at the other end is
             // the one that stretches. This puts the scale chip slightly off
             // centre, which is the lesser problem.
-            Box(
-                Modifier.width(OctaveW).fillMaxHeight().then(grip),
-                contentAlignment = Alignment.CenterEnd,
+            Row(
+                Modifier.width(OctaveW + if (extras) OctaveExtrasW else 0.dp).fillMaxHeight().then(grip),
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
             ) {
+              Box(Modifier.width(OctaveW).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
                 // Holding the octave opens the piano window, which the phone
                 // has no piano chip for.
                 OctaveStepper(
@@ -238,6 +242,8 @@ fun PlayStrip(
                     firstKey = firstKeyShown(octave, keyScale), followsScale = followsScale,
                     spelling = Scales.spellingFor(song, track),
                 )
+              }
+                if (extras) OctaveExtras(Modifier.width(OctaveExtrasW - 2.dp).fillMaxHeight()) { pianoWindow = true }
             }
             // The fold mark, last in the row.
             //
@@ -367,6 +373,7 @@ private fun LayoutHalf(
     Box(
         modifier.fillMaxHeight().clip(RoundedCornerShape(4.dp))
             .background(if (on) c.accentDim else c.card)
+            .then(if (onHold == null) Modifier else Modifier.holdMark())
             .then(
                 if (onHold == null) Modifier.clickable(onClick = onClick)
                 else Modifier.pointerInput(onHold) { detectTapGestures(onLongPress = { onHold() }, onTap = { onClick() }) },
