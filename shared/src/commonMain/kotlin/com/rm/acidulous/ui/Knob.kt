@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -58,8 +59,8 @@ import com.rm.acidulous.ui.theme.AcidColors
 import com.rm.acidulous.res.*
 
 /**
- * A knob: 270° arc, vertical drag (200 px for the full range), label above,
- * value below. Value is 0..1, the caller formats it. Reports gesture start and
+ * A knob: 270° arc, vertical drag (200 dp for the full range, a quarter of that
+ * speed with Shift or a second finger), label above, value below. Value is 0..1, the caller formats it. Reports gesture start and
  * end so a turn becomes one undo step.
  */
 /**
@@ -117,8 +118,7 @@ fun Knob(
     onChange: (Float) -> Unit,
     onEnd: () -> Unit = {},
     /**
-     * Hold to put it back where it was when this panel opened. Null when
-     * there's nothing to go back to.
+     * Hold to put it back to its default. Null when it has none.
      *
      * Modifier.mappable uses the same gesture to clear a mapping, but they
      * don't conflict: in mapping mode mappable consumes the touch on the
@@ -188,7 +188,8 @@ fun Knob(
                         return@awaitEachGesture
                     }
                     cb.first()
-                    dragUp(down) { travel -> cb.second((startValue + travel / 200f).coerceIn(0f, 1f)) }
+                    val drag = RelativeDrag(startValue, DragMath.KNOB_RANGE_DP * density)
+                    dragAlong(down, { -it.y }) { delta, fine -> cb.second(drag.by(delta, fine).coerceIn(0f, 1f)) }
                     cb.third()
                 }
             }
@@ -340,26 +341,29 @@ internal fun CountKnob(
 
 
 /**
- * Follows [down] until it lifts and reports how far it has gone up from where
- * it went down, in px. Added up from each move, so a layout change under the
- * finger can't jump it; the move that comes with the lift counts too.
+ * Follows [down] until it lifts and reports how far it has gone along an axis,
+ * in px, with whether it's in fine mode (Shift held, or a second finger down).
+ * [axis] picks the direction that counts as positive from a position.
+ *
+ * Added up from each move, so a layout change under the finger can't jump it;
+ * the move that comes with the lift counts too.
  */
-internal suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.dragUp(
+internal suspend fun AwaitPointerEventScope.dragAlong(
     down: PointerInputChange,
-    onTravel: (Float) -> Unit,
+    axis: (Offset) -> Float,
+    onMove: (deltaPx: Float, fine: Boolean) -> Unit,
 ) {
-    var travel = 0f
     var first = true
     while (true) {
-        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull { it.id == down.id } ?: return
         val up = change.changedToUpIgnoreConsumed()
         if (change.isConsumed && !up) return
-        val moved = if (first) down.position.y - change.position.y else -change.positionChangeIgnoreConsumed().y
+        val moved = if (first) axis(change.position) - axis(down.position) else axis(change.positionChangeIgnoreConsumed())
         if (moved != 0f) {
             first = false
-            travel += moved
             change.consume()
-            onTravel(travel)
+            onMove(moved, event.keyboardModifiers.isShiftPressed || event.changes.count { it.pressed } >= 2)
         }
         if (up || !change.pressed) return
     }

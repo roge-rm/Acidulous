@@ -10,6 +10,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import com.rm.acidulous.model.EngineParams
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -204,6 +210,7 @@ private fun RecordPage(setup: InputSetup, withInput: Boolean, samples: File, edi
     var fromInput by setup::fromInput
     var name by remember { mutableStateOf(nextTakeName(samples)) }
     var level by remember { mutableStateOf(0f) }
+    var clipped by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
     var seconds by remember { mutableStateOf(0f) }
     var peak by remember { mutableStateOf(0f) }
@@ -230,6 +237,7 @@ private fun RecordPage(setup: InputSetup, withInput: Boolean, samples: File, edi
     LaunchedEffect(Unit) {
         while (true) {
             level = if (fromInput) NativeEngine.inputPeak() else NativeEngine.readPeakLevel()
+            if (level >= CLIP_LEVEL) clipped = true
             val now = NativeEngine.capturing
             if (now != recording) {
                 recording = now
@@ -292,7 +300,19 @@ private fun RecordPage(setup: InputSetup, withInput: Boolean, samples: File, edi
     }
 
     // Right under the button, since it's what you watch while recording.
-    Meter(level, Modifier.fillMaxWidth().height(10.dp), vertical = false, track = c.sunken)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Meter(level, Modifier.weight(1f).height(10.dp), vertical = false, track = c.sunken)
+        // Latches when the input reached full scale, until tapped.
+        val clipLabel = stringResource(Res.string.sound_clipped)
+        // The touch target is 36 dp each way, the drawn light 20 by 14.
+        Box(
+            Modifier.size(36.dp).clickable { clipped = false }
+                .button(clipLabel, stringResource(if (clipped) Res.string.a11y_on else Res.string.a11y_off)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(width = 20.dp, height = 14.dp).clip(RoundedCornerShape(3.dp)).background(if (clipped) c.red else c.sunken))
+        }
+    }
 
     if (recording) {
         Text(
@@ -356,7 +376,11 @@ private fun InputCard(setup: InputSetup, editor: SongEditor) {
     if (!setup.fromInput) return
     val c = Acid.colors
     WindowCard(stringResource(Res.string.sound_input_card)) {
-        Knob(label = stringResource(Res.string.sound_gain), value = setup.gain / 4f, display = "%.2f".format(setup.gain), modifier = panelKnobWidth(), onChange = { setup.gain = it * 4f })
+        // Linear gain 0..4, unity (0 dB) a quarter of the way up.
+        Knob(
+            label = stringResource(Res.string.sound_gain), value = setup.gain / 4f, display = EngineParams.gainDbText(setup.gain),
+            modifier = panelKnobWidth(), onChange = { setup.gain = it * 4f }, onReset = { setup.gain = 1f },
+        )
         SwitchGrid(stringResource(Res.string.sound_monitor), stringArrayResource(Res.array.off_on).toList(), if (setup.monitor) 1 else 0) { setup.monitor = it == 1 }
         if (AppHost.current.cleansInput) {
             SwitchGrid(stringResource(Res.string.sound_mic), stringArrayResource(Res.array.sound_mic_choices).toList(), if (UiPrefs.inputClean) 1 else 0) {
@@ -521,7 +545,7 @@ private fun EditPage(file: File?, samples: File, onSaved: (File) -> Unit) {
         WindowCard(stringResource(Res.string.sound_level)) {
             EditKnob(stringResource(Res.string.sound_fade_in), fadeIn, "%.0f ms".format(fadeIn * 2000f)) { fadeIn = it }
             EditKnob(stringResource(Res.string.sound_fade_out), fadeOut, "%.0f ms".format(fadeOut * 2000f)) { fadeOut = it }
-            EditKnob(stringResource(Res.string.sound_gain), (gainDb + 24f) / 48f, "%+.1f dB".format(gainDb), PanelAmber) {
+            EditKnob(stringResource(Res.string.sound_gain), (gainDb + 24f) / 48f, "%+.1f dB".format(gainDb), PanelAmber, default = 0.5f) {
                 gainDb = it * 48f - 24f
             }
             EditKnob(stringResource(Res.string.sound_squash), squash, if (squash <= 0f) off else "%.2f".format(squash), PanelPink) {
@@ -666,6 +690,9 @@ private fun LibraryPage(
     }
 }
 
+/** An input peak at or past this is clipping, a hair under full scale. */
+private const val CLIP_LEVEL = 0.99f
+
 // --- the small shared things -----------------------------------------------
 
 /** A knob whose value is a local `Float`, not a machine parameter. */
@@ -675,9 +702,14 @@ private fun EditKnob(
     value: Float,
     display: String,
     accent: androidx.compose.ui.graphics.Color = PanelTeal,
+    /** Where a hold puts it: off for most, 0 dB for gain. */
+    default: Float = 0f,
     onChange: (Float) -> Unit,
 ) {
-    Knob(label = label, value = value, display = display, accent = accent, modifier = panelKnobWidth(), onChange = onChange)
+    Knob(
+        label = label, value = value, display = display, accent = accent, modifier = panelKnobWidth(),
+        onChange = onChange, onReset = { onChange(default) },
+    )
 }
 
 /** A switch whose state is a local `Boolean`. */

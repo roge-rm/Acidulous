@@ -117,7 +117,8 @@ keep your options open. Input effects keep their **mix** control.
 The mixer button opens a strip for each track, plus the master. The tabs down
 its left edge switch between the mixer and the three perform pages.
 
-- **Fader and meter** for each track, with mute and solo.
+- **Fader and meter** for each track, with mute and solo. The fader shows its
+  level in dB by the cap while you drag, and pan and the sends show theirs.
 - **Two send amounts** per track, going to two effects shared by the whole song.
 - **Pan**, and a MIDI row for what the track sends out.
 - A **∿ next to a track's name** means something on that channel is automated.
@@ -187,7 +188,7 @@ it lasts.
 
 Under the pad, **kill low**, **kill mid** and **kill high** take that part of
 the sound out while you hold them: below 250 Hz, 250 Hz to 2.5 kHz, and above
-2.5 kHz.
+2.5 kHz. Each button shows its band. **feedback** shows its amount in %.
 
 ### Live
 

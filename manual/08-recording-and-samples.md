@@ -7,6 +7,8 @@ pad on Forage, a loop for Dice, a buffer for Pollen or a take for Molt.
 - **Record** - choose the input, watch the level and record.
   - **source** is **in** for the microphone or what's plugged in, or
     **resample** to record what the app is playing.
+  - **gain** is in dB, and a hold puts it back to 0 dB. The light beside the
+    level meter goes red when the input clips and stays red until you tap it.
   - **mic** is **raw** for an instrument, or **clean** for a voice, with noise suppression and level control.
   - The **tuner** in the input card shows the nearest note and how many cents
     off you are, and turns green within four cents. It listens before the input

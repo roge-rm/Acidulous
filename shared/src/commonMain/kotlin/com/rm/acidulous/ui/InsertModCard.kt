@@ -118,6 +118,8 @@ internal fun ModCard(type: String, trackNames: List<String>, a: ModAccess) {
                 display = "%+d%%".format(((d * 2f - 1f) * 100f).roundToInt()),
                 modifier = Modifier.mapped(a, depth).then(panelKnobWidth()), accent = Acid.colors.accent,
                 onStart = { a.start(depth) }, onChange = { v -> a.change(depth, v) }, onEnd = a.end,
+                // Centre, no modulation either way.
+                onReset = { a.set(depth, modInfo.firstOrNull { it.name == depth }?.defaultNormalized ?: 0.5f) },
             )
         }
     }
@@ -144,6 +146,7 @@ private fun Continuous(a: ModAccess, name: String, label: String) {
     Knob(
         label = label, value = v, display = info.format(v), modifier = Modifier.mapped(a, name).then(panelKnobWidth()),
         onStart = { a.start(name) }, onChange = { nv -> a.change(name, nv) }, onEnd = a.end,
+        onReset = { a.set(name, info.defaultNormalized) },
     )
 }
 

@@ -129,7 +129,7 @@ private fun StepColumn(
             color = if (active) Acid.colors.accent else if (locked && gate) Acid.colors.pink else Acid.colors.textFaint,
             fontSize = 8.sp, fontFamily = FontFamily.Monospace,
         )
-        // Pitch: drag up/down a semitone per 14 px.
+        // Pitch: drag up/down a semitone per 6 dp, a quarter as fast with Shift or a second finger.
         Box(
             Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(3.dp))
                 .background(if (gate) Acid.colors.green else Acid.colors.card)
@@ -152,7 +152,8 @@ private fun StepColumn(
                         if (lockMode) { onSelectState(); return@awaitEachGesture }
                         val start = pitchState
                         cb.first()
-                        dragUp(down) { travel -> cb.second(start + (travel / 14f).roundToInt()) }
+                        val drag = RelativeDrag(start.toFloat(), DragMath.STEP_DP * density)
+                        dragAlong(down, { -it.y }) { delta, fine -> cb.second(drag.by(delta, fine).roundToInt()) }
                         cb.third()
                     }
                 },

@@ -8,6 +8,9 @@ pour Pollen ou une prise pour Molt.
 - **enregistrer** - choisissez l’entrée, surveillez le niveau et enregistrez.
   - **source** est **entrée** pour le microphone ou ce qui est branché, ou
     **rééchant.** pour enregistrer ce que joue l’appli.
+  - **gain** est en dB, et un appui long le remet à 0 dB. Le voyant à côté du
+    vumètre devient rouge quand l’entrée sature, et le reste jusqu’à ce que vous
+    le touchiez.
   - **micro** est **brut** pour un instrument, ou **propre** pour une voix, avec réduction du bruit et contrôle du niveau.
   - L’accordeur dans la carte d’entrée montre la note la plus proche et de
     combien de cents vous êtes à côté, et devient vert à moins de quatre cents.

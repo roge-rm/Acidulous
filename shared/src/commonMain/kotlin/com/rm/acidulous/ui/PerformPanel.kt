@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import com.rm.acidulous.model.EngineParams
+import com.rm.acidulous.model.PerformSettings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -243,6 +245,13 @@ private fun PadPageIn(song: Song, editor: SongEditor, track: Int, state: Perform
                         }
                     },
                     onEnd = { editor.endSongGesture() },
+                    onReset = {
+                        val was = PerformSettings().feedback
+                        NativeEngine.setParam(track, "perform", "feedback", was / 0.9f, record = false)
+                        editor.editSong { s -> s.copy(master = s.master.copy(perform = s.master.perform.copy(feedback = was))) }
+                    },
+                    // The echo's feedback itself, 0..90%, not the slider's 0..1.
+                    readout = { EngineParams.percentText(it * 0.9f) },
                 )
                 Spacer(Modifier.weight(1f))
                 TargetChip(song, editor, Modifier.fillMaxWidth())
@@ -268,8 +277,9 @@ private fun PadPageIn(song: Song, editor: SongEditor, track: Int, state: Perform
         // The kills sit under the pad so they're in reach.
         Row(Modifier.fillMaxWidth().height(if (fill) LocalChipH.current * 1.5f else KILL_H), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val kills = stringArrayResource(Res.array.perform_kills)
+            val bands = stringArrayResource(Res.array.perform_kill_bands)
             for (b in 0 until 3) {
-                HoldPad(kills[b], state.kills[b], state.padLatch, c.red, Modifier.weight(1f).fillMaxHeight()) { on ->
+                HoldPad(kills[b], state.kills[b], state.padLatch, c.red, Modifier.weight(1f).fillMaxHeight(), band = bands[b]) { on ->
                     state.kills = state.kills.toMutableList().also { it[b] = on }
                     out.kill(b, on)
                 }
@@ -491,14 +501,14 @@ private fun LengthStrip(labels: List<String>, held: Int, latch: Boolean, modifie
 
 /** On while held, or with [latch], tapped on and off. */
 @Composable
-private fun HoldPad(label: String, on: Boolean, latch: Boolean, colour: Color, modifier: Modifier, onHold: (Boolean) -> Unit) {
+private fun HoldPad(label: String, on: Boolean, latch: Boolean, colour: Color, modifier: Modifier, band: String = "", onHold: (Boolean) -> Unit) {
     val c = Acid.colors
     val cb by rememberUpdatedState(onHold)
     val current by rememberUpdatedState(on)
     val latched by rememberUpdatedState(latch)
     Box(
         modifier.clip(RoundedCornerShape(6.dp)).background(if (on) colour.copy(alpha = 0.3f) else c.raised)
-            .button(label, stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off), onClick = { cb(!current) })
+            .button(if (band.isEmpty()) label else "$label, $band", stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off), onClick = { cb(!current) })
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -514,7 +524,12 @@ private fun HoldPad(label: String, on: Boolean, latch: Boolean, colour: Color, m
                 }
             },
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (on) colour else c.textMid, fontSize = 13.sp) }
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, color = if (on) colour else c.textMid, fontSize = 13.sp)
+            if (band.isNotEmpty()) Text(band, color = c.textDim, fontSize = 9.sp, maxLines = 1, softWrap = false)
+        }
+    }
 }
 
 /**

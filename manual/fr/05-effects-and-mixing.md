@@ -129,7 +129,9 @@ piste pour garder vos options. Les effets d’entrée gardent leur réglage
 Le bouton de mixage ouvre une tranche par piste, plus la sortie principale. Les
 onglets le long du bord gauche passent du mixage aux trois pages de jeu.
 
-- **Fader et vumètre** pour chaque piste, avec muet et solo.
+- **Fader et vumètre** pour chaque piste, avec muet et solo. Le fader montre son
+  niveau en dB près du curseur pendant le glissement, et le panoramique et les
+  envois montrent le leur.
 - **Deux niveaux d’envoi** par piste, vers deux effets partagés par tout le
   morceau.
 - **pano**, et une rangée MIDI pour ce que la piste envoie.
@@ -205,7 +207,8 @@ son temps et **retour** sa durée.
 
 Sous le pad, **coupe grave**, **coupe médium** et **coupe aigu** retirent cette
 partie du son pendant que vous les maintenez : sous 250 Hz, de 250 Hz à
-2,5 kHz, et au-dessus de 2,5 kHz.
+2,5 kHz, et au-dessus de 2,5 kHz. Chaque bouton montre sa bande.
+**retour** montre sa valeur en %.
 
 ### Direct
 

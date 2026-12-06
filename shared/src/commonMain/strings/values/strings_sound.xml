@@ -85,6 +85,7 @@
     <string name="sound_input_card">input · monitor on headphones only</string>
     <!-- The input's own tab, on a square phone where the record page can't fit it. -->
     <string name="sound_tab_input">input</string>
+    <string name="sound_clipped">clipped</string>
     <string name="sound_gain">gain</string>
     <string name="sound_monitor">monitor</string>
     <!-- The microphone as it is, or with the phone's noise suppression and level control. -->

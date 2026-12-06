@@ -159,8 +159,15 @@ The machine's panel sits between the grid and the keyboard. Its controls are in
 sections, and the tabs along its top show one section at a time. Inserts,
 modifiers and sends open the same kind of panel in a window.
 
-Hold a knob to reset it to where it was when you opened the panel. Faders and
-sliders work the same way, including in the mixer.
+Drag a knob up or down, about 200 dp for the whole range. Hold **Shift**, or
+put a second finger down, to turn it a quarter as fast. Faders and sliders move
+from where they are, not to where you touch, and show their value while you
+drag.
+
+Hold a knob to reset it to its default. Faders and sliders work the same way,
+including in the mixer: a track's fader goes to 0 dB, pan to the centre and
+sends to nothing, and the master fader, the limit drive and the mod depth go
+back to what a new song has.
 
 While **MIDI mapping** is on, holding a control clears its mapping instead.
 

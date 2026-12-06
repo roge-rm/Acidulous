@@ -5,7 +5,6 @@ import com.rm.acidulous.util.format
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -20,6 +19,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -45,30 +53,34 @@ fun VerticalFader(
     onStart: () -> Unit = {},
     onChange: (Float) -> Unit,
     onEnd: () -> Unit = {},
-    /** Hold it to reset it to where it was when the panel opened; see [Knob]. */
+    /** Hold it to put it back to its default; see [Knob]. */
     onReset: (() -> Unit)? = null,
     /** What TalkBack calls it, and its value. Without a name TalkBack skips it. */
     name: String = "",
     state: String = "",
+    /** The value as text, shown by the cap while dragging and said by TalkBack unless [state] is given. */
+    readout: ((Float) -> String)? = null,
 ) {
     val cb by rememberUpdatedState(Triple(onStart, onChange, onEnd))
     val reset by rememberUpdatedState(onReset)
+    val current by rememberUpdatedState(value)
+    var active by remember { mutableStateOf(false) }
     val resetName = stringResource(Res.string.a11y_reset)
     val c = Acid.colors
+    val measurer = rememberTextMeasurer()
     Canvas(
         modifier.then(
             if (name.isEmpty()) Modifier
             else Modifier.adjustable(
-                name, state.ifEmpty { "%.0f%%".format(value * 100f) }, value,
+                name, state.ifEmpty { readout?.invoke(value) ?: "%.0f%%".format(value * 100f) }, value,
                 actions = onReset?.let { listOf(action(resetName, it)) } ?: emptyList(),
                 gesture = Triple({ cb.first() }, { v -> cb.second(v) }, { cb.third() }),
             ) { v -> cb.first(); cb.second(v); cb.third() },
         ).pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
-                // Check for a hold before anything moves. A fader jumps to
-                // where you touch it, so otherwise a hold would move the value
-                // and then put it back.
+                // Check for a hold before anything moves, so a hold resets
+                // without having moved the value first.
                 if (reset != null &&
                     wasHeld(down, viewConfiguration.touchSlop, viewConfiguration.longPressTimeoutMillis)
                 ) {
@@ -77,12 +89,11 @@ fun VerticalFader(
                     return@awaitEachGesture
                 }
                 cb.first()
-                fun at(y: Float) = (1f - y / size.height).coerceIn(0f, 1f)
-                cb.second(at(down.position.y))
-                drag(down.id) { change ->
-                    change.consume()
-                    cb.second(at(change.position.y))
-                }
+                // Moves by how far the finger goes, so it doesn't jump to the touch.
+                val drag = RelativeDrag(current, size.height.toFloat())
+                active = true
+                dragAlong(down, { -it.y }) { delta, fine -> cb.second(drag.by(delta, fine).coerceIn(0f, 1f)) }
+                active = false
                 cb.third()
             }
         },
@@ -97,6 +108,14 @@ fun VerticalFader(
         drawRect(accent, Offset(cx - trackW / 2, y), Size(trackW, size.height - y))
         // the cap
         drawRect(c.knobPointer, Offset(cx - size.width * 0.4f, y - capH / 2), Size(size.width * 0.8f, capH))
+        if (active && readout != null) {
+            val text = measurer.measure(readout(value), readoutStyle(c))
+            val w = text.size.width.toFloat()
+            val h = text.size.height.toFloat()
+            // Above the cap out from under the finger, below it at the top.
+            val top = (y - capH / 2 - h - 4.dp.toPx()).let { if (it < 0f) y + capH / 2 + 4.dp.toPx() else it }
+            drawReadout(text, Offset(cx - w / 2f, top), c)
+        }
     }
 }
 
@@ -109,28 +128,33 @@ fun MiniSlider(
     onStart: () -> Unit = {},
     onChange: (Float) -> Unit,
     onEnd: () -> Unit = {},
-    /** Hold it to reset it to where it was when the panel opened; see [Knob]. */
+    /** Hold it to put it back to its default; see [Knob]. */
     onReset: (() -> Unit)? = null,
     /** What TalkBack calls it, and its value. Without a name TalkBack skips it. */
     name: String = "",
     state: String = "",
+    /** The value as text, shown above the thumb while dragging and said by TalkBack unless [state] is given. */
+    readout: ((Float) -> String)? = null,
 ) {
     val cb by rememberUpdatedState(Triple(onStart, onChange, onEnd))
     val reset by rememberUpdatedState(onReset)
+    val current by rememberUpdatedState(value)
+    var active by remember { mutableStateOf(false) }
     val resetName = stringResource(Res.string.a11y_reset)
     val c = Acid.colors
+    val measurer = rememberTextMeasurer()
     Canvas(
         modifier.then(
             if (name.isEmpty()) Modifier
             else Modifier.adjustable(
-                name, state.ifEmpty { "%.0f%%".format(value * 100f) }, value,
+                name, state.ifEmpty { readout?.invoke(value) ?: "%.0f%%".format(value * 100f) }, value,
                 actions = onReset?.let { listOf(action(resetName, it)) } ?: emptyList(),
                 gesture = Triple({ cb.first() }, { v -> cb.second(v) }, { cb.third() }),
             ) { v -> cb.first(); cb.second(v); cb.third() },
         ).pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
-        // Check for a hold before the jump, as in the fader above.
+                // Check for a hold before the drag, as in the fader above.
                 if (reset != null &&
                     wasHeld(down, viewConfiguration.touchSlop, viewConfiguration.longPressTimeoutMillis)
                 ) {
@@ -139,12 +163,10 @@ fun MiniSlider(
                     return@awaitEachGesture
                 }
                 cb.first()
-                fun at(x: Float) = (x / size.width).coerceIn(0f, 1f)
-                cb.second(at(down.position.x))
-                drag(down.id) { change ->
-                    change.consume()
-                    cb.second(at(change.position.x))
-                }
+                val drag = RelativeDrag(current, size.width.toFloat())
+                active = true
+                dragAlong(down, { it.x }) { delta, fine -> cb.second(drag.by(delta, fine).coerceIn(0f, 1f)) }
+                active = false
                 cb.third()
             }
         },
@@ -164,7 +186,23 @@ fun MiniSlider(
             drawRect(accent, Offset(0f, cy - h / 2), Size(x, h))
         }
         drawRect(c.knobPointer, Offset(x - thumbW / 2, cy - thumbH / 2), Size(thumbW, thumbH))
+        if (active && readout != null) {
+            val text = measurer.measure(readout(value), readoutStyle(c))
+            val w = text.size.width.toFloat()
+            // Above the thumb, kept inside the slider's width.
+            val left = (x - w / 2f).coerceIn(0f, maxOf(0f, size.width - w))
+            drawReadout(text, Offset(left, cy - thumbH / 2 - text.size.height - 2.dp.toPx()), c)
+        }
     }
+}
+
+private fun readoutStyle(c: AcidColors) = TextStyle(color = c.textHi, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+
+/** A value read out over what's behind it, on a small card. */
+private fun DrawScope.drawReadout(text: TextLayoutResult, at: Offset, c: AcidColors) {
+    val pad = 2.dp.toPx()
+    drawRect(c.card.copy(alpha = 0.92f), at - Offset(pad, pad), Size(text.size.width + pad * 2, text.size.height + pad * 2))
+    drawText(text, topLeft = at)
 }
 
 /**

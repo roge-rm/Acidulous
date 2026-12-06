@@ -309,7 +309,7 @@ class ParamBinding(
     private val dragging: androidx.compose.runtime.MutableState<String?>,
     /**
      * Every control's value when this panel opened, or null until the first
-     * poll has returned. See [reset].
+     * poll has returned. See [resetAll].
      */
     private val opened: androidx.compose.runtime.MutableState<Map<String, Float>?>,
     /** Which unit on the rack the names address: "machine", "effect1".."effect4". */
@@ -397,7 +397,7 @@ class ParamBinding(
      *
      * This is a window's Cancel. The controls write live so you can hear them
      * as you turn, so there's nothing for OK to apply. Cancel resets everything
-     * to the long-press baseline in one undo step.
+     * to how it was when the panel opened in one undo step.
      */
     fun resetAll() {
         val was = opened.value ?: return
@@ -406,19 +406,18 @@ class ParamBinding(
     }
 
     /**
-     * Put one control back where it was when the panel opened, not to its
-     * factory default: back means how it sounded when you came in here.
-     * Reopening the panel takes a new reading.
+     * Put one control back to its default (the parameter's own, from the
+     * engine's table). While locking, the selected steps lose their lock
+     * instead.
      *
-     * Returns false when there's nothing to go back to, which only happens
-     * before the first poll has answered.
+     * Returns false when the control has no default to go to.
      */
     fun reset(name: String): Boolean {
         // Held while locking: the selected steps lose their lock.
         if (lock(name, null, gesture = false)) return true
-        val was = opened.value?.get(name) ?: return false
-        if (was == value(name)) return true // already there, a no-op, not a failure
-        set(name, was)
+        val default = info.firstOrNull { it.name == name }?.defaultNormalized ?: return false
+        if (default == value(name)) return true // already there, a no-op, not a failure
+        set(name, default)
         return true
     }
 
@@ -447,7 +446,7 @@ fun rememberParamBinding(
     }
     val dragging = remember { mutableStateOf<String?>(null) }
     /**
-     * Every value when this panel opened, for a long press to reset to. Keyed
+     * Every value when this panel opened, for Cancel to go back to. Keyed
      * on the binding so reopening a panel takes a fresh reading.
      */
     val opened = remember(trackIndex, type, unit) { mutableStateOf<Map<String, Float>?>(values.value) }

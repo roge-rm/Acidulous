@@ -41,6 +41,12 @@
         <item>coupe médium</item>
         <item>coupe aigu</item>
     </string-array>
+    <!-- The band each kill takes out: the engine's crossovers are at 250 Hz and 2.5 kHz. -->
+    <string-array name="perform_kill_bands">
+        <item>&lt; 250 Hz</item>
+        <item>250 Hz-2,5 kHz</item>
+        <item>&gt; 2,5 kHz</item>
+    </string-array>
     <!-- How long a tape stop takes. -->
     <string-array name="perform_stop_lengths" tools:ignore="TypographyFractions">
         <item>1/4</item>

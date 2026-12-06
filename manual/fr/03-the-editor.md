@@ -178,8 +178,16 @@ en sections, et les onglets en haut montrent une section à la fois. Les
 insertions, les modificateurs et les envois ouvrent le même genre de panneau
 dans une fenêtre.
 
-Maintenez un bouton pour le remettre où il était à l’ouverture du panneau. Les
-faders et les curseurs font pareil, y compris dans le mixage.
+Glissez un bouton vers le haut ou le bas, environ 200 dp pour toute la plage.
+Maintenez **Maj**, ou posez un deuxième doigt, pour le tourner quatre fois moins
+vite. Les faders et les curseurs partent d’où ils sont, pas d’où vous touchez,
+et montrent leur valeur pendant le glissement.
+
+Maintenez un bouton pour le remettre à sa valeur par défaut. Les faders et les
+curseurs font pareil, y compris dans le mixage : le fader d’une piste revient à
+0 dB, le panoramique au centre et les envois à zéro, et le fader général, la
+poussée du limiteur et la profondeur de mod reviennent à ce qu’a une nouvelle
+chanson.
 
 Quand l’**affectation** MIDI est active, maintenir une commande efface plutôt
 son affectation.
