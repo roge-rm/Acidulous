@@ -28,13 +28,16 @@ class SongEditor(
      * The song as it was last saved or loaded. [dirty] is whether the open
      * song differs from it. A state, so a header showing the mark follows a save.
      */
-    private var saved by androidx.compose.runtime.mutableStateOf(initial)
+    private var saved by androidx.compose.runtime.mutableStateOf<Song?>(initial)
 
     /** Whether the open song has changes that aren't saved. Read [song] on the screen too, so edits are followed. */
     val dirty: Boolean get() = song != saved
 
     /** The open song, or [now] if given, is what's saved. */
     fun markSaved(now: Song = song) { saved = now }
+
+    /** Nothing is saved for the open song, so it counts as changed. */
+    fun markUnsaved() { saved = null }
 
     private class History {
         val undo = ArrayDeque<Track>()
@@ -63,6 +66,8 @@ class SongEditor(
     fun rename(name: String) {
         if (song.name == name) return
         song = song.copy(name = name)
+        // Undo and redo keep the new name, so they can't bring the old file back.
+        for (q in listOf(songUndo, songRedo)) for (i in q.indices) q[i] = q[i].copy(name = name)
         onChange(song, true)
     }
 

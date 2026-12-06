@@ -78,6 +78,7 @@ import com.rm.acidulous.model.SongEditor
 import com.rm.acidulous.model.Track
 import com.rm.acidulous.model.effectUnit
 import com.rm.acidulous.model.withEffect
+import com.rm.acidulous.model.Mappings
 import com.rm.acidulous.model.withEffectsSwapped
 import com.rm.acidulous.model.withModifiersSwapped
 import com.rm.acidulous.model.withEffectBypass
@@ -113,6 +114,19 @@ enum class SlotKind(
         { t, s, ty -> t.withModifier(s, ty) }, { t, s, n, v -> t.withModifierParam(s, n, v) }, { t, s, b -> t.withModifierBypass(s, b) },
         patchKey = PatchStore::modifierKeyOrNull, loadPatch = { t, s, p -> t.withModifierPatch(s, p) }, presetKeeps = PatchStore::modifierKeeps,
         swap = { t, a, b -> t.withModifiersSwapped(a, b) }),
+}
+
+/** Swaps two slots, with the song and device mappings that point at them. */
+private fun moveSlot(kind: SlotKind, editor: SongEditor, trackIndex: Int, a: Int, b: Int) {
+    editor.edit(trackIndex) { tr -> kind.swap(tr, a, b) }
+    val ua = kind.unit(a)
+    val ub = kind.unit(b)
+    val song = editor.song.mappings
+    val songSwapped = Mappings.withUnitsSwapped(song, trackIndex, ua, ub)
+    if (songSwapped != song) editor.editSong { it.copy(mappings = songSwapped) }
+    val device = UiPrefs.mappings
+    val deviceSwapped = Mappings.withUnitsSwapped(device, trackIndex, ua, ub)
+    if (deviceSwapped != device) UiPrefs.chooseMappings(deviceSwapped)
 }
 
 /**
@@ -1176,11 +1190,11 @@ private fun androidx.compose.foundation.layout.RowScope.SlotHeader(
                     })
                     if (!fx.isEmpty && slot > 0) DropdownMenuItem(text = { Text(stringResource(Res.string.slot_move_up), fontSize = AcidText.body) }, onClick = {
                         menu = false
-                        editor.edit(trackIndex) { tr -> kind.swap(tr, slot, slot - 1) }
+                        moveSlot(kind, editor, trackIndex, slot, slot - 1)
                     })
                     if (!fx.isEmpty && slot < kind.slots - 1) DropdownMenuItem(text = { Text(stringResource(Res.string.slot_move_down), fontSize = AcidText.body) }, onClick = {
                         menu = false
-                        editor.edit(trackIndex) { tr -> kind.swap(tr, slot, slot + 1) }
+                        moveSlot(kind, editor, trackIndex, slot, slot + 1)
                     })
                     // Effects are listed under headings by what they do; modifiers stay in one list.
                     val sections = if (kind == SlotKind.Effects) groupFxTypes(types) else listOf("" to types)

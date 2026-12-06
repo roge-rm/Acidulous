@@ -158,9 +158,34 @@ object SongStore {
     fun rename(song: Song, old: String, name: String): Song {
         val oldFile = fileFor(old)
         val renamed = song.copy(name = name)
+        if (oldFile.isFile && old != name && old.equals(name, ignoreCase = true)) {
+            // On a disk that ignores case both names are one file, so the old one is moved aside first.
+            val aside = File(directory(), "${safeName(old)}.renaming")
+            if (aside.exists()) aside.delete()
+            if (oldFile.renameTo(aside)) {
+                try {
+                    save(renamed)
+                } catch (e: Throwable) {
+                    fileFor(old).takeIf { !it.isFile }?.let { aside.renameTo(it) }
+                    throw e
+                }
+                aside.delete()
+                return renamed
+            }
+        }
         val saved = save(renamed)
         if (oldFile.isFile && oldFile.absolutePath != saved.absolutePath) oldFile.delete()
         return renamed
+    }
+
+    /**
+     * What an open song is compared to for unsaved changes: the file under its
+     * name, else null for a song that has content but was never saved. An
+     * empty new song counts as saved.
+     */
+    fun baseline(song: Song, exists: (String) -> Boolean = ::exists, load: (String) -> Song = ::load): Song? {
+        if (exists(song.name)) runCatching { load(song.name) }.getOrNull()?.let { return it }
+        return if (song.tracks.size <= 1 && song.tracks.all { it.clips.isEmpty() }) song else null
     }
 
     /**

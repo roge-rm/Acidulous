@@ -58,15 +58,27 @@ internal fun nearestStop(stops: Collection<Int>, value: Int, max: Int): Int? =
 internal class CardStops(private val vertical: Boolean) {
     private var container = Offset.Zero
     private val starts = HashMap<Any, Int>()
+    private val sizes = HashMap<Any, Int>()
+    private var view = Int.MAX_VALUE
     var scrolled: () -> Int = { 0 }
 
-    fun container(c: LayoutCoordinates) { container = c.positionInRoot() }
+    fun container(c: LayoutCoordinates) {
+        container = c.positionInRoot()
+        view = if (vertical) c.size.height else c.size.width
+    }
     fun report(key: Any, c: LayoutCoordinates) {
         val p = c.positionInRoot() - container
         starts[key] = (if (vertical) p.y else p.x).toInt() + scrolled()
+        sizes[key] = if (vertical) c.size.height else c.size.width
     }
-    fun forget(key: Any) { starts.remove(key) }
+    fun forget(key: Any) { starts.remove(key); sizes.remove(key) }
     fun all(): Collection<Int> = starts.values
+
+    /** Whether [value] is inside a card longer than the view, or [target] is the start of one. */
+    fun inLongCard(value: Int, target: Int, max: Int): Boolean = starts.any { (k, start) ->
+        val size = sizes[k] ?: return@any false
+        size > view && (start.coerceIn(0, max.coerceAtLeast(0)) == target || value in start..(start + size - view))
+    }
 }
 
 internal val LocalCardStops = androidx.compose.runtime.compositionLocalOf<CardStops?> { null }
@@ -80,10 +92,15 @@ internal fun Modifier.reportsCard(): Modifier {
     return onGloballyPositioned { stops.report(key, it) }
 }
 
+/** Slower releases than this (px/s) stay where they are. */
+private const val SNAP_MIN_VELOCITY = 300f
+
 private class SnapFling(val state: ScrollState, val stops: CardStops, val inner: FlingBehavior) : FlingBehavior {
     override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
         val left = with(inner) { performFling(initialVelocity) }
+        if (abs(initialVelocity) < SNAP_MIN_VELOCITY) return left
         val target = nearestStop(stops.all(), state.value, state.maxValue) ?: return left
+        if (stops.inLongCard(state.value, target, state.maxValue)) return left
         var done = 0f
         animate(0f, (target - state.value).toFloat()) { v, _ -> scrollBy(v - done); done = v }
         return left

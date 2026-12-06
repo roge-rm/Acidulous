@@ -958,7 +958,7 @@ fun App(modifier: Modifier = Modifier) {
             firstRun.edit().putBoolean(DEMO_OPENED, true).apply()
             editor.replace(loaded)
             // What's on file under this name is what the open song is compared to; a song never saved has nothing to lose yet.
-            editor.markSaved(runCatching { if (SongStore.exists(loaded.name)) SongStore.load(loaded.name) else null }.getOrNull() ?: loaded)
+            SongStore.baseline(loaded)?.let { editor.markSaved(it) } ?: editor.markUnsaved()
             Log.i(TAG, if (restored != null) "resumed '${loaded.name}'" else "no session: opened '${loaded.name}'")
             status = "${NativeEngine.sampleRate / 1000}k · burst ${NativeEngine.framesPerBurst}"
         } else {

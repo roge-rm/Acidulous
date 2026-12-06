@@ -86,6 +86,13 @@ object Mappings {
         existing.filterNot { (mapping.cc != null && it.cc == mapping.cc) ||
             (mapping.note != null && it.note == mapping.note) } + mapping
 
+    /** Swaps the units [a] and [b] (e.g. "effect1", "effect2") in the mappings that act on [rack], so they follow a moved slot. */
+    fun withUnitsSwapped(list: List<Mapping>, rack: Int, a: String, b: String): List<Mapping> =
+        list.map { m ->
+            if (m.rack != rack) m
+            else if (m.unit == a) m.copy(unit = b) else if (m.unit == b) m.copy(unit = a) else m
+        }
+
     /** Removes whatever drives this target. */
     fun clearTarget(existing: List<Mapping>, unit: String?, name: String?, action: String?): List<Mapping> =
         existing.filterNot {

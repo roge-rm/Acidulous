@@ -382,8 +382,8 @@ object UiPrefs {
             .coerceIn(KeysFractionMin, KeysFractionMax)
         mixerSplit = p.getFloat(KEY_MIXER_SPLIT, 0f).let { if (it <= 0f) 0f else it.coerceIn(MIXER_SPLIT_MIN, MIXER_SPLIT_MAX) }
         lastExport = ExportOptions(
-            what = ExportWhat.entries.getOrElse(p.getInt(KEY_EXPORT_WHAT, 0)) { ExportWhat.Song },
-            format = ExportFormat.entries.getOrElse(p.getInt(KEY_EXPORT_FORMAT, 0)) { ExportFormat.Wav },
+            what = ExportWhat.entries.firstOrNull { it.name == p.getString(KEY_EXPORT_WHAT, null) } ?: ExportWhat.Song,
+            format = ExportFormat.entries.firstOrNull { it.name == p.getString(KEY_EXPORT_FORMAT, null) } ?: ExportFormat.Wav,
             bits = p.getInt(KEY_EXPORT_BITS, 24).takeIf { it in listOf(16, 24, 32) } ?: 24,
             rate = p.getInt(KEY_EXPORT_RATE, 256).takeIf { it in listOf(128, 192, 256, 320) } ?: 256,
             tailSeconds = p.getFloat(KEY_EXPORT_TAIL, 2f).takeIf { it == 0f || it == 2f || it == 5f } ?: 2f,
@@ -739,7 +739,7 @@ object UiPrefs {
 
     fun chooseLastExport(o: ExportOptions) {
         lastExport = o.copy(frozenAudio = false)
-        store?.edit()?.putInt(KEY_EXPORT_WHAT, o.what.ordinal)?.putInt(KEY_EXPORT_FORMAT, o.format.ordinal)
+        store?.edit()?.putString(KEY_EXPORT_WHAT, o.what.name)?.putString(KEY_EXPORT_FORMAT, o.format.name)
             ?.putInt(KEY_EXPORT_BITS, o.bits)?.putInt(KEY_EXPORT_RATE, o.rate)?.putFloat(KEY_EXPORT_TAIL, o.tailSeconds)
             ?.putBoolean(KEY_EXPORT_NORMALISE, o.normalise)?.apply()
     }
@@ -1134,8 +1134,8 @@ object UiPrefs {
     private const val KEY_NOTE_FOLDED_LAND = "note_lane_folded_land"
     private const val KEY_KEYS_FRACTION = "keys_fraction_land"
     private const val KEY_MIXER_SPLIT = "mixer_split"
-    private const val KEY_EXPORT_WHAT = "export_what"
-    private const val KEY_EXPORT_FORMAT = "export_format"
+    private const val KEY_EXPORT_WHAT = "export_what_name"
+    private const val KEY_EXPORT_FORMAT = "export_format_name"
     private const val KEY_EXPORT_BITS = "export_bits"
     private const val KEY_EXPORT_RATE = "export_rate"
     private const val KEY_EXPORT_TAIL = "export_tail"
