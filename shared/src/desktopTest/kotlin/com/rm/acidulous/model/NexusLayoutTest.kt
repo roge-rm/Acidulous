@@ -23,6 +23,9 @@ class NexusLayoutTest {
     private fun bounds(p: NexusPatch): Pair<Float, Float> =
         (p.modules.maxOf { it.x } + w - p.modules.minOf { it.x }) to (p.modules.maxOf { it.y } + h - p.modules.minOf { it.y })
 
+    private fun assertNoOverlaps(p: NexusPatch, size: (NexusModule) -> Pair<Float, Float>) =
+        assertTrue("modules overlap", !p.overlaps(size))
+
     private fun assertNoOverlaps(p: NexusPatch) {
         for (a in p.modules) for (b in p.modules) {
             if (a.slot >= b.slot) continue
@@ -120,5 +123,55 @@ class NexusLayoutTest {
         // Modules that were given a place keep it.
         val kept = NexusPatch.decode("v|1\nm|0|out|mono\np|00|500|40")
         assertEquals(500f, kept.moduleAt(0)!!.x, 0f)
+    }
+
+    /**
+     * Knobs, inputs and outputs of the demo's module types, as the engine
+     * lists them in app/src/main/cpp/engine/machine/nexus/Modules.cpp, so
+     * the faces here are the sizes the app draws.
+     */
+    private val engineFaces = mapOf(
+        "voice" to Triple(2, 0, 5), "macro" to Triple(0, 0, 8), "out" to Triple(2, 3, 2),
+        "osc" to Triple(6, 3, 1), "filter" to Triple(6, 3, 1), "vca" to Triple(2, 2, 1),
+        "delay" to Triple(4, 2, 1), "env" to Triple(5, 1, 2), "lfo" to Triple(5, 1, 2),
+    )
+    private val faceSize = { m: NexusModule ->
+        engineFaces.getValue(m.type).let { (k, i, o) -> nexusFace(k, i, o) }.let { it.w to it.h }
+    }
+
+    /** The demo song's Bleeps track: the factory Subtractive patch, 9 modules. */
+    private fun bleeps() = NexusPatch.decode(DemoKit.machine("Nexus", "Subtractive").settings.getValue("nexus"))
+
+    /**
+     * Whether the output wrapped below the voice, i.e. there's more than one
+     * band, and how big the patch draws in a window [aspect] wide and 1 tall.
+     */
+    private fun fitted(p: NexusPatch, aspect: Float): Pair<Boolean, Float> {
+        val a = p.arranged(aspect, faceSize)
+        val w = a.modules.maxOf { it.x + faceSize(it).first } - a.modules.minOf { it.x }
+        val h = a.modules.maxOf { it.y + faceSize(it).second } - a.modules.minOf { it.y }
+        val voice = a.modules.first { it.type == "voice" }
+        val out = a.modules.first { it.type == "out" }
+        return (out.y >= voice.y + faceSize(voice).second) to minOf(aspect / w, 1f / h)
+    }
+
+    @Test
+    fun bleepsWrapsIntoBandsOnAnUprightPhone() {
+        // An upright Pixel 5's patch canvas is about 0.6 as wide as it is tall.
+        val p = bleeps()
+        assertEquals(9, p.modules.size)
+        for (aspect in listOf(0.5f, 0.6f, 0.7f)) {
+            val (wrapped, scale) = fitted(p, aspect)
+            assertTrue("aspect $aspect gave one band", wrapped)
+            // One band, two rows deep, is 756 wide. Wrapping has to beat it clearly.
+            assertTrue("aspect $aspect draws at $scale", scale > aspect / 756f * 1.2f)
+            assertNoOverlaps(p.arranged(aspect, faceSize), faceSize)
+        }
+    }
+
+    @Test
+    fun bleepsStaysOneBandOnASidewaysPhone() {
+        val (wrapped, _) = fitted(bleeps(), 2.2f)
+        assertTrue("aspect 2.2 wrapped", !wrapped)
     }
 }

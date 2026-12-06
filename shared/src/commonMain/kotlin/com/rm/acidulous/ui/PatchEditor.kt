@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -306,7 +307,10 @@ fun PatchScreen(
         val canvasAndInspector: @Composable () -> Unit = {
         Box(if (landscape) Modifier.fillMaxHeight().weight(1f) else Modifier.fillMaxWidth().weight(1f)) {
             Canvas(
+                // Clipped, since a Canvas draws past its bounds and zoomed or
+                // panned modules would cover the header and the macros.
                 Modifier.fillMaxSize()
+                    .clipToBounds()
                     .onSizeChanged { canvasPx = it }
                     // One node for TalkBack. Selecting a module puts its knobs in the
                     // inspector below.

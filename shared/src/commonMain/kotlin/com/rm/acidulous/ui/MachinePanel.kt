@@ -837,13 +837,7 @@ private class WindowFlag(val state: androidx.compose.runtime.MutableState<String
 
 private const val kPatchName = com.rm.acidulous.model.PatchMark.NAME
 private const val kPatchStamp = com.rm.acidulous.model.PatchMark.STAMP
-private fun stampOf(params: Map<String, Float>): String = com.rm.acidulous.model.PatchMark.stampOf(params)
-
-/** The params' stamp, plus the macro names of a machine with macros, so renaming a macro counts as an edit. */
-private fun machineStamp(m: Machine): String {
-    val names = (1..8).joinToString("\n") { m.settings["macro$it"].orEmpty() }
-    return stampOf(m.params) + if (names.isBlank()) "" else names
-}
+private fun machineStamp(m: Machine): String = com.rm.acidulous.model.PatchMark.stampOf(m)
 
 // The panel palette, see the note on AcidColors.pink.
 internal val PanelTeal: Color @Composable get() = Acid.colors.teal

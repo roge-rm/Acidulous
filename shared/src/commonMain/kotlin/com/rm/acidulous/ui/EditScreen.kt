@@ -570,8 +570,10 @@ fun EditScreen(
                 ) { steps = !steps }
             }
             if (onGrid) {
+                // A word with no glyph to fall back on, so it keeps a word's
+                // width and the row squeezes the rest instead of clipping it.
                 BarButton(
-                    stringResource(Res.string.edit_accent), view,
+                    stringResource(Res.string.edit_accent), Modifier.width(BarWord),
                     colour = if (accentOn) Acid.colors.accent else Color.Unspecified,
                     description = stringResource(Res.string.a11y_accent_toggle),
                     state = stringResource(if (accentOn) Res.string.a11y_on else Res.string.a11y_off),

@@ -166,6 +166,19 @@ class DemoSongTest {
     }
 
     @Test
+    fun everyPatchReadsAsUnedited() {
+        // The patch bar shows a star when the stamp no longer matches the
+        // machine, so a fresh demo must match on every named patch.
+        for ((demo, song) in demos) {
+            for (track in song.tracks) {
+                val m = track.machine
+                val name = m.settings[PatchMark.NAME] ?: continue
+                assertEquals("${demo.name}: '${track.name}' ($name) reads as edited", m.settings[PatchMark.STAMP], PatchMark.stampOf(m))
+            }
+        }
+    }
+
+    @Test
     fun itSurvivesBeingSavedAndOpened() {
         for ((demo, song) in demos) assertEquals(demo.name, song, SongStore.decode(SongStore.encode(song)))
     }

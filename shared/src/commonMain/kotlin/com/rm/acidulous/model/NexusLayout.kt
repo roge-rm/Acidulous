@@ -91,7 +91,7 @@ private const val BAND_GAP = 40f
  * How much of its drawn size a layout keeps for each band after the first,
  * so wrapping only wins if it draws the patch noticeably bigger.
  */
-private const val BAND_KEEP = 0.7f
+private const val BAND_KEEP = 0.8f
 
 private class Layout(val score: Float, val rows: Int, val perBand: Int, val chunks: List<List<Int>>)
 

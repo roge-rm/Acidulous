@@ -25,8 +25,9 @@ internal object DemoKit {
      */
     fun machine(type: String, patchName: String): Machine {
         val p = PatchStore.factory(type).firstOrNull { it.name == patchName } ?: return Machine(type = type)
-        val mark = mapOf(PatchMark.NAME to patchName, PatchMark.STAMP to PatchMark.stampOf(p.params))
-        return Machine(type = type, params = p.params, settings = p.settings + mark)
+        // Stamped from the whole machine like the panel does, so the macro names count too.
+        val m = Machine(type = type, params = p.params, settings = p.settings + (PatchMark.NAME to patchName))
+        return m.copy(settings = m.settings + (PatchMark.STAMP to PatchMark.stampOf(m)))
     }
 
     fun clip(bars: Int, notes: List<Note>, block: Clip.() -> Clip = { this }): Clip =

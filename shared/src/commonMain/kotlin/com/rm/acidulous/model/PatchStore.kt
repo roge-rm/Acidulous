@@ -210,4 +210,13 @@ object PatchMark {
     /** The parameters as one comparable value. Sorted so map order can't matter. */
     fun stampOf(params: Map<String, Float>): String =
         fnv1a64(params.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }).toString(16)
+
+    /**
+     * What [STAMP] holds for a machine: its params' stamp, plus the macro
+     * names of a machine with macros, so renaming a macro counts as an edit.
+     */
+    fun stampOf(m: Machine): String {
+        val names = (1..8).joinToString("\n") { m.settings["macro$it"].orEmpty() }
+        return stampOf(m.params) + if (names.isBlank()) "" else names
+    }
 }
