@@ -243,8 +243,8 @@ class CompToolsTest {
                 it.tap(Offset(x(1.0), px(16f) + (h - px(16f)) / 8f))
                 it.settle(30)
                 // Three rows under lane 1, then the tools.
-                val lanes = h - px(16f) - px(84f) - px(18f)
-                val bar = px(16f) + lanes / 4f + px(84f) + px(9f)
+                val lanes = h - px(16f) - px(108f) - px(36f)
+                val bar = px(16f) + lanes / 4f + px(108f) + px(18f)
                 it.shot("c5-$tag-1-scores.png")
                 // Suggest, the first tool.
                 it.tap(Offset(gutter + px(20f), bar))
@@ -263,11 +263,11 @@ class CompToolsTest {
                 assertTrue("and off again", it.until(3000) { !lane(0).blend })
 
                 // Lane 2, one take: open it and line it up on lane 1.
-                it.tap(Offset(x(1.0), px(16f) + lanes / 4f + px(84f) + px(18f) + lanes / 8f))
+                it.tap(Offset(x(1.0), px(16f) + lanes / 4f + px(108f) + px(36f) + lanes / 8f))
                 it.settle(30)
                 // One row under lane 2, then the tools.
-                val lanes2 = h - px(16f) - px(28f) - px(18f)
-                val bar2 = px(16f) + lanes2 / 2f + px(28f) + px(9f)
+                val lanes2 = h - px(16f) - px(36f) - px(36f)
+                val bar2 = px(16f) + lanes2 / 2f + px(36f) + px(18f)
                 it.shot("c5-$tag-4-double.png")
                 it.tap(Offset(gutter + px(24f), bar2))
                 assertTrue("the double moved", it.until(8000) { lane(1).pieces.isNotEmpty() })
@@ -322,12 +322,12 @@ class CompToolsTest {
             try {
                 val it = scene
                 it.settle(20)
-                val lanes = h - px(16f) - px(84f) - px(18f)
+                val lanes = h - px(16f) - px(108f) - px(36f)
                 // Lane 2: open it and line it up on lane 1, word by word.
                 it.tap(Offset(x(1.0), px(16f) + 3f * (h - px(16f)) / 8f))
                 it.settle(30)
-                val lanes2 = h - px(16f) - px(28f) - px(18f)
-                val bar2 = px(16f) + lanes2 / 2f + px(28f) + px(9f)
+                val lanes2 = h - px(16f) - px(36f) - px(36f)
+                val bar2 = px(16f) + lanes2 / 2f + px(36f) + px(18f)
                 it.tap(Offset(gutter + px(24f), bar2))
                 assertTrue("the double moved", it.until(8000) { lane(1).pieces.isNotEmpty() })
                 assertEquals("it doubles lane 1", 0, lane(1).lead)
@@ -357,7 +357,7 @@ class CompToolsTest {
                 // Lane 1: open it, blend, line the takes up, spread.
                 it.tap(Offset(x(1.0), px(16f) + lanes2 / 8f))
                 it.settle(30)
-                val bar = px(16f) + lanes / 4f + px(84f) + px(9f)
+                val bar = px(16f) + lanes / 4f + px(108f) + px(18f)
                 it.tap(Offset(gutter + px(126f), bar))
                 assertTrue("blend is on", it.until(3000) { lane(0).blend })
                 it.settle(6)
