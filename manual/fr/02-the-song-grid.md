@@ -62,7 +62,7 @@ renommer, figer, dupliquer et supprimer. Touchez le nom, ou choisissez
   matériel) ou **seule** (le matériel seulement).
 - **sortie** - la sortie principale ou un des groupes du mixage. Sur la tranche du mixage, c’est un menu.
 
-Les deux derniers sont aussi sur la tranche de mixage de la piste.
+La sortie est aussi sur la tranche de mixage de la piste, où une étiquette **midi** montre le canal quand la sortie MIDI est active.
 
 ## En lanceur
 

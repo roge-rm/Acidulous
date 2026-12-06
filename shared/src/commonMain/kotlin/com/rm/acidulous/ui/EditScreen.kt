@@ -1106,8 +1106,10 @@ fun EditScreen(
         // steps), or behind the fx toggle the track's two insert slots.
         if (panel == 1) { if (body) SlotsPanel(SlotKind.Effects, track, trackIndex, editor, Modifier.fillMaxWidth().padding(top = 4.dp).then(if (landscape) Modifier.fillMaxHeight() else Modifier), fxMax) }
         else if (panel == 2) {
+            // Upright it gets the fx panel's band, so the roll keeps its floor and the keys their height.
+            val band = if (!landscape && !square) Modifier.heightIn(max = editorMixerMax(song, fxMax)) else Modifier
             if (body) MixerPanel(
-                song, editor, rackPeaks, masterPeak, clickOn, onClick, Modifier.fillMaxWidth().padding(top = 4.dp),
+                song, editor, rackPeaks, masterPeak, clickOn, onClick, Modifier.fillMaxWidth().padding(top = 4.dp).then(band),
                 openStrip = mixerStrip, onOpenStrip = if (landscape) ({ mixerStrip = it }) else null,
             )
         }

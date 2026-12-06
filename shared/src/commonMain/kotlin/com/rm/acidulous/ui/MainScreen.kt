@@ -373,6 +373,12 @@ fun MainScreen(
                     else -> stringResource(Res.string.main_loop_song)
                 },
                 modifier = word.mappable(MapTargets.action(Action.LoopScene.name)),
+                // One size whichever it says, so the pill doesn't jump under the finger.
+                sizedFor = if (words) listOf(
+                    stringResource(Res.string.main_loop_end),
+                    stringResource(Res.string.main_loop_scene),
+                    stringResource(Res.string.main_loop_song),
+                ) else emptyList(),
                 colour = if (repeating) Acid.colors.teal else Acid.colors.textDim,
                 description = stringResource(Res.string.a11y_loop),
                 state = stringResource(

@@ -138,7 +138,7 @@ touchez-la deux fois pour le remettre à sa hauteur.
   envois montrent le leur.
 - **Deux niveaux d’envoi** par piste, vers deux effets partagés par tout le
   morceau.
-- **pano**, et une rangée MIDI pour ce que la piste envoie.
+- **pano**, et une petite étiquette **midi 1** (avec le canal) quand la piste envoie du MIDI. Réglez-le dans les réglages de la piste.
 - Un **∿ à côté du nom d’une piste** veut dire que quelque chose sur ce canal
   est automatisé. Touchez-le pour voir quels couloirs, et pour les vider de
   tous les clips de la piste. Les notes ne sont pas touchées.

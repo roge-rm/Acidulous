@@ -26,10 +26,7 @@
         <item quantity="one">Sur ce canal, %s est automatisé, donc le contrôle ne restera pas où vous le placez. Vider retire ces couloirs de chaque clip de cette piste. Les notes restent intactes.</item>
         <item quantity="other">Sur ce canal, %s sont automatisés, donc le contrôle ne restera pas où vous le placez. Vider retire ces couloirs de chaque clip de cette piste. Les notes restent intactes.</item>
     </plurals>
-    <!-- Where the track\'s notes go: MIDI out and the machine, MIDI out only, or the machine only. -->
-    <string name="mixer_midi_both">les deux</string>
-    <string name="mixer_midi_out">sortie</string>
-    <string name="mixer_midi_off">midi</string>
+    <string name="mixer_midi_tag">midi %1$d</string>
     <string name="mixer_to">→ %s</string>
     <string name="mixer_master">général</string>
     <!-- A master insert slot. -->

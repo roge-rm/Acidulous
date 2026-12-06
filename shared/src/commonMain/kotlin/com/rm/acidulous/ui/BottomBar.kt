@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -23,9 +24,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
@@ -34,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -92,14 +96,15 @@ import com.rm.acidulous.res.*
 val BarAnchor = 44.dp
 
 /**
- * A pill that shows a word rather than a glyph.
+ * The narrowest a pill that shows a word gets.
  *
- * Wide enough for its longest label and no wider: the arranger's loop button
- * says "⟳ song" or "⟳ scene", and the wider one measures 56.5dp with padding.
+ * A longer label widens the pill to fit, since its width depends on the
+ * font and the language ("⟳ scene", "⟳ morceau"). The row's fitting measures
+ * the label too, so a long one is counted before the row drops to glyphs.
  *
- * Because it's fixed, the row has a minimum width. Below about 382dp the
- * weighted spacer that holds the transport to the right runs out, so check
- * this if a narrower phone turns up.
+ * The row has a minimum width. Below about 382dp the weighted spacer that
+ * holds the transport to the right runs out, so check this if a narrower
+ * phone turns up.
  */
 val BarWord = 58.dp
 /**
@@ -154,13 +159,13 @@ class BarScope internal constructor(
         get() = if (vertical) Modifier.width(BarAnchor).height(BarPillH) else Modifier.width(BarAnchor)
 
     /**
-     * Wide enough for a word (see [BarWord]), or an anchor's width when
-     * [words] says there's no room.
+     * At least [BarWord] wide and as wide as its label needs, or an anchor's
+     * width when [words] says there's no room.
      */
     val word: Modifier
         get() {
-            val w = if (words) BarWord else BarAnchor
-            return if (vertical) Modifier.width(w).height(BarPillH) else Modifier.width(w)
+            val w = if (words) Modifier.widthIn(min = BarWord) else Modifier.width(BarAnchor)
+            return if (vertical) w.height(BarPillH) else w
         }
 }
 
@@ -332,9 +337,9 @@ private fun BarProbeRow(words: Boolean, content: @Composable BarScope.() -> Unit
 }
 
 /**
- * True in the row that's only measured. Every pill has a set width, so there a
- * pill is an empty box of that width rather than a button, which halved what
- * the bar cost to build.
+ * True in the row that's only measured. There a pill is its label with the
+ * button's padding rather than a button, which halved what the bar cost to
+ * build. The label is kept so a word pill measures as wide as its word.
  */
 private val LocalBarProbe = androidx.compose.runtime.compositionLocalOf { false }
 
@@ -389,7 +394,8 @@ fun BarHoldButton(
  *
  * 4dp of padding rather than Material's 24, since a weighted middle share is
  * about 60dp on a phone and "⟳ scene" needs 56 of it. The label is one line
- * and never wraps, or the pill would make the row taller.
+ * and never wraps, or the pill would make the row taller, and a wrapped label
+ * cut to one line shows only its first word.
  */
 @Composable
 fun BarButton(
@@ -423,9 +429,26 @@ fun BarButton(
     actions: List<androidx.compose.ui.semantics.CustomAccessibilityAction> = emptyList(),
     /** A word under the glyph, shown only where the bar says there's room (sideways). */
     caption: String? = null,
+    /**
+     * Every label the pill can show. It's as wide as the widest of them, so
+     * it keeps one size as its label changes.
+     */
+    sizedFor: List<String> = emptyList(),
     onClick: () -> Unit,
 ) {
-    if (LocalBarProbe.current) { Spacer(modifier); return }
+    if (LocalBarProbe.current) {
+        // The same padding and text style as the button below, so the width
+        // matches. A button sets its text in labelLarge.
+        Box(modifier.padding(horizontal = 4.dp)) {
+            (sizedFor + label).forEach {
+                Text(
+                    it, style = MaterialTheme.typography.labelLarge, fontSize = AcidText.body,
+                    fontFamily = fontFamily, maxLines = 1, softWrap = false,
+                )
+            }
+        }
+        return
+    }
     var suppressClick by remember { mutableStateOf(false) }
     // A press starts clean, so a hold that ended without a click (a disabled
     // button, or mapping mode) doesn't swallow the next tap.
@@ -465,9 +488,15 @@ fun BarButton(
         interactionSource = interactions,
     ) {
         if (captioned) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, color = colour, fontSize = AcidText.body, fontFamily = fontFamily, maxLines = 1, lineHeight = 14.sp)
+            Text(label, color = colour, fontSize = AcidText.body, fontFamily = fontFamily, maxLines = 1, softWrap = false, lineHeight = 14.sp)
             Text(caption!!, color = Acid.colors.textDim, fontSize = 9.sp, maxLines = 1, softWrap = false, lineHeight = 10.sp)
-        } else Text(label, color = colour, fontSize = AcidText.body, fontFamily = fontFamily, maxLines = 1)
+        } else Box(contentAlignment = Alignment.Center) {
+            // The other labels take up room without showing, so the pill is as wide as the widest.
+            sizedFor.forEach {
+                Text(it, Modifier.alpha(0f), fontSize = AcidText.body, fontFamily = fontFamily, maxLines = 1, softWrap = false)
+            }
+            Text(label, color = colour, fontSize = AcidText.body, fontFamily = fontFamily, maxLines = 1, softWrap = false)
+        }
     }
 }
 

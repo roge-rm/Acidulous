@@ -123,7 +123,7 @@ it to put it back.
 - **Fader and meter** for each track, with mute and solo. The fader shows its
   level in dB by the cap while you drag, and pan and the sends show theirs.
 - **Two send amounts** per track, going to two effects shared by the whole song.
-- **Pan**, and a MIDI row for what the track sends out.
+- **Pan**, and a small **midi 1** tag (with the channel) when the track sends MIDI out. Set that in the track's settings.
 - A **∿ next to a track's name** means something on that channel is automated.
   Tap it to see which lanes, and to clear them from every clip on the track.
   Notes aren't touched.

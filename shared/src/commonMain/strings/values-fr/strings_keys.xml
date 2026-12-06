@@ -84,6 +84,4 @@
     <string name="keys_name_shift">Maj</string>
     <!-- The mouse wheel, after a key: "Ctrl+wheel". -->
     <string name="keys_name_wheel">molette</string>
-    <string name="octave_keys">clav.</string>
-    <string name="octave_piano">piano</string>
 </resources>

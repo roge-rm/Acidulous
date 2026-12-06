@@ -59,7 +59,7 @@ settings:
   hardware) or **only** (just the hardware).
 - **output** - the master or one of the mixer's groups. On the mixer strip it's a menu.
 
-The last two are also on the track's mixer strip.
+The output is also on the track's mixer strip, and a **midi** tag there shows the channel when MIDI out is on.
 
 ## As a launcher
 

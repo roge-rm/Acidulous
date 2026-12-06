@@ -74,6 +74,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.rm.acidulous.engine.EngineSync
 import com.rm.acidulous.model.EngineParams
 import androidx.compose.ui.text.style.TextAlign
@@ -748,6 +751,19 @@ private fun ChannelStrip(
                 }
             }
         }
+        // A steady "midi N" tag when the track sends MIDI. The line is always
+        // there so nothing moves when the mode changes; the settings are in the track's window.
+        run {
+            val on = m.midiMode != 0
+            val said = stringResource(Res.string.a11y_midi_channel, track.name)
+            Text(
+                if (on) stringResource(Res.string.mixer_midi_tag, m.midiChannel + 1) else "",
+                color = c.teal, fontSize = AcidText.caption, maxLines = 1, lineHeight = 12.sp,
+                modifier = Modifier.height(12.dp).then(
+                    if (on) Modifier.semantics { contentDescription = said; stateDescription = "${m.midiChannel + 1}" } else Modifier.silent()
+                ),
+            )
+        }
         Row(
             if (knobs || grow) Modifier.weight(1f).heightIn(min = FADER_MIN) else Modifier.height(faderH),
             horizontalArrangement = Arrangement.spacedBy(if (knobs) 3.dp else 4.dp),
@@ -834,20 +850,6 @@ private fun ChannelStrip(
         } else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             ToggleChip(stringResource(Res.string.mixer_mute_short), m.mute, c.red, Modifier.mappable(map("mute")), said = stringResource(Res.string.a11y_mute, track.name)) { tap { it.copy(mute = !it.mute) } }
             ToggleChip(stringResource(Res.string.mixer_solo_short), m.solo, c.accent, Modifier.mappable(map("solo")), said = stringResource(Res.string.a11y_solo, track.name)) { tap { it.copy(solo = !it.solo) } }
-        }
-        // Where this track's notes go: off, both, or out only. At out only the
-        // machine isn't run at all, which saves CPU when driving external gear.
-        // The MIDI channel sits next to it.
-        if (!knobs) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            val label = stringResource(when (m.midiMode) { 1 -> Res.string.mixer_midi_both; 2 -> Res.string.mixer_midi_out; else -> Res.string.mixer_midi_off })
-            ToggleChip(label, m.midiMode != 0, c.teal, said = stringResource(Res.string.a11y_midi_out, track.name), state = label) {
-                tap { it.copy(midiMode = (it.midiMode + 1) % 3) }
-            }
-            if (m.midiMode != 0) {
-                ToggleChip("${m.midiChannel + 1}", true, c.accentDim, said = stringResource(Res.string.a11y_midi_channel, track.name), state = "${m.midiChannel + 1}") {
-                    tap { it.copy(midiChannel = (it.midiChannel + 1) % 16) }
-                }
-            }
         }
         // Where the sound goes: the master, or one of the mixer's groups, from a menu.
         if (groups.isNotEmpty()) {
@@ -1231,17 +1233,31 @@ private val FADER_MIN = 56.dp
 
 /**
  * Height a channel strip uses for everything except the fader: the name, three
- * labelled sliders, the mute/solo row, the MIDI row, padding and gaps. None of
+ * labelled sliders, the mute/solo row, the MIDI tag line, padding and gaps. None of
  * that can shrink, so the fader does. Counted from the strip below. If you add
- * a row, raise this.
+ * a row or make one taller, raise this.
+ *
+ * The sliders are 36 dp and the chips reach 36 dp (see [reach]), so each
+ * slider adds 16 dp and each chip row 14 dp over the 22 dp chips.
  *
  * It's for a channel strip, which decides the fader height. The master has a
  * few more chips and scrolls if it must.
  */
-private val STRIP_CHROME = 204.dp
+private val STRIP_CHROME = 256.dp
 
-/** The output row a strip grows when the song has a group to route to. */
-private val OUTPUT_ROW = 26.dp
+/** The output row a strip grows when the song has a group to route to: a 36 dp chip and its gap. */
+private val OUTPUT_ROW = 40.dp
+
+/** The shortest the mixer gets as one row before its strips scroll: the chrome, the shortest fader and the row's padding. */
+internal fun mixerMinHeight(song: Song): Dp =
+    STRIP_CHROME + FADER_MIN + (if (song.master.groups.isEmpty()) 0.dp else OUTPUT_ROW) + 12.dp
+
+/**
+ * The most the track editor's mixer takes upright: the band the fx panel gets
+ * ([band]), or one row of strips at the shortest fader if that's taller. The
+ * roll and the keys keep the rest.
+ */
+internal fun editorMixerMax(song: Song, band: Dp): Dp = maxOf(band, mixerMinHeight(song))
 
 /**
  * The effect on a send bus and all its settings.

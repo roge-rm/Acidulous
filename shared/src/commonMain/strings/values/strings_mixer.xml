@@ -26,10 +26,7 @@
         <item quantity="one">This channel\'s %s is automated, so the control won\'t stay where you put it. Clearing removes those lanes from every clip on this track. Notes aren\'t touched.</item>
         <item quantity="other">This channel\'s %s are automated, so the control won\'t stay where you put it. Clearing removes those lanes from every clip on this track. Notes aren\'t touched.</item>
     </plurals>
-    <!-- Where the track\'s notes go: MIDI out and the machine, MIDI out only, or the machine only. -->
-    <string name="mixer_midi_both">both</string>
-    <string name="mixer_midi_out">out</string>
-    <string name="mixer_midi_off">midi</string>
+    <string name="mixer_midi_tag">midi %1$d</string>
     <string name="mixer_to">→ %s</string>
     <string name="mixer_master">master</string>
     <!-- A master insert slot. -->

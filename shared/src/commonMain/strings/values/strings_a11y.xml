@@ -117,7 +117,6 @@
     <string name="a11y_send">%1$s, %2$s send</string>
     <string name="a11y_mute">%s mute</string>
     <string name="a11y_solo">%s solo</string>
-    <string name="a11y_midi_out">%s MIDI out</string>
     <string name="a11y_midi_channel">%s MIDI channel</string>
     <string name="a11y_output">%s output</string>
     <string name="a11y_centre">centre</string>

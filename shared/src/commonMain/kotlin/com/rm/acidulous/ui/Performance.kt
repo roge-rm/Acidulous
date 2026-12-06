@@ -17,6 +17,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -160,40 +167,6 @@ fun TouchWheel(
  */
 val OctaveW = 80.dp
 
-/** What the keyboard toggle and the piano window cell add beside the stepper. */
-val OctaveExtrasW = 74.dp
-
-/** Play from the keyboard, and the piano window, as cells of their own. */
-@Composable
-fun OctaveExtras(modifier: Modifier = Modifier, onOpenPiano: () -> Unit) {
-    val c = Acid.colors
-    val playMode = KeyHub.playMode
-    val on = stringResource(Res.string.a11y_on)
-    val off = stringResource(Res.string.a11y_off)
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        listOf(
-            Triple(stringResource(Res.string.octave_keys), playMode, { KeyHub.togglePlayMode() }),
-            Triple(stringResource(Res.string.octave_piano), false, { onOpenPiano() }),
-        ).forEachIndexed { i, (label, lit, act) ->
-            Box(
-                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(4.dp))
-                    .background(if (lit) c.accent else c.card)
-                    .clickable(onClick = act)
-                    .button(
-                        if (i == 0) stringResource(Res.string.keys_play_mode) else label,
-                        if (i == 0) (if (lit) on else off) else null,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label, color = if (lit) c.onAccent else c.textDim, fontSize = AcidText.label,
-                    fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
-                )
-            }
-        }
-    }
-}
-
 /**
  * Octave down and up arrows with the octave between them.
  *
@@ -218,7 +191,9 @@ fun OctaveStepper(
     val playMode = KeyHub.playMode
     val openPiano by rememberUpdatedState(onOpenPiano)
     Row(
-        modifier.clip(RoundedCornerShape(4.dp)).background(if (playMode) c.accent else if (followsScale) c.accentDim else c.card),
+        modifier.clip(RoundedCornerShape(4.dp)).background(if (playMode) c.accent else if (followsScale) c.accentDim else c.card)
+            // The hold is on the octave, but the mark goes in the pill's corner like every other pill's.
+            .then(if (onOpenPiano == null) Modifier else Modifier.holdMark()),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -235,7 +210,7 @@ fun OctaveStepper(
                 if (onOpenPiano == null) Modifier.clickable { KeyHub.togglePlayMode() }
                 else Modifier.pointerInput(Unit) {
                     detectTapGestures(onLongPress = { openPiano?.invoke() }, onTap = { KeyHub.togglePlayMode() })
-                }.holdMark()
+                }
             ).button(
                 stringResource(Res.string.a11y_keys_from, spokenNote(first, spelling, AppStrings)),
                 stringResource(Res.string.keys_play_mode) + ": " + stringResource(if (playMode) Res.string.a11y_on else Res.string.a11y_off),

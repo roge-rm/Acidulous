@@ -176,8 +176,6 @@ fun PlayStrip(
         val narrowest = PerfWideMin + (if (barInStrip) StripBarW else 0.dp) + (if (roomy) LayoutChipW else 0.dp) +
             (if (roomy && Scales.activeFor(song, track) != null) LayoutChipW else 0.dp)
         val icons = maxWidth < narrowest
-        // The keyboard toggle and piano window get their own cells when the row has the room.
-        val extras = maxWidth >= narrowest + OctaveExtrasW
         Row(
             Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -231,7 +229,7 @@ fun PlayStrip(
             // the one that stretches. This puts the scale chip slightly off
             // centre, which is the lesser problem.
             Row(
-                Modifier.width(OctaveW + if (extras) OctaveExtrasW else 0.dp).fillMaxHeight().then(grip),
+                Modifier.width(OctaveW).fillMaxHeight().then(grip),
                 horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
             ) {
               Box(Modifier.width(OctaveW).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
@@ -244,17 +242,7 @@ fun PlayStrip(
                     spelling = Scales.spellingFor(song, track),
                 )
               }
-                if (extras) OctaveExtras(Modifier.width(OctaveExtrasW - 2.dp).fillMaxHeight()) { pianoWindow = true }
             }
-            // The fold mark, last in the row.
-            //
-            // It has its own slot. Inside the octave's weighted box it had
-            // no width and overflowed the screen margin upright.
-            //
-            // There's no balancing spacer at the start of the row, so the
-            // scale chip is about 11 dp left of centre. A spacer would cost
-            // the octave stepper its ▶ arrow.
-            if (foldable) FoldMark(keysFolded, Modifier.fillMaxHeight()) { UiPrefs.foldKeys(!keysFolded) }
             if (keyScale != null) {
                 if (roomy) KeyChip(UiPrefs.gridAllNotes, Modifier.fillMaxHeight()) { UiPrefs.chooseGridAllNotes(it) }
                 // One toggle on the phone, lit when every note is shown.
@@ -267,6 +255,9 @@ fun PlayStrip(
                 UiPrefs.usesGrid(track.id), Modifier.fillMaxHeight(),
                 onOpenGrid = { gridWindow = true }, onOpenPiano = { pianoWindow = true },
             ) { UiPrefs.chooseGrid(track.id, it) }
+            // The fold mark, last in the row, in its own slot. Inside a
+            // weighted box it had no width and overflowed the screen margin.
+            if (foldable) FoldMark(keysFolded, Modifier.fillMaxHeight()) { UiPrefs.foldKeys(!keysFolded) }
             if (gridWindow) {
                 val autoSteps = GridNotes(Scales.activeFor(song, track), Scales.rootFor(song, track), octave).rowStep
                 GridDialog(autoSteps) { gridWindow = false }

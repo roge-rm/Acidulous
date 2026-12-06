@@ -118,6 +118,8 @@ fun TrackSettingsDialog(
             }
             if (kind != MachineKind.Audio) WindowCard(stringResource(Res.string.track_routing)) {
                 val m = track.mixer
+                // Where this track's notes go: off, both, or out only. At out only the
+                // machine isn't run at all, which saves CPU when driving external gear.
                 SwitchGrid(stringResource(Res.string.track_midi_out), stringArrayResource(Res.array.track_midi_out_choices).toList(), m.midiMode, columns = 3) {
                     track = track.copy(mixer = m.copy(midiMode = it))
                 }
