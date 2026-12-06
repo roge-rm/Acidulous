@@ -6,6 +6,8 @@
     <string name="edit_keys">clavier</string>
     <string name="edit_fx">fx</string>
     <string name="edit_fill">fill</string>
+    <string name="edit_accent">accent</string>
+    <string name="edit_clip_empty">vide</string>
     <!-- How many notes are selected, on the header line. -->
     <string name="edit_selected" tools:ignore="PluralsCandidate">%d sél.</string>
 

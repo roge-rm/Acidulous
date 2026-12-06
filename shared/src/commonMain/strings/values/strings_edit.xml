@@ -6,6 +6,9 @@
     <string name="edit_keys">keys</string>
     <string name="edit_fx">fx</string>
     <string name="edit_fill">fill</string>
+    <string name="edit_accent">accent</string>
+    <!-- The track and clip list that opens from the editor's title. -->
+    <string name="edit_clip_empty">empty</string>
     <!-- How many notes are selected, on the header line. -->
     <string name="edit_selected" tools:ignore="PluralsCandidate">%d sel</string>
 

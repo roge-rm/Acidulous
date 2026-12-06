@@ -30,6 +30,8 @@
     <string name="keys_pad_actions">liste d’actions</string>
     <string name="keys_pad_nothing">rien</string>
     <string name="keys_track_next">piste suivante</string>
+    <string name="keys_scene_prev">scène précédente</string>
+    <string name="keys_scene_next">scène suivante</string>
     <string name="keys_edit_mode">dessiner ou sélectionner</string>
     <string name="keys_step_view">vue des pas</string>
     <string name="keys_lock_steps">verrouiller les pas</string>

@@ -55,6 +55,8 @@ enum class KeyAction(val label: StringResource, val group: KeyGroup) {
     PageNext(Res.string.keys_page_next, KeyGroup.Editor),
     TrackPrev(Res.string.keys_track_prev, KeyGroup.Editor),
     TrackNext(Res.string.keys_track_next, KeyGroup.Editor),
+    ScenePrev(Res.string.keys_scene_prev, KeyGroup.Editor),
+    SceneNext(Res.string.keys_scene_next, KeyGroup.Editor),
     EditMode(Res.string.keys_edit_mode, KeyGroup.Editor),
     StepView(Res.string.keys_step_view, KeyGroup.Editor),
     LockSteps(Res.string.keys_lock_steps, KeyGroup.Editor),
@@ -179,6 +181,9 @@ val DEFAULT_KEYS: Map<KeyAction, List<KeyChord>> = run {
         // Shift and the page keys, so the pair sits beside pages.
         KeyAction.TrackPrev to listOf(k(KeyCodes.KEYCODE_LEFT_BRACKET, shift = true)),
         KeyAction.TrackNext to listOf(k(KeyCodes.KEYCODE_RIGHT_BRACKET, shift = true)),
+        // Ctrl and the page keys, so scenes sit beside pages and tracks.
+        KeyAction.ScenePrev to listOf(k(KeyCodes.KEYCODE_LEFT_BRACKET, ctrl = true)),
+        KeyAction.SceneNext to listOf(k(KeyCodes.KEYCODE_RIGHT_BRACKET, ctrl = true)),
         KeyAction.EditMode to listOf(k(KeyCodes.KEYCODE_D), alt(KeyCodes.KEYCODE_D)),
         KeyAction.StepView to listOf(k(KeyCodes.KEYCODE_T), alt(KeyCodes.KEYCODE_T)),
         KeyAction.LockSteps to listOf(k(KeyCodes.KEYCODE_K), alt(KeyCodes.KEYCODE_K)),

@@ -35,6 +35,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -109,6 +111,8 @@ fun EditScreen(
     onBack: () -> Unit,
     /** Edit another track's clip in this scene, by index (previous and next track). */
     onTrack: (Int) -> Unit = {},
+    /** Edit another track's or scene's clip, as tapping its cell on the song grid does. */
+    onOpenClip: (track: Int, sceneId: String) -> Unit = { _, _ -> },
     /** Patches, imports and the windows the machine panel opens. */
     actions: PanelActions,
     /**
@@ -142,6 +146,11 @@ fun EditScreen(
     // Steps chosen in the drum grid and the step row, by tick. The roll uses
     // its own selection.
     var lockTicks by remember(trackIndex, sceneId) { mutableStateOf(emptySet<Int>()) }
+    // The hits chosen in the drum grid's select mode, as (tick, note) pairs.
+    var gridPicked by remember(trackIndex, sceneId) { mutableStateOf(emptySet<Pair<Int, Int>>()) }
+    // With accent on, the drum grid's new hits and taps are accented.
+    var accentOn by remember { mutableStateOf(false) }
+    LaunchedEffect(mode) { gridPicked = emptySet() }
     val lockedTicks = remember(clip, clipLen) { com.rm.acidulous.model.Locks.startTicks(clip, clipLen) }
     androidx.compose.runtime.SideEffect {
         AutomationMarks.locks = clip.automation.filterValues { com.rm.acidulous.model.Locks.isLocks(it) }.keys
@@ -185,11 +194,13 @@ fun EditScreen(
     val onGrid = steps && kind == MachineKind.Drums
     val picked: Set<Int> = when {
         kind == MachineKind.Audio -> emptySet()
-        onGrid -> if (lockMode) clip.notes.indices.filter { clip.notes[it].tick in lockTicks }.toSet() else emptySet()
+        onGrid -> if (lockMode) clip.notes.indices.filter { clip.notes[it].tick in lockTicks }.toSet()
+            else if (mode == EditMode.Select) clip.notes.indices.filter { (clip.notes[it].tick to clip.notes[it].pitch) in gridPicked }.toSet()
+            else emptySet()
         steps -> emptySet()
         else -> selection.filter { it in clip.notes.indices }.toSet()
     }
-    val selecting = kind != MachineKind.Audio && (if (onGrid) lockMode else !steps && (mode == EditMode.Select || lockMode))
+    val selecting = kind != MachineKind.Audio && (if (onGrid) lockMode || mode == EditMode.Select else !steps && (mode == EditMode.Select || lockMode))
     // Where the keyboard cursor is in the roll, which paste follows.
     var cursorTick by remember { mutableStateOf<Int?>(null) }
     var cursorPitch by remember { mutableStateOf<Int?>(null) }
@@ -198,6 +209,7 @@ fun EditScreen(
             editor.editClip(trackIndex, sceneId) { it.withoutNotes(picked) }
             selection = emptySet()
             lockTicks = emptySet()
+            gridPicked = emptySet()
         }
     }
     val copyNotes = { NoteClipboard.copy(clip, picked) }
@@ -207,6 +219,7 @@ fun EditScreen(
         if (NoteClipboard.has && kind != MachineKind.Audio && (onGrid || !steps)) {
             var added = emptySet<Int>()
             var ticks = emptySet<Int>()
+            var hits = emptySet<Pair<Int, Int>>()
             editor.editClip(trackIndex, sceneId) { c ->
                 val pitch = atPitch ?: cursorPitch ?: NoteClipboard.originPitch
                 // On the grid the rows are the voices, so the pitch moves by rows.
@@ -217,22 +230,29 @@ fun EditScreen(
                 )
                 added = idx
                 ticks = idx.mapNotNull { next.notes.getOrNull(it)?.tick }.toSet()
+                hits = idx.mapNotNull { i -> next.notes.getOrNull(i)?.let { it.tick to it.pitch } }.toSet()
                 next
             }
-            if (onGrid) { if (ticks.isNotEmpty()) lockTicks = ticks } else selection = added
+            if (onGrid) {
+                if (lockMode) { if (ticks.isNotEmpty()) lockTicks = ticks } else if (hits.isNotEmpty()) gridPicked = hits
+            } else selection = added
         }
     }
     val duplicateNotes = {
         if (picked.isNotEmpty()) {
             var added = emptySet<Int>()
             var made = emptySet<Int>()
+            var madeHits = emptySet<Pair<Int, Int>>()
             editor.editClip(trackIndex, sceneId) { c ->
                 val (next, idx) = c.withDuplicated(picked, clipLen)
                 added = idx
                 made = idx.mapNotNull { next.notes.getOrNull(it)?.tick }.toSet()
+                madeHits = idx.mapNotNull { i -> next.notes.getOrNull(i)?.let { it.tick to it.pitch } }.toSet()
                 next
             }
-            if (onGrid) lockTicks = made.ifEmpty { lockTicks } else selection = added
+            if (onGrid) {
+                if (lockMode) lockTicks = made.ifEmpty { lockTicks } else gridPicked = madeHits.ifEmpty { gridPicked }
+            } else selection = added
         }
     }
     val barActions = if (selecting) SelectionActions(
@@ -438,7 +458,9 @@ fun EditScreen(
         KeyAction.PageNext to { if (pages > 1) scrollTick = ((page + 1) % pages) * pageTicks },
         KeyAction.TrackPrev to { onTrack((trackIndex - 1 + song.tracks.size) % song.tracks.size) },
         KeyAction.TrackNext to { onTrack((trackIndex + 1) % song.tracks.size) },
-        KeyAction.EditMode to { if (!steps) mode = if (mode == EditMode.Draw) EditMode.Select else EditMode.Draw },
+        KeyAction.ScenePrev to { song.scenes.getOrNull((song.scenes.indexOf(scene) - 1 + song.scenes.size) % song.scenes.size)?.let { onOpenClip(trackIndex, it.id) } },
+        KeyAction.SceneNext to { song.scenes.getOrNull((song.scenes.indexOf(scene) + 1) % song.scenes.size)?.let { onOpenClip(trackIndex, it.id) } },
+        KeyAction.EditMode to { if (!steps || onGrid) mode = if (mode == EditMode.Draw) EditMode.Select else EditMode.Draw },
         KeyAction.StepView to { if (hasSteps) steps = !steps },
         KeyAction.LockSteps to {
             if (kind != MachineKind.Audio) { lockMode = !lockMode; lockTicks = emptySet(); selection = emptySet() }
@@ -546,7 +568,15 @@ fun EditScreen(
                     state = stringResource(if (steps) Res.string.a11y_on else Res.string.a11y_off),
                 ) { steps = !steps }
             }
-            if (!steps) {
+            if (onGrid) {
+                BarButton(
+                    stringResource(Res.string.edit_accent), view,
+                    colour = if (accentOn) Acid.colors.accent else Color.Unspecified,
+                    description = stringResource(Res.string.a11y_accent_toggle),
+                    state = stringResource(if (accentOn) Res.string.a11y_on else Res.string.a11y_off),
+                ) { accentOn = !accentOn }
+            }
+            if (!steps || onGrid) {
                 // Lock mode forces select, so the button shows the lock then.
                 val drawing = mode == EditMode.Draw && !lockMode
                 BarButton(
@@ -639,36 +669,77 @@ fun EditScreen(
                     editor.editClipQuietly(trackIndex, sceneId) { it.copy(frozen = null) }
                 }
             }
-            // The title goes back too, so the ◀ and everything up to the paging
-            // is one wide back button.
+            // The title opens a list of the song's tracks and this track's clips.
             //
             // Spoken in words for TalkBack instead of "4b · 56n".
             val titleSaid = listOfNotNull(
                 track.name, scene.name, pluralStringResource(Res.plurals.a11y_cell_bars, clip.bars, clip.bars),
                 if (kind == MachineKind.Audio) clip.audioLaneCount().let { pluralStringResource(Res.plurals.clip_lanes, it, it) } else null,
             ).joinToString(", ")
-            Text(
-                listOfNotNull(
-                    track.name, scene.name, stringResource(Res.string.main_bars_short, clip.bars),
-                    // A tape holds takes, not notes, so count lanes.
-                    if (kind == MachineKind.Audio) clip.audioLaneCount().let { pluralStringResource(Res.plurals.clip_lanes, it, it) } else null,
-                    // Note and lane point counts, diagnostics only.
-                    if (!UiPrefs.showDiagnostics || kind == MachineKind.Audio) null else "${clip.notes.size}n",
-                    if (!UiPrefs.showDiagnostics || clip.automation.isEmpty()) null else "${clip.automation.values.sumOf { it.points.size }}a",
-                ).joinToString(" · "),
-                color = Acid.colors.text, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+            var switcher by remember { mutableStateOf(false) }
+            Box(
                 // The band's own height instead of fillMaxHeight, since the row
                 // is a SubcomposeLayout and doesn't give children a bounded
                 // height.
-                modifier = Modifier.flexible()
+                Modifier.flexible()
                     .height(LocalHeaderBand.current)
-                    .clickable(onClick = onBack)
-                    .button(titleSaid)
-                    .wrapContentHeight(Alignment.CenterVertically)
-                    .padding(horizontal = 4.dp),
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
+                    .clickable { switcher = true }
+                    .button(titleSaid, stringResource(Res.string.a11y_switch_clip)),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    listOfNotNull(
+                        track.name, scene.name, stringResource(Res.string.main_bars_short, clip.bars),
+                        // A tape holds takes, not notes, so count lanes.
+                        if (kind == MachineKind.Audio) clip.audioLaneCount().let { pluralStringResource(Res.plurals.clip_lanes, it, it) } else null,
+                        // Note and lane point counts, diagnostics only.
+                        if (!UiPrefs.showDiagnostics || kind == MachineKind.Audio) null else "${clip.notes.size}n",
+                        if (!UiPrefs.showDiagnostics || clip.automation.isEmpty()) null else "${clip.automation.values.sumOf { it.points.size }}a",
+                    ).joinToString(" · "),
+                    color = Acid.colors.text, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                val switchScroll = rememberScrollState()
+                DropdownMenu(expanded = switcher, onDismissRequest = { switcher = false }) {
+                    ScaledMenu(switchScroll) {
+                        // Opening is what tapping a cell on the song grid does, so
+                        // an empty cell opens an empty clip and makes nothing until
+                        // it's edited.
+                        song.tracks.forEachIndexed { i, t ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "${t.name} · ${t.machine.type}", fontSize = 12.sp,
+                                        color = if (i == trackIndex) Acid.colors.accent else Acid.colors.text,
+                                    )
+                                },
+                                onClick = { switcher = false; if (i != trackIndex) onOpenClip(i, sceneId) },
+                            )
+                        }
+                        androidx.compose.material3.HorizontalDivider(color = Acid.colors.textDim.copy(alpha = 0.4f))
+                        song.scenes.forEach { sc ->
+                            val c = track.clips[sc.id]
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        sc.name + " · " + if (c == null) stringResource(Res.string.edit_clip_empty)
+                                        else stringResource(Res.string.main_bars_short, c.bars),
+                                        fontSize = 12.sp,
+                                        color = when {
+                                            sc.id == sceneId -> Acid.colors.accent
+                                            c == null -> Acid.colors.textDim
+                                            else -> Acid.colors.text
+                                        },
+                                    )
+                                },
+                                onClick = { switcher = false; if (sc.id != sceneId) onOpenClip(trackIndex, sc.id) },
+                            )
+                        }
+                    }
+                }
+            }
             // The generators. In the header because the bar is full, and it's
             // about the clip like the title.
             if (kind != MachineKind.Audio) HeaderButton("\u2684", description = stringResource(Res.string.a11y_generate)) { generateDialog = true }
@@ -756,6 +827,19 @@ fun EditScreen(
             lockedTicks = lockedTicks,
             onSelectStep = { t -> lockTicks = if (t in lockTicks) lockTicks - t else lockTicks + t },
             actions = barActions,
+            selectMode = !lockMode && mode == EditMode.Select,
+            pickedHits = gridPicked,
+            onPickHits = { gridPicked = it },
+            accentOn = accentOn,
+            onPaintBegin = { editor.beginGesture(trackIndex) },
+            onPaint = { note, ticks, set ->
+                editor.updateGestureClip(sceneId) { base ->
+                    base.copy(notes = DrumEdit.painted(base.notes, note, ticks, set, DrumEdit.newVelocity(accentOn)))
+                }
+            },
+            onPaintEnd = { editor.endGesture() },
+            selectedNote = (voices.minOfOrNull { it.note } ?: 0) + selectedPad,
+            onVoice = { note -> preview(note); selectedPad = note - (voices.minOfOrNull { it.note } ?: 0) },
             modifier = Modifier.fillMaxWidth().weight(1f).then(lockEdge),
         ) else if (steps) StepEditor(
             clip = clip,

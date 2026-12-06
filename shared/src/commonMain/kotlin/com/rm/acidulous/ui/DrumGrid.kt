@@ -40,6 +40,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalDensity
@@ -56,8 +60,10 @@ import com.rm.acidulous.res.*
 
 /**
  * A drum machine's step grid, a row per voice and a column per grid step. Tap
- * toggles a hit, long-press toggles its accent. It edits the same clip as the
- * piano roll.
+ * toggles a hit, long-press toggles its accent, and in draw mode a drag along a
+ * row paints hits or clears them. In select mode a drag chooses the hits in a
+ * rectangle. Tapping a row's name plays its sound. It edits the same clip as
+ * the piano roll.
  *
  * It shows the same window of the clip as the roll (a first tick and a span),
  * so both editors scroll and zoom together from one set of state in the Edit
@@ -87,8 +93,23 @@ fun DrumGrid(
     onSelectStep: (Int) -> Unit = {},
     /** The bar next to the chosen steps. Null has none. */
     actions: SelectionActions? = null,
+    /** Select mode: taps and drags choose hits, as (tick, note) pairs. */
+    selectMode: Boolean = false,
+    pickedHits: Set<Pair<Int, Int>> = emptySet(),
+    onPickHits: (Set<Pair<Int, Int>>) -> Unit = {},
+    /** With accent on, new hits and taps on hits are accented. */
+    accentOn: Boolean = false,
+    /** A paint drag: [onPaintBegin], then the whole set of ticks so far on the row, then [onPaintEnd]. */
+    onPaintBegin: () -> Unit = {},
+    onPaint: (note: Int, ticks: Set<Int>, set: Boolean) -> Unit = { _, _, _ -> },
+    onPaintEnd: () -> Unit = {},
+    /** The note of the voice picked, shared with the pads, lit in the gutter. */
+    selectedNote: Int = -1,
+    /** A tap on a row's name. */
+    onVoice: (note: Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val choosing = lockMode || selectMode
     val zoomEnd by androidx.compose.runtime.rememberUpdatedState(onZoomEnd)
     val grid = clip.grid.coerceAtLeast(1)
     val steps = (visibleTicks / grid).coerceIn(1, 64)
@@ -99,7 +120,7 @@ fun DrumGrid(
     var pinched by rememberSaveable { mutableStateOf(0f) }
     // Where a tap in lock mode chose to paste: tick, voice note and step.
     var spot by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
-    LaunchedEffect(lockMode) { if (!lockMode) spot = null }
+    LaunchedEffect(lockMode, selectMode) { if (!lockMode && !selectMode) spot = null }
 
     // The height available, from the constraints as the first frame is laid
     // out. Measured afterwards instead, the first frame drew rows at a
@@ -206,7 +227,7 @@ fun DrumGrid(
         LaunchedEffect(Unit) { withFrameNanos { }; later = true }
         val cells = beyondTouch && later
         Column(Modifier.verticalScrollWithBar(scroll), verticalArrangement = Arrangement.spacedBy(RowGap.dp)) {
-            for (voice in voices) key(voice.note) {
+            for ((rowIndex, voice) in voices.withIndex()) key(voice.note) {
                 // What each step shows, worked out once for the row's drawing,
                 // its touches and its cells.
                 val hits = arrayOfNulls<Note>(steps)
@@ -223,18 +244,31 @@ fun DrumGrid(
                     if (lockMode) {
                         if (hit != null) onSelectStep(tick)
                         if (actions?.canPaste == true) spot = Triple(tick, voice.note, s)
+                    } else if (selectMode) {
+                        val key = tick to voice.note
+                        if (hit != null) onPickHits(if (key in pickedHits) pickedHits - key else pickedHits + key)
+                        if (actions?.canPaste == true) spot = Triple(tick, voice.note, s)
                     }
-                    else onSetHit(tick, voice.note, if (hit == null) Note(tick, 30, voice.note, NoteDefaults.VELOCITY) else null)
+                    else onSetHit(tick, voice.note, DrumEdit.tapped(hit, tick, voice.note, accentOn))
                 }
                 fun hold(s: Int) {
                     val hit = hits[s] ?: return
-                    if (!lockMode) onSetHit(tickOf(s), voice.note, hit.copy(velocity = if (accented(s)) NoteDefaults.VELOCITY else NoteDefaults.ACCENT_ON))
+                    if (!choosing) onSetHit(tickOf(s), voice.note, hit.copy(velocity = if (accented(s)) NoteDefaults.VELOCITY else NoteDefaults.ACCENT_ON))
                 }
                 // Lambdas, not ::press: a reference to a local function equals
                 // the last one, so the state kept the first and every tap after
                 // saw the row as it was then (a hit put in couldn't be taken out).
                 val latestPress by rememberUpdatedState<(Int) -> Unit>({ s -> press(s) })
                 val latestHold by rememberUpdatedState<(Int) -> Unit>({ s -> hold(s) })
+                val latestVoice by rememberUpdatedState(onVoice)
+                val latestPaintBegin by rememberUpdatedState(onPaintBegin)
+                val latestPaint by rememberUpdatedState(onPaint)
+                val latestPaintEnd by rememberUpdatedState(onPaintEnd)
+                val latestRect by rememberUpdatedState<(Int, Int, Int) -> Unit>({ row, a, b ->
+                    onPickHits(DrumEdit.inRectangle(clip.notes, voices.map { it.note }, rowIndex, row, firstTick, grid, a, b))
+                })
+                val latestTick by rememberUpdatedState<(Int) -> Int>({ s -> tickOf(s) })
+                val latestHasHit by rememberUpdatedState<(Int) -> Boolean>({ s -> hits[s] != null })
                 Row(
                     Modifier.fillMaxWidth().height(rowHeight.dp)
                         // The cells are drawn here in one go, not each by
@@ -265,7 +299,7 @@ fun DrumGrid(
                                 )
                                 if (hit == null) continue
                                 translate(left, 0f) { stepMarks(cell, hit.hasTrig, tick in lockedTicks, colors.teal, colors.pink) }
-                                if (lockMode && tick in selectedTicks) {
+                                if ((lockMode && tick in selectedTicks) || (selectMode && (tick to voice.note) in pickedHits)) {
                                     val b = 2.dp.toPx()
                                     drawRoundRect(
                                         colors.text, Offset(left + b / 2, b / 2), Size(cell.width - b, cell.height - b),
@@ -276,15 +310,57 @@ fun DrumGrid(
                         }
                         .pointerInput(steps) {
                             detectTapGestures(
-                                onTap = { at -> stepAt(at.x, size.width, steps)?.let { latestPress(it) } },
+                                onTap = { at -> stepAt(at.x, size.width, steps)?.let { latestPress(it) } ?: latestVoice(voice.note) },
                                 onLongPress = { at -> stepAt(at.x, size.width, steps)?.let { latestHold(it) } },
                             )
+                        }
+                        // Drags go to this one, which is later in the chain and
+                        // so sees them first. Taking the drag cancels the tap.
+                        .pointerInput(steps, lockMode, selectMode, rowIndex, rowHeight) {
+                            if (lockMode) return@pointerInput
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val first = stepAt(down.position.x, size.width, steps) ?: return@awaitEachGesture
+                                val rowStep = rowHeight.dp.toPx() + RowGap.dp.toPx()
+                                if (selectMode) {
+                                    val slop = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                                        ?: return@awaitEachGesture
+                                    drag(slop.id) { change ->
+                                        change.consume()
+                                        val row = rowIndex + kotlin.math.floor(change.position.y / rowStep).toInt()
+                                        val step = stepClamped(change.position.x, size.width, steps)
+                                        latestRect(row, first, step)
+                                    }
+                                } else {
+                                    val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over -> change.consume() }
+                                        ?: return@awaitEachGesture
+                                    // A drag that starts on a hit clears, on a gap it sets.
+                                    val set = !latestHasHit(first)
+                                    val painted = linkedSetOf(latestTick(first))
+                                    var last = first
+                                    latestPaintBegin()
+                                    try {
+                                        latestPaint(voice.note, painted.toSet(), set)
+                                        horizontalDrag(slop.id) { change ->
+                                            change.consume()
+                                            val step = stepClamped(change.position.x, size.width, steps)
+                                            if (step != last) {
+                                                for (s in DrumEdit.stepsBetween(last, step)) painted.add(latestTick(s))
+                                                last = step
+                                                latestPaint(voice.note, painted.toSet(), set)
+                                            }
+                                        }
+                                    } finally {
+                                        latestPaintEnd()
+                                    }
+                                }
+                            }
                         },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // Same width and size as the roll's pitch gutter.
                     Text(
-                        voice.short, color = colors.textMid,
+                        voice.short, color = if (voice.note == selectedNote) colors.accent else colors.textMid,
                         fontSize = NameTextSize, fontFamily = FontFamily.Monospace,
                         maxLines = 1, softWrap = false,
                         // Every step says its voice's full name.
@@ -324,12 +400,13 @@ fun DrumGrid(
     }
     // The bar next to the steps chosen in lock mode, over the span of their
     // hits and following the scroll, or paste alone at the step last tapped.
-    if (actions != null && lockMode) {
+    if (actions != null && choosing) {
         val rowPx = with(density) { rowHeight.dp.toPx() }
         val gapPx = with(density) { RowGap.dp.toPx() }
         val padPx = with(density) { GridPadding.toPx() }
         val chosen = voices.indices.flatMap { v ->
-            selectedTicks.filter { t -> t >= firstTick && (t - firstTick) / grid < steps && clip.notes.any { it.pitch == voices[v].note && it.tick == t } }
+            val ticks = if (selectMode) pickedHits.filter { it.second == voices[v].note }.map { it.first }.toSet() else selectedTicks
+            ticks.filter { t -> t >= firstTick && (t - firstTick) / grid < steps && clip.notes.any { it.pitch == voices[v].note && it.tick == t } }
                 .map { t -> v to (t - firstTick) / grid }
         }
         val at = spot
@@ -363,6 +440,10 @@ fun DrumGrid(
 }
 /** Space above and below the rows. */
 private val GridPadding = 4.dp
+
+/** Like [stepAt], but over the names it gives the first step. */
+private fun androidx.compose.ui.unit.Density.stepClamped(x: Float, width: Int, steps: Int): Int =
+    stepAt(x, width, steps) ?: 0
 
 /** The step under [x] in a row [width] wide, or null over the names. */
 private fun androidx.compose.ui.unit.Density.stepAt(x: Float, width: Int, steps: Int): Int? {

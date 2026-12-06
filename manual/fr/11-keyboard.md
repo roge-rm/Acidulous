@@ -60,6 +60,7 @@ Dans l’éditeur :
 
 - page précédente / suivante - **[ et ]**, ou **Alt+B et Alt+N**
 - piste précédente / suivante - **Maj+[ et Maj+]**
+- scène précédente / suivante - **Ctrl+[ et Ctrl+]**
 - dessiner ou sélectionner - **D**, ou **Alt+D**
 - vue des pas - **T**, ou **Alt+T**
 - verrouiller les pas - **K**, ou **Alt+K**

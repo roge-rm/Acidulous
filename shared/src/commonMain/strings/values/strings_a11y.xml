@@ -142,6 +142,8 @@
     <string name="a11y_step_locked">%s, locked</string>
     <string name="a11y_step_chosen">%s, chosen</string>
     <string name="a11y_accent_add">Accent</string>
+    <string name="a11y_accent_toggle">Accent new hits</string>
+    <string name="a11y_switch_clip">Switch track or clip</string>
     <string name="a11y_accent_remove">Remove the accent</string>
 
     <!-- Pads and keys -->

@@ -20,7 +20,25 @@ across.
   notes highlighted, only the scale notes or **used**, only the pitches the clip
   has notes on (a pitch stays until you leave that view).
 
-For a drum machine it's a step grid with one row per sound. Tap to add a hit.
+For a drum machine it's a step grid with one row per sound.
+
+- Tap to add a hit, tap a hit to take it away, and hold a hit to accent it.
+- In draw mode, drag along a row to add hits. If the step you start on has a
+  hit, the drag takes hits away instead. A drag is one undo step.
+- The **accent** button in the bottom bar makes new hits accented, and a tap on
+  a plain hit accents it. A tap on an accented hit takes it away.
+- Tap a sound's name to hear it. It lights up, and so does its pad, and the
+  other way round: tap a pad and its name lights up in the grid. The pads keep
+  their own order.
+
+## The title
+
+Tap the title at the top of the editor for a list of the song's tracks, and
+under it this track's clips by scene. Pick one to open it. An empty clip opens
+empty, as on the song grid, and nothing is made until you edit it. **Ctrl+[**
+and **Ctrl+]** open the previous and next scene, and **Shift+[** and
+**Shift+]** the previous and next track. The **◀** at the left goes back to the
+song.
 
 ## Select mode
 
@@ -51,8 +69,9 @@ while you drag.
 Duplicate and paste leave the new notes selected, so you can drag them
 straight away. Each one is a single undo step. On a keyboard, **Ctrl+C**,
 **Ctrl+X** (cut), **Ctrl+V** and **Ctrl+D**, and Delete or Backspace removes
-the selection. A drum machine's step grid has no select mode: turn on lock
-steps, choose steps, and the same bar shows next to the hits on them.
+the selection. On a drum machine's step grid, select mode
+drags a box round hits and taps add or take off a hit, and the same bar shows
+next to them. Lock steps chooses whole columns of steps instead.
 
 ## Generating
 

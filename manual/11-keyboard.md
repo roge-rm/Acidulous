@@ -58,6 +58,7 @@ In the editor:
 
 - previous / next page - **[ and ]**, or **Alt+B and Alt+N**
 - previous / next track - **Shift+[ and Shift+]**
+- previous / next scene - **Ctrl+[ and Ctrl+]**
 - draw or select - **D**, or **Alt+D**
 - step view - **T**, or **Alt+T**
 - lock steps - **K**, or **Alt+K**

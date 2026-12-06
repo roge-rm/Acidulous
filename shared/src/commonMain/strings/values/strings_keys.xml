@@ -30,6 +30,8 @@
     <string name="keys_pad_actions">actions list</string>
     <string name="keys_pad_nothing">nothing</string>
     <string name="keys_track_next">next track</string>
+    <string name="keys_scene_prev">previous scene</string>
+    <string name="keys_scene_next">next scene</string>
     <string name="keys_edit_mode">draw or select</string>
     <string name="keys_step_view">step view</string>
     <string name="keys_lock_steps">lock steps</string>

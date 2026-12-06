@@ -25,7 +25,27 @@ verticale et le temps à l’horizontale.
   vous quittiez cette vue).
 
 Pour une boîte à rythmes, c’est une grille de pas avec une rangée par son.
-Touchez pour ajouter un coup.
+
+- Touchez pour ajouter un coup, touchez un coup pour le retirer, et maintenez
+  un coup pour l’accentuer.
+- En mode dessin, glissez le long d’une rangée pour ajouter des coups. Si le
+  pas où vous commencez a un coup, le glissement retire des coups. Un
+  glissement est une seule étape d’annulation.
+- Le bouton **accent** de la barre du bas rend les nouveaux coups accentués, et
+  un toucher sur un coup simple l’accentue. Un toucher sur un coup accentué le
+  retire.
+- Touchez le nom d’un son pour l’entendre. Il s’allume, et son pad aussi, et
+  l’inverse : touchez un pad et son nom s’allume dans la grille. Les pads
+  gardent leur propre ordre.
+
+## Le titre
+
+Touchez le titre en haut de l’éditeur pour une liste des pistes du morceau, et
+dessous les clips de cette piste par scène. Choisissez-en un pour l’ouvrir. Un
+clip vide s’ouvre vide, comme sur la grille du morceau, et rien n’est créé
+avant que vous le modifiiez. **Ctrl+[** et **Ctrl+]** ouvrent la scène
+précédente et suivante, et **Maj+[** et **Maj+]** la piste précédente et
+suivante. Le **◀** à gauche revient au morceau.
 
 ## Mode sélection
 
@@ -60,9 +80,10 @@ ou zoomez, et se cache pendant que vous glissez.
 Dupliquer et coller laissent les nouvelles notes sélectionnées, pour les
 glisser tout de suite. Chacun est une seule étape d’annulation. Au clavier,
 **Ctrl+C**, **Ctrl+X** (couper), **Ctrl+V** et **Ctrl+D**, et Suppr ou
-Retour arrière retire la sélection. La grille de pas d’une boîte à rythmes n’a
-pas de mode sélection : activez le verrouillage des pas, choisissez des pas, et
-la même barre s’affiche près des coups qui s’y trouvent.
+Retour arrière retire la sélection. Sur la grille de pas d’une boîte à rythmes, le
+mode sélection entoure des coups d’un glissement et un toucher ajoute ou retire
+un coup, et la même barre s’affiche près d’eux. Le verrouillage des pas choisit
+plutôt des colonnes entières de pas.
 
 ## Générer
 

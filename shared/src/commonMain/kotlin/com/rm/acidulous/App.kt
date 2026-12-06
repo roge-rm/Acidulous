@@ -2283,6 +2283,7 @@ fun App(modifier: Modifier = Modifier) {
             rackPeaks = { rackPeaks }, masterPeak = { peak }, clickOn = clickOn, onClick = { on -> clickOn = on; EngineSync.setMetronome(on, com.rm.acidulous.ui.UiPrefs.clickVolume, com.rm.acidulous.ui.UiPrefs.clickVoice, com.rm.acidulous.ui.UiPrefs.clickDivision, com.rm.acidulous.ui.UiPrefs.clickWhen) },
             onBack = { screen = Screen.Main },
             onTrack = { t -> screen = Screen.Edit(t, s.sceneId) },
+            onOpenClip = { t, sceneId -> screen = Screen.Edit(t, sceneId) },
             actions = panelActions,
         )
         is Screen.Patch -> com.rm.acidulous.ui.PatchScreen(
