@@ -219,10 +219,24 @@ fun MainScreen(
     val untitled = stringResource(Res.string.main_untitled)
     val queue = com.rm.acidulous.AppState.queue
     val queueScope = androidx.compose.runtime.rememberCoroutineScope()
-    /** Reads song [name] in the background and queues it on the other deck, replacing any queued. */
+    /**
+     * Reads song [name] in the background and queues it on the other deck,
+     * replacing any queued. While a set plays, asks first whether it takes
+     * the place of the set's next song.
+     */
     fun queueSong(name: String) {
+        if (queue.setNext != null) {
+            dialog = Dialog.HandQueue(name)
+            return
+        }
         queueScope.launch {
             queue.queue(name).onFailure { note = Note(AppStrings.getString(Res.string.queue_failed, name), null) }
+        }
+    }
+    /** [queueSong] once asked: [skip] skips the set's next song, else the set plays it after this one. */
+    fun queueByHand(name: String, skip: Boolean) {
+        queueScope.launch {
+            queue.queueByHand(name, skip).onFailure { note = Note(AppStrings.getString(Res.string.queue_failed, name), null) }
         }
     }
     // In clip mode the song on the other deck sits beside the open one. The
@@ -592,6 +606,7 @@ fun MainScreen(
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_save_as)) }, onClick = { fileMenu = false; dialog = Dialog.SaveAs })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_songs)) }, onClick = { fileMenu = false; dialog = Dialog.Songs })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.queue_menu)) }, onClick = { fileMenu = false; dialog = Dialog.QueueSong })
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.sets_menu)) }, onClick = { fileMenu = false; dialog = Dialog.Sets })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_import)) }, onClick = { fileMenu = false; onImport() })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_export)) }, onClick = { fileMenu = false; onExport() })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_share_song)) }, onClick = { fileMenu = false; onShareSong() })
@@ -1289,6 +1304,27 @@ fun MainScreen(
             queueOnly = true,
         )
         Dialog.QueueChange -> queue.queued?.let { q -> QueueChangeDialog(q, onDismiss = { dialog = null }) }
+        Dialog.Sets -> SetsDialog(
+            queue, songNames,
+            onPlay = { list, from ->
+                dialog = null
+                afterSaving {
+                    queue.startSet(list, from)
+                    onLoad(from.song)
+                }
+            },
+            onDismiss = { dialog = null },
+        )
+        is Dialog.HandQueue -> queue.setNext?.let { next ->
+            PlainDialog(title = stringResource(Res.string.sets_hand_title, d.name), onDismiss = { dialog = null }) {
+                TextButton(onClick = { dialog = null; queueByHand(d.name, skip = true) }) {
+                    Text(stringResource(Res.string.sets_hand_skip, next.song), fontSize = 13.sp)
+                }
+                TextButton(onClick = { dialog = null; queueByHand(d.name, skip = false) }) {
+                    Text(stringResource(Res.string.sets_hand_back, next.song), fontSize = 13.sp)
+                }
+            }
+        }
         Dialog.Midi -> MidiDialog(
             song, onDismiss = { dialog = null },
             onRemoveSongMapping = { m -> editor.editSong { it.copy(mappings = it.mappings - m) } },
@@ -1379,6 +1415,9 @@ private sealed class Dialog {
     object Songs : Dialog()
     object QueueSong : Dialog()
     object QueueChange : Dialog()
+    object Sets : Dialog()
+    /** Song [name] queued by hand while a set plays: skip the set's next song, or come back to it. */
+    class HandQueue(val name: String) : Dialog()
     object SaveAs : Dialog()
     object Rename : Dialog()
     /** Load or New asked while the song has unsaved changes; [then] carries on. */

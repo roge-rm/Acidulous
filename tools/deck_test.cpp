@@ -626,6 +626,72 @@ DropResult drop(int32_t mode) {
     return r;
 }
 
+struct DropOpen {
+    bool openMoved = false, clickMoved = false, clicksAfter = false, recordedOnNew = false, oldStopped = false;
+};
+
+/**
+ * Both decks playing in clip mode with the click on deck 0, the open song's.
+ * The app drops the open song: its clips stop on the next line, deck 1 takes
+ * the lead, then deck 0 stops once its clips have. The metronome and
+ * recording go with deck 1.
+ */
+DropOpen dropOpen() {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    e.decks[0].master.params().jump(MasterBus::ClickOn, 1.0f);
+    e.decks[0].master.params().jump(MasterBus::ClickDiv, 0.0f);
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    for (int32_t d : {0, 1}) {
+        Transport &t = e.decks[d].transport;
+        t.setLauncher(true);
+        t.setLaunchQuantise(kPPQN);
+        t.launchScene(1);
+    }
+    e.decks[0].transport.requestPlay(0);
+    for (int32_t b = 0; b < 4; ++b) e.renderBlock(nullptr, scratch);
+    e.decks[1].transport.requestPlay(0);
+    while (e.clock.blockEnd() < kBar + kBar / 4) e.renderBlock(nullptr, scratch);
+
+    DropOpen r;
+    e.decks[0].transport.requestDrop(Transport::kDropLine);
+    e.setLeadDeck(1);
+    e.renderBlock(nullptr, scratch);
+    r.openMoved = e.openDeck == 1;
+    r.clickMoved = e.decks[1].master.params().normalized(MasterBus::ClickOn) > 0.5f;
+    const Launcher &l = e.decks[0].scheduler.launchState();
+    for (int32_t b = 0; b < 4000 && (l.anyPlaying() || l.anyPending()); ++b) e.renderBlock(nullptr, scratch);
+    e.decks[0].transport.requestStop();
+    for (int32_t b = 0; b < 4; ++b) e.renderBlock(nullptr, scratch);
+    r.oldStopped = !e.deckPlaying(0) && e.deckPlaying(1);
+    const int64_t clicks = e.clicksSounded, from = e.clock.blockStart();
+    while (e.clock.blockStart() < from + 2 * kBar + kBar / 2) e.renderBlock(nullptr, scratch);
+    r.clicksAfter = e.clicksSounded >= clicks + 2;
+
+    e.transport.setRecordArmed(true);
+    seq::RecordedEvent ev;
+    while (e.recordQueue.pop(ev)) {}
+    e.onModifiedNote(0, 0x90, 125, 2);              // the dropped song's first track
+    e.onModifiedNote(kRackCount, 0x90, 125, 2);     // the new open song's
+    int32_t found = 0;
+    bool right = true;
+    while (e.recordQueue.pop(ev)) {
+        if (ev.p1 != 125 || ev.p2 != 2) continue;
+        ++found;
+        right = right && ev.rack == kRackCount;
+    }
+    r.recordedOnNew = found == 1 && right;
+    unmountAll(e);
+    return r;
+}
+
 #ifndef DECK_TEST_NO_MAIN
 int main(int argc, char **argv) {
     _mm_setcsr(_mm_getcsr() | 0x8040);
@@ -759,6 +825,13 @@ int main(int argc, char **argv) {
                     static_cast<long long>(r.expected), static_cast<long long>(r.stopped[0]));
         check(all && r.stillRolling, mode == Transport::kDropLine ? "a drop on the next line stops every clip on that line"
                                                                   : "a drop at the end of the loop stops every clip at its loop's end");
+    }
+
+    {
+        const DropOpen r = dropOpen();
+        check(r.openMoved && r.clickMoved, "dropping the open song makes the other deck open, the click with it");
+        check(r.oldStopped && r.clicksAfter, "the click goes on with the new open song once the dropped one stops");
+        check(r.recordedOnNew, "after a drop of the open song recording takes the new open song's tracks");
     }
 
     std::printf("%s\n", failures == 0 ? "PASS deck" : "FAIL deck");

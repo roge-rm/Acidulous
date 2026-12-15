@@ -122,6 +122,27 @@ the other one.
   other one becomes the open song with the tempo and the metronome, and the
   sound doesn't jump. A song you queued meanwhile loads once it's gone.
 
+### Sets
+
+A set is a list of songs to play one into the next. Open **Sets…** in
+**file**, then **New**, and add songs with **+ song**.
+
+- Each song after the first says how it comes in: straight, after a gap or
+  overlapping, how the tempo moves to it, and a transpose for its tracks
+  (drums stay as they are). Tap that line to change it.
+- **↑** and **↓** move a song, **✕** takes it out of the set. The songs
+  themselves aren't copied, so a song you rename or delete shows as missing
+  and is skipped when its turn comes.
+- **Play set** opens the first song and queues the second. Each time a song
+  takes over, the next one queues. The tag at the top reads **3/9 next:**
+  and the next song's name.
+- While it plays you can change anything after the open song. The open song
+  is lit and the ones played are dimmed.
+- Queue another song by hand and you're asked whether it takes the place of
+  the set's next song (**Skip**) or plays before it (**Play … after it**).
+- **Stop set** in the set, or in the tag's menu, leaves the set. Opening
+  another song does too. What's queued stays queued.
+
 ## Zooming
 
 Drag with two fingers to move around the grid and pinch to make the cells

@@ -60,21 +60,31 @@ internal fun QueueTag(queue: SongQueue, onChange: () -> Unit) {
     val q = queue.queued
     val reading = queue.loading
     val waiting = queue.waitingName
-    if (q == null && reading == null && waiting == null) return
+    val set = queue.set
+    if (q == null && reading == null && waiting == null && set == null) return
     var menu by remember { mutableStateOf(false) }
     Box {
-        val label = when {
+        // While a set plays: the open song's place in it first, "3/9 next: name".
+        val place = set?.takeIf { it.position >= 0 }?.let { stringResource(Res.string.sets_position, it.position + 1, it.list.songs.size) }
+        val next = when {
             reading != null -> stringResource(Res.string.queue_reading, short(reading))
             // Loads once the song playing out has gone.
-            waiting != null -> stringResource(Res.string.queue_next, short(waiting)) + " … ▾"
-            else -> stringResource(Res.string.queue_next, short(q!!.name)) + " ▾"
+            waiting != null -> stringResource(Res.string.queue_next, short(waiting)) + " …"
+            q != null -> stringResource(Res.string.queue_next, short(q.name))
+            else -> null
         }
+        val label = listOfNotNull(place, next).joinToString(" ") + " ▾"
         HeaderTextButton(label, color = Acid.colors.teal) { menu = true }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (q != null) {
                 DropdownMenuItem(text = { Text(stringResource(Res.string.queue_change)) }, onClick = { menu = false; onChange() })
             }
-            DropdownMenuItem(text = { Text(stringResource(Res.string.queue_unload)) }, onClick = { menu = false; queue.unload() })
+            if (q != null || reading != null || waiting != null) {
+                DropdownMenuItem(text = { Text(stringResource(Res.string.queue_unload)) }, onClick = { menu = false; queue.unload() })
+            }
+            if (set != null) {
+                DropdownMenuItem(text = { Text(stringResource(Res.string.sets_stop)) }, onClick = { menu = false; queue.leaveSet() })
+            }
         }
     }
 }
@@ -82,10 +92,22 @@ internal fun QueueTag(queue: SongQueue, onChange: () -> Unit) {
 /** How the queued song comes in: straight, after a gap or overlapping, and how the tempo moves to it. */
 @Composable
 internal fun QueueChangeDialog(q: QueuedSong, onDismiss: () -> Unit) {
-    val s = q.settings
-    fun set(edit: (ChangeSettings) -> ChangeSettings) { q.settings = edit(q.settings) }
+    ChangeDialog(q.name, q.settings, onSettings = { q.settings = it }, onDismiss = onDismiss)
+}
+
+/**
+ * How song [name] comes in, as [QueueChangeDialog]. With [onTranspose] it
+ * also has the semitones its tracks move by, as a set's row does.
+ */
+@Composable
+internal fun ChangeDialog(
+    name: String, settings: ChangeSettings, onSettings: (ChangeSettings) -> Unit, onDismiss: () -> Unit,
+    transpose: Int = 0, onTranspose: ((Int) -> Unit)? = null,
+) {
+    val s = settings
+    fun set(edit: (ChangeSettings) -> ChangeSettings) { onSettings(edit(s)) }
     PlainDialog(
-        title = stringResource(Res.string.queue_change_title, q.name),
+        title = stringResource(Res.string.queue_change_title, name),
         onDismiss = onDismiss, dismissLabel = stringResource(Res.string.done),
     ) {
         Section(stringResource(Res.string.queue_starts)) {
@@ -114,7 +136,35 @@ internal fun QueueChangeDialog(q: QueuedSong, onDismiss: () -> Unit) {
                 Choice(label, s.glideBars == n) { set { it.copy(glideBars = n) } }
             }
         }
+        if (onTranspose != null) {
+            val max = com.rm.acidulous.model.SetEntry.TRANSPOSE_MAX
+            Section(stringResource(Res.string.queue_transpose)) {
+                Choice("‹", false, enabled = transpose > -max) { onTranspose(transpose - 1) }
+                Choice(semitones(transpose), transpose != 0) { onTranspose(0) }
+                Choice("›", false, enabled = transpose < max) { onTranspose(transpose + 1) }
+            }
+        }
     }
+}
+
+/** Semitones as "+2", "0" or "-3". */
+internal fun semitones(n: Int): String = if (n > 0) "+$n" else "$n"
+
+/** A short line for how a set's row comes in: "gap 2 bars, glide 4 bars, +2". */
+@Composable
+internal fun changeSummary(s: ChangeSettings, transpose: Int): String {
+    val parts = mutableListOf<String>()
+    parts += when (s.change) {
+        Change.Straight -> stringResource(Res.string.queue_straight)
+        Change.Gap -> stringResource(
+            Res.string.sets_into_gap,
+            if (s.gapInBars) pluralStringResource(Res.plurals.bars, s.gap, s.gap) else "${s.gap} " + stringResource(Res.string.queue_beats),
+        )
+        Change.Overlap -> stringResource(Res.string.sets_into_overlap, pluralStringResource(Res.plurals.bars, s.overlapBars, s.overlapBars))
+    }
+    if (s.glideBars > 0) parts += stringResource(Res.string.queue_glide, pluralStringResource(Res.plurals.bars, s.glideBars, s.glideBars))
+    if (transpose != 0) parts += semitones(transpose)
+    return parts.joinToString(", ")
 }
 
 /**

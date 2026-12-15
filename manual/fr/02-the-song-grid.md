@@ -99,6 +99,62 @@ Dans le lanceur, une case vide est un looper.
 
 Le résultat est un clip normal. Touchez-le deux fois pour le modifier.
 
+### Deux morceaux
+
+Mettez un morceau en suivant avec **Morceau suivant…** dans **fichier**, ou
+**+ suivant** après la dernière scène, et le lanceur le montre à droite du
+morceau ouvert, avec un séparateur entre les deux. Sur un téléphone, chaque
+morceau prend presque tout l’écran, alors glissez vers l’autre.
+
+- Chaque morceau a ses noms de pistes, ses en-têtes de scènes et ses clips,
+  qui se lancent sur leur propre morceau. Un en-tête de scène n’arrête que
+  les autres pistes de son morceau.
+- Lancer quoi que ce soit sur le deuxième morceau le démarre en mesure avec
+  le premier, sans arrêter le morceau ouvert.
+- **q :** est le même pour les deux, alors leurs lancements tombent sur la
+  même ligne. Stop arrête les deux.
+- Le séparateur montre le nom, le tempo et la tonalité du deuxième morceau.
+  Touchez-le pour **Passer le tempo**, qui donne le tempo au deuxième
+  morceau, **Sauver les changements** et **Retirer**.
+- Le morceau touché en dernier a une ligne de son côté du séparateur.
+  Annuler, sauver, renommer, les fenêtres de piste, de scène et de clip,
+  figer, boucler, armer une bande, enregistrer, exporter et le MIDI par canal
+  agissent sur ce morceau. L’éditeur de clip est celui du morceau ouvert.
+- Pour figer ou exporter un morceau, l’autre doit être arrêté.
+- Quand les deux jouent, le vumètre principal montre la sortie des deux, après
+  le crossfader.
+- **Lâcher** dans le menu du séparateur termine l’un ou l’autre morceau :
+  choisissez **À la prochaine ligne** ou **À la fin de la boucle**. Ses clips
+  s’arrêtent là, leurs queues résonnent et il est retiré, avec la question de
+  sauver s’il a changé. Si vous lâchez le morceau ouvert, l’autre devient le
+  morceau ouvert, avec le tempo et le métronome, et le son ne saute pas. Un
+  morceau mis en suivant entre-temps se charge une fois l’autre parti.
+
+### Les listes
+
+Une liste est une suite de morceaux à jouer l’un dans l’autre. Ouvrez
+**Listes…** dans **fichier**, puis **Nouvelle**, et ajoutez des morceaux avec
+**+ morceau**.
+
+- Chaque morceau après le premier dit comment il arrive : direct, après un
+  blanc ou en chevauchement, comment le tempo passe au sien, et une
+  transposition pour ses pistes (les batteries restent comme elles sont).
+  Touchez cette ligne pour la changer.
+- **↑** et **↓** déplacent un morceau, **✕** le retire de la liste. Les
+  morceaux ne sont pas copiés, alors un morceau renommé ou supprimé est
+  marqué introuvable et sauté quand vient son tour.
+- **Jouer la liste** ouvre le premier morceau et met le deuxième en suivant.
+  Chaque fois qu’un morceau prend le relais, le suivant se met en suivant.
+  L’étiquette en haut affiche **3/9 suivant :** et le nom du morceau suivant.
+- Pendant qu’elle joue, vous pouvez changer tout ce qui vient après le
+  morceau ouvert. Le morceau ouvert est en surbrillance et ceux déjà joués
+  sont estompés.
+- Si vous mettez un autre morceau en suivant à la main, on vous demande s’il
+  prend la place du prochain morceau de la liste (**Sauter**) ou s’il passe
+  avant lui (**Jouer … après**).
+- **Arrêter la liste**, dans la liste ou dans le menu de l’étiquette, quitte
+  la liste. Ouvrir un autre morceau aussi. Ce qui est en suivant y reste.
+
 ## Le zoom
 
 Glissez à deux doigts pour vous déplacer dans la grille et pincez pour

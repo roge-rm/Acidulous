@@ -37,9 +37,11 @@ fun SongBrowserDialog(
     onLoad: (String) -> Unit, onDelete: (String) -> Unit, onDismiss: () -> Unit,
     onQueue: ((String) -> Unit)? = null,
     queueOnly: Boolean = false,
+    /** The window's title with [queueOnly], when it picks a song for something other than the queue. */
+    title: String? = null,
 ) {
     var confirm by remember { mutableStateOf<String?>(null) }
-    val title = stringResource(if (queueOnly) Res.string.queue_title else Res.string.songs_title)
+    val title = title ?: stringResource(if (queueOnly) Res.string.queue_title else Res.string.songs_title)
     PlainDialog(title = title, onDismiss = onDismiss, dismissLabel = stringResource(if (queueOnly) Res.string.cancel else Res.string.done), spacing = 6.dp) {
         WindowWidth(600.dp)
         if (names.isEmpty()) Text(stringResource(Res.string.songs_none), color = Acid.colors.textDim, fontSize = AcidText.body)

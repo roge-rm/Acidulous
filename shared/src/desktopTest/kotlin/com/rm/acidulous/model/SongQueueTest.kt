@@ -13,7 +13,7 @@ import java.nio.file.Files
 
 class SongQueueTest {
     /** What the queue sent to each deck, in order, and an engine's side of a change. */
-    private class FakeDecks : DeckHost {
+    internal class FakeDecks : DeckHost {
         val log = mutableListOf<String>()
         val last = HashMap<Int, Song>()
         val state = IntArray(2)

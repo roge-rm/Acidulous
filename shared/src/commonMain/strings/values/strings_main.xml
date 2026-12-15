@@ -167,4 +167,32 @@
     <string name="deck_drop_title">Drop \"%s\"</string>
     <string name="deck_drop_line">On the next line</string>
     <string name="deck_drop_loop">At the end of the loop</string>
+    <!-- Set lists: songs played one into the next. -->
+    <string name="sets_menu">Sets…</string>
+    <string name="sets_title">Sets</string>
+    <string name="sets_none">No sets yet</string>
+    <string name="sets_new">New</string>
+    <string name="sets_new_title">New set</string>
+    <string name="sets_default_name">Set</string>
+    <string name="sets_back">‹ sets</string>
+    <string name="sets_rename">rename</string>
+    <string name="sets_rename_title">Rename set</string>
+    <string name="sets_play">Play set</string>
+    <string name="sets_stop">Stop set</string>
+    <string name="sets_add">+ song</string>
+    <string name="sets_add_title">Add song</string>
+    <string name="sets_empty">No songs yet</string>
+    <string name="sets_missing">missing</string>
+    <string name="sets_playing">playing</string>
+    <string name="sets_delete_title">Delete \"%s\"?</string>
+    <!-- The set's place: "3/9" is the third song of nine. -->
+    <string name="sets_position">%1$d/%2$d</string>
+    <!-- A song queued by hand while a set plays: the set's next song is skipped, or played after it. -->
+    <string name="sets_hand_title">Queue \"%s\"</string>
+    <string name="sets_hand_skip">Skip %s</string>
+    <string name="sets_hand_back">Play %s after it</string>
+    <!-- How a song in a set comes in, under its name. -->
+    <string name="sets_into_gap">gap %s</string>
+    <string name="sets_into_overlap">overlap %s</string>
+    <string name="queue_transpose">transpose</string>
 </resources>

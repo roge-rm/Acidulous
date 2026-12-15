@@ -63,6 +63,9 @@ class QueuedSong internal constructor(
         internal set
     /** Tells this load from any other, for a [SongDeck] made for it. */
     val id: Long = ++loads
+    /** The set's row this song stands for, or null for one queued outside the set. */
+    var setEntry: String? = null
+        internal set
 
     private companion object {
         var loads = 0L
@@ -71,7 +74,20 @@ class QueuedSong internal constructor(
 
 /** The queued song as kept in the session: the file it came from, its change and its working copy. */
 @Serializable
-data class QueuedSession(val name: String, val settings: ChangeSettings, val song: Song)
+data class QueuedSession(val name: String, val settings: ChangeSettings, val song: Song, val setEntry: String? = null)
+
+/** The set being played: its list, and the row of the open song (null before the first). */
+class RunningSet internal constructor(list: SetList, current: String?) {
+    var list by mutableStateOf(list)
+        internal set
+    var current by mutableStateOf(current)
+        internal set
+    /** The open song's place in [list], -1 if its row is gone or not yet open. */
+    val position: Int get() = list.indexOf(current)
+}
+
+/** A song read while the free deck is busy, loaded once it's free. */
+private class Waiting(val name: String, val song: Song, val settings: ChangeSettings, val setEntry: String?, val baseline: Song)
 
 /** What the queue asks of the engine. [EngineDecks] in the app; a fake in tests. Decks are engine decks. */
 interface DeckHost {
@@ -208,9 +224,19 @@ class SongQueue(
     /** [SongDeck.song] back to its deck, for a screen that kept the number. */
     fun deckOf(song: Long): SongDeck = SongDeck(this, main, song)
 
-    /** Another song was opened in [main]: a screen made for a queued song that became the open one is gone. */
+    /**
+     * Another song was opened in [main]: a screen made for a queued song that
+     * became the open one is gone. A song opened by hand leaves the set; the
+     * set's own first song starts it.
+     */
     fun openReplaced() {
         openedId = -1L
+        if (setOpening != null) {
+            setOpening = null
+            setWantsNext = true
+        } else if (set != null) {
+            leaveSet()
+        }
     }
 
     /** The free deck sets the tempo, from [handOver], until it's unloaded or becomes the open song. */
@@ -220,10 +246,10 @@ class SongQueue(
     /** A song is queued or one is playing out: [poll] has work to do. */
     val active: Boolean get() = queued != null || outgoing != null
 
-    /** A song read and waiting for the free deck while the old song plays out: its file name and song. */
-    private var waiting by mutableStateOf<Pair<String, Song>?>(null)
+    /** A song read and waiting for the free deck while the old song plays out. */
+    private var waiting by mutableStateOf<Waiting?>(null)
     /** The name of the song in [waiting], for the tag. */
-    val waitingName: String? get() = waiting?.first
+    val waitingName: String? get() = waiting?.name
 
     /** The song being read, while it is. */
     var loading by mutableStateOf<String?>(null)
@@ -251,7 +277,13 @@ class SongQueue(
      * [asking]). A failure if it couldn't be read, null if a newer queue or
      * an unload came in while it was being read.
      */
-    suspend fun queue(name: String): Result<QueuedSong?> {
+    suspend fun queue(name: String): Result<QueuedSong?> = queue(name, ChangeSettings(), null, 0)
+
+    /**
+     * [queue] with the change into it, the set's row it stands for and the
+     * semitones its tracks move by. A transposed song counts as changed.
+     */
+    private suspend fun queue(name: String, settings: ChangeSettings, setEntry: String?, transpose: Int): Result<QueuedSong?> {
         val mine = ++asked
         loading = name
         // A song waiting for the free deck is replaced, so it never loads.
@@ -259,13 +291,120 @@ class SongQueue(
         val song = runCatching { withContext(io) { read(name) } }
         if (mine != asked) return Result.success(null)
         loading = null
-        val loaded = song.getOrElse { return Result.failure(it) }
+        val baseline = song.getOrElse { return Result.failure(it) }
+        val loaded = transposed(baseline, transpose)
         // The free deck is still playing the old song out: this one loads once it's gone.
         if (outgoing != null) {
-            waiting = name to loaded
+            waiting = Waiting(name, loaded, settings, setEntry, baseline)
             return Result.success(null)
         }
-        return Result.success(load(name, loaded))
+        return Result.success(load(name, loaded, settings, setEntry, baseline))
+    }
+
+    /** The set being played, or null. */
+    var set by mutableStateOf<RunningSet?>(null)
+        private set
+
+    /** The set wants its next song queued: [queueSetNext] does it. */
+    var setWantsNext by mutableStateOf(false)
+        private set
+
+    /** The row whose song the set is opening, till [openReplaced] says it's open. */
+    private var setOpening: String? = null
+
+    /**
+     * Starts playing [list] from [from]: call just before opening its song
+     * through the normal open path. Once it's open the next row queues.
+     */
+    fun startSet(list: SetList, from: SetEntry) {
+        set = RunningSet(list, from.id)
+        setOpening = from.id
+        setWantsNext = false
+        queued?.setEntry = null
+    }
+
+    /** Stops following the set. What's queued stays, as if queued by hand. */
+    fun leaveSet() {
+        set = null
+        setOpening = null
+        setWantsNext = false
+        queued?.setEntry = null
+    }
+
+    /** The set's song on its way: the queued one, or one read and waiting. */
+    private val setComing: String? get() = queued?.setEntry ?: waiting?.setEntry
+
+    /**
+     * The row the set plays next: the one the queued song stands for, else
+     * the row after the open song's. Null with no set or at its end.
+     */
+    val setNext: SetEntry? get() {
+        val s = set ?: return null
+        setComing?.let { id -> s.list.songs.firstOrNull { it.id == id }?.let { return it } }
+        return s.list.songs.getOrNull(s.position + 1)
+    }
+
+    /**
+     * Queues the row after the open song's. A song that can't be read is
+     * skipped for the one after it.
+     */
+    suspend fun queueSetNext() {
+        setWantsNext = false
+        val s = set ?: return
+        var i = s.position + 1
+        while (set === s && i < s.list.songs.size) {
+            val e = s.list.songs[i]
+            if (queue(e.song, e.change, e.id, e.transpose).isSuccess) return
+            i++
+        }
+    }
+
+    /**
+     * Queues [name] by hand while a set runs. With [skip] it takes the place
+     * of the set's next song, which is skipped; without, the set comes back
+     * to that song after it.
+     */
+    suspend fun queueByHand(name: String, skip: Boolean): Result<QueuedSong?> {
+        val entry = if (skip) setNext?.id else null
+        setWantsNext = false
+        return queue(name, ChangeSettings(), entry, 0)
+    }
+
+    /**
+     * The running set's list was edited (only rows after the open song's).
+     * If the set's queued song is no longer the next row, the new next row
+     * replaces it, unless its deck is sounding: then it stays, and the set
+     * comes back to the list after it. A song added after the last one queues.
+     */
+    fun setEdited(list: SetList) {
+        val s = set ?: return
+        s.list = list
+        val next = list.songs.getOrNull(s.position + 1)
+        val q = queued
+        val w = waiting
+        when {
+            q != null && q.setEntry != null -> when {
+                next != null && q.setEntry == next.id -> q.settings = next.change
+                !host.quiet(q.deck) || host.followState(q.deck) != 0 -> q.setEntry = null
+                next != null -> setWantsNext = true
+                else -> unload()
+            }
+            w != null && w.setEntry != null -> if (w.setEntry != next?.id) {
+                waiting = null
+                setWantsNext = next != null
+            }
+            q == null && w == null && loading == null && setOpening == null -> setWantsNext = next != null
+        }
+    }
+
+    /** What [restoreSet] takes back, or null with no set. */
+    fun setSession(): SetSession? = set?.let { SetSession(it.list, it.current) }
+
+    /** The set from the last session, if none is running. Its queued song comes back with [restore]. */
+    fun restoreSet(s: SetSession) {
+        if (set != null) return
+        set = RunningSet(s.list, s.current)
+        if (queued == null && waiting == null && loading == null) setWantsNext = true
     }
 
     /**
@@ -276,15 +415,14 @@ class SongQueue(
     fun restore(s: QueuedSession, baseline: Song?): QueuedSong? {
         if (queued != null || loading != null || outgoing != null) return null
         asked++
-        val q = load(s.name, s.song)
-        q.settings = s.settings
+        val q = load(s.name, s.song, s.settings, s.setEntry)
         if (baseline != null) q.editor.markSaved(baseline) else q.editor.markUnsaved()
         return q
     }
 
     /** What [restore] takes back, or null with nothing queued. */
-    fun session(): QueuedSession? = queued?.let { QueuedSession(it.name, it.settings, it.song) }
-        ?: waiting?.let { (name, song) -> QueuedSession(name, ChangeSettings(), song) }
+    fun session(): QueuedSession? = queued?.let { QueuedSession(it.name, it.settings, it.song, it.setEntry) }
+        ?: waiting?.let { QueuedSession(it.name, it.settings, it.song, it.setEntry) }
 
     /** The songs waiting for "save changes?", the one playing out included if it changed, for keeping across a quit. */
     fun questions(): List<Song> = asking.toList() + listOfNotNull(outgoing?.takeIf { it.dirty }?.song)
@@ -295,8 +433,13 @@ class SongQueue(
         asking += songs
     }
 
-    /** Puts [loaded] on the free deck as the queued song, replacing what was there. */
-    private fun load(name: String, loaded: Song): QueuedSong {
+    /**
+     * Puts [loaded] on the free deck as the queued song, replacing what was
+     * there. [baseline] is what it's compared to for changes.
+     */
+    private fun load(
+        name: String, loaded: Song, settings: ChangeSettings = ChangeSettings(), setEntry: String? = null, baseline: Song = loaded,
+    ): QueuedSong {
         val deck = freeDeck
         queued?.let { dropAsking(it) }
         var lastPushMs = 0L
@@ -308,6 +451,9 @@ class SongQueue(
                 lastPushMs = now
             }
         }
+        q.settings = settings
+        q.setEntry = setEntry
+        if (baseline != loaded) q.editor.markSaved(baseline)
         host.sync(loaded, deck)
         host.loaded(loaded, deck)
         queued = q
@@ -514,6 +660,10 @@ class SongQueue(
         host.lead(q.deck)
         main?.adopt(q.editor)
         openedId = q.id
+        set?.let { s ->
+            q.setEntry?.takeIf { s.list.indexOf(it) >= 0 }?.let { s.current = it }
+            setWantsNext = true
+        }
         outgoing = Outgoing(oldDeck, old, oldDirty, q.deck)
         crossfader = 1f - crossfader
         host.crossfader(crossfader)
@@ -535,9 +685,9 @@ class SongQueue(
             host.crossfader(crossfader)
         }
         if (o.dirty) asking += o.song
-        waiting?.let { (name, song) ->
+        waiting?.let { w ->
             waiting = null
-            load(name, song)
+            load(w.name, w.song, w.settings, w.setEntry, w.baseline)
         }
     }
 

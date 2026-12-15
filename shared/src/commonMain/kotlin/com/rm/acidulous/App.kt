@@ -1035,6 +1035,8 @@ fun App(modifier: Modifier = Modifier) {
             }
             // And "save changes?" for songs it wasn't answered for before the quit.
             AppState.queue.restoreQuestions(runCatching { SongStore.loadQuestions() }.getOrDefault(emptyList()))
+            // And the set being played, where it was.
+            runCatching { com.rm.acidulous.model.SetStore.loadSession() }.getOrNull()?.let { AppState.queue.restoreSet(it) }
             Log.i(TAG, if (restored != null) "resumed '${loaded.name}'" else "no session: opened '${loaded.name}'")
             status = "${NativeEngine.sampleRate / 1000}k · burst ${NativeEngine.framesPerBurst}"
         } else {
@@ -2165,9 +2167,22 @@ fun App(modifier: Modifier = Modifier) {
                 withContext(Dispatchers.IO) { SongStore.saveQueued(queuedNow, questions, number) }
             }
     }
+    // The set being played: its list and place, written a moment after each change.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { AppState.queue.setSession() }.drop(1)
+            .collectLatest { s ->
+                delay(1000)
+                withContext(Dispatchers.IO) { runCatching { com.rm.acidulous.model.SetStore.saveSession(s) } }
+            }
+    }
+    // A set queues its next song each time one opens.
+    LaunchedEffect(AppState.queue.setWantsNext) {
+        if (AppState.queue.setWantsNext) AppState.queue.queueSetNext()
+    }
     OnBackground {
         com.rm.acidulous.model.saveSessionNow(currentSong)
         SongStore.saveQueued(AppState.queue.session(), AppState.queue.questions(), SongStore.nextQueuedSave())
+        runCatching { com.rm.acidulous.model.SetStore.saveSession(AppState.queue.setSession()) }
     }
 
     // Load and xruns come first, after the stream's own description, since

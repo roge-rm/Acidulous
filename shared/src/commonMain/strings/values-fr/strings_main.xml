@@ -166,4 +166,32 @@
     <string name="deck_drop_title">Lâcher « %s »</string>
     <string name="deck_drop_line">À la prochaine ligne</string>
     <string name="deck_drop_loop">À la fin de la boucle</string>
+    <!-- Set lists: songs played one into the next. -->
+    <string name="sets_menu">Listes…</string>
+    <string name="sets_title">Listes</string>
+    <string name="sets_none">Aucune liste</string>
+    <string name="sets_new">Nouvelle</string>
+    <string name="sets_new_title">Nouvelle liste</string>
+    <string name="sets_default_name">Liste</string>
+    <string name="sets_back">‹ listes</string>
+    <string name="sets_rename">renommer</string>
+    <string name="sets_rename_title">Renommer la liste</string>
+    <string name="sets_play">Jouer la liste</string>
+    <string name="sets_stop">Arrêter la liste</string>
+    <string name="sets_add">+ morceau</string>
+    <string name="sets_add_title">Ajouter un morceau</string>
+    <string name="sets_empty">Aucun morceau</string>
+    <string name="sets_missing">introuvable</string>
+    <string name="sets_playing">en cours</string>
+    <string name="sets_delete_title">Supprimer « %s »?</string>
+    <!-- The set's place: "3/9" is the third song of nine. -->
+    <string name="sets_position">%1$d/%2$d</string>
+    <!-- A song queued by hand while a set plays: the set's next song is skipped, or played after it. -->
+    <string name="sets_hand_title">« %s » en suivant</string>
+    <string name="sets_hand_skip">Sauter %s</string>
+    <string name="sets_hand_back">Jouer %s après</string>
+    <!-- How a song in a set comes in, under its name. -->
+    <string name="sets_into_gap">blanc de %s</string>
+    <string name="sets_into_overlap">chevauchement de %s</string>
+    <string name="queue_transpose">transposer</string>
 </resources>

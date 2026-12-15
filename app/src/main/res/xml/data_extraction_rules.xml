@@ -8,6 +8,7 @@
 <data-extraction-rules>
     <cloud-backup>
         <include domain="file" path="user/songs" />
+        <include domain="file" path="user/sets" />
         <include domain="file" path="user/session.json" />
         <include domain="file" path="user/patches" />
         <include domain="file" path="user/tunings" />
