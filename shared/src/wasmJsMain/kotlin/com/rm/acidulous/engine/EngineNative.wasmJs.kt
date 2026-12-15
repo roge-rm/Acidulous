@@ -85,6 +85,24 @@ private fun raw_nativeCaptureDeaf(env: Int): Int =
 private fun raw_nativeCapturedFrames(env: Int): Long =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeCapturedFrames(env, 0)")
 
+private fun raw_nativeStartSetRecording(env: Int, path: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeStartSetRecording(env, 0, path)")
+
+private fun raw_nativeStopSetRecording(env: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeStopSetRecording(env, 0)")
+
+private fun raw_nativeSetRecording(env: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRecording(env, 0)")
+
+private fun raw_nativeSetRecordedFrames(env: Int): Long =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordedFrames(env, 0)")
+
+private fun raw_nativeSetRecordedPeak(env: Int): Float =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordedPeak(env, 0)")
+
+private fun raw_nativeSetRecordingGap(env: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordingGap(env, 0)")
+
 private fun raw_nativeRoomTone(env: Int, on: Int, levelDb: Float): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeRoomTone(env, 0, on, levelDb)")
 
@@ -920,6 +938,47 @@ internal actual object EngineNative {
     actual fun nativeCapturedFrames(): Long {
         val raw_ = raw_nativeCapturedFrames(Jni.env)
         val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeStartSetRecording(path: String): String {
+        val jpath = Jni.string(path)
+        val raw_ = raw_nativeStartSetRecording(Jni.env, jpath)
+        val result_ = Jni.readString(raw_)
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeStopSetRecording() {
+        raw_nativeStopSetRecording(Jni.env)
+        Jni.release()
+    }
+
+    actual fun nativeSetRecording(): Boolean {
+        val raw_ = raw_nativeSetRecording(Jni.env)
+        val result_ = raw_ != 0
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeSetRecordedFrames(): Long {
+        val raw_ = raw_nativeSetRecordedFrames(Jni.env)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeSetRecordedPeak(): Float {
+        val raw_ = raw_nativeSetRecordedPeak(Jni.env)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeSetRecordingGap(): Boolean {
+        val raw_ = raw_nativeSetRecordingGap(Jni.env)
+        val result_ = raw_ != 0
         Jni.release()
         return result_
     }

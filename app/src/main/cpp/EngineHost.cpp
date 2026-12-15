@@ -3125,6 +3125,18 @@ int64_t EngineHost::capturedFrames() const { return sEngine.capture.frames(); }
 float EngineHost::capturedPeak() const { return sEngine.capture.peak(); }
 bool EngineHost::captureOverflowed() const { return sEngine.capture.overflowed(); }
 
+std::string EngineHost::startSetRecording(const std::string &path) {
+    if (sEngine.setRecorder.armed()) return "already recording";
+    std::string error;
+    if (!sEngine.setRecorder.start(path, kSampleRate, Capture::FromMaster, error)) return error;
+    return "";
+}
+void EngineHost::stopSetRecording() { sEngine.setRecorder.stop(); }
+bool EngineHost::setRecording() const { return sEngine.setRecorder.armed(); }
+int64_t EngineHost::setRecordedFrames() const { return sEngine.setRecorder.pushed(); }
+float EngineHost::setRecordedPeak() const { return sEngine.setRecorder.peak(); }
+bool EngineHost::setRecordingGap() const { return sEngine.setRecorder.overflowed(); }
+
 namespace {
 // How long each pass is left to ring out after its sweep, seconds.
 constexpr float kRoomTailSeconds = 6.0f;

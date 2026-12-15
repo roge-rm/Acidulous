@@ -122,6 +122,7 @@
     <string name="settings_arriving_track">piste</string>
     <!-- The second screen's pages: the mixer, and a machine's panel. -->
     <string name="second_mix">mix</string>
+    <string name="second_decks">platines</string>
     <string name="second_panel">panneau</string>
     <string name="second_grid">grille</string>
     <string name="second_piano">piano</string>

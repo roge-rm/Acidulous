@@ -668,6 +668,16 @@ class EngineHost {
     float capturedPeak() const;
     bool captureOverflowed() const;
 
+    /** Records the set's output, as heard, to [path] until stopped. "" or an error. */
+    std::string startSetRecording(const std::string &path);
+    void stopSetRecording();
+    bool setRecording() const;
+    /** Frames recorded so far; once stopped, the file's length. */
+    int64_t setRecordedFrames() const;
+    float setRecordedPeak() const;
+    /** The disk fell behind and part of the recording was lost. */
+    bool setRecordingGap() const;
+
     /**
      * Capturing a room (see engine/core/RoomSweep.h, dsp/RoomCapture.h).
      * The level check is a 1 kHz tone at [levelDb] out of the master.

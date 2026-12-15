@@ -128,7 +128,7 @@ fun MixerPanel(
     fill: Boolean = false,
     /** The strips fill the height given and their faders take the extra, for a panel with the screen to itself. */
     tall: Boolean = false,
-    /** The song strips and crossfader first while two songs are loaded: the song screen's mix tab. */
+    /** The song strips, crossfader and set record button first while two songs are loaded (see [showsSetStrips]). */
     setStrips: Boolean = false,
 ) {
     val deck = songDeck()
@@ -156,10 +156,10 @@ fun MixerPanel(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * 1f, base.fontScale),
                 LocalUiScale provides 1f,
             ) {
-                FillMixer(song, editor, rackPeaks, masterPeak, clickOn, onClick, groups, maxWidth * scale, high * scale)
+                FillMixer(song, editor, rackPeaks, masterPeak, clickOn, onClick, groups, maxWidth * scale, high * scale, setStrips)
             }
         } else {
-            FillMixer(song, editor, rackPeaks, masterPeak, clickOn, onClick, groups, maxWidth, high)
+            FillMixer(song, editor, rackPeaks, masterPeak, clickOn, onClick, groups, maxWidth, high, setStrips)
         }
         return@BoxWithConstraints
     }
@@ -170,7 +170,7 @@ fun MixerPanel(
     // column scrolls for the rest. Strips that fit in one line lay out as
     // usual.
     val queue = com.rm.acidulous.AppState.queue
-    val songStrips = setStrips && queue.showsSongStrips
+    val songStrips = setStrips && showsSetStrips(queue)
     val count = song.tracks.size + song.master.groups.size + (if (song.master.groups.size < MAX_GROUPS) 1 else 0) + 1 +
         (if (songStrips) 2 else 0)
     val across = (STRIP_W + 6.dp) * count + 6.dp
@@ -216,7 +216,7 @@ fun MixerPanel(
     // strips, like the editor's panel sideways on a phone or a Steam Deck: a
     // row per track instead, scrolling down.
     if (rows && room != Dp.Infinity && maxHeight > maxWidth && maxWidth < (STRIP_W + 6.dp) * 3) {
-        MixerRows(song, editor, rackPeaks, masterPeak, clickOn, onClick, openStrip, onOpenStrip)
+        MixerRows(song, editor, rackPeaks, masterPeak, clickOn, onClick, openStrip, onOpenStrip, songStrips)
         return@BoxWithConstraints
     }
     if (wrap) {
@@ -254,13 +254,16 @@ private fun fillStripW(song: Song, width: Dp): Dp {
 private fun FillMixer(
     song: Song, editor: SongEditor, rackPeaks: () -> FloatArray, masterPeak: () -> Float,
     clickOn: Boolean, onClick: (Boolean) -> Unit, groups: List<String>, width: Dp, height: Dp,
+    setStrips: Boolean = false,
 ) {
     val deck = songDeck()
     val c = Acid.colors
     val sendNames = List(SEND_SLOTS) { slot ->
         song.master.sendAt(slot).type.lowercase().ifEmpty { stringResource(Res.string.mixer_send, slot + 1) }
     }
-    val stripW = fillStripW(song, width).coerceAtLeast(KNOB_STRIP_MIN)
+    val queue = com.rm.acidulous.AppState.queue
+    val songStrips = setStrips && showsSetStrips(queue)
+    val stripW = fillStripW(song, width - if (songStrips) SONG_STRIPS_W + FILL_GAP else 0.dp).coerceAtLeast(KNOB_STRIP_MIN)
     val tall = height - 12.dp
     // A channel strip less its fader and knobs: padding, name, gaps, mute and
     // solo, and the output chip when there's a group. Each knob is its dial
@@ -272,6 +275,8 @@ private fun FillMixer(
         Modifier.fillMaxSize().background(c.panelAlt).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(FILL_GAP),
     ) {
+        // The songs first, where a set is mixed from, then the focused song's strips.
+        if (songStrips) SongStrips(queue, FADER_H, Dp.Infinity, false, tall)
         // The master stays at the right edge and the rest scroll. The bar gets
         // its own room under the strips when they do. A new ScrollState reports
         // Int.MAX_VALUE until it has been measured, so that counts as no scroll.
@@ -328,6 +333,7 @@ private fun MixerRows(
     song: Song, editor: SongEditor, rackPeaks: () -> FloatArray, masterPeak: () -> Float,
     clickOn: Boolean, onClick: (Boolean) -> Unit,
     shown: OpenStrip?, onShow: ((OpenStrip?) -> Unit)?,
+    songStrips: Boolean = false,
 ) {
     val deck = songDeck()
     val c = Acid.colors
@@ -359,6 +365,7 @@ private fun MixerRows(
         Modifier.fillMaxWidth().background(c.panelAlt).verticalScrollWithBar(rememberScrollState()).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (songStrips) SongRows(com.rm.acidulous.AppState.queue)
         song.tracks.forEachIndexed { index, track ->
             val m = track.mixer
             fun gesture(name: String, v01: Float, update: (Mixer) -> Mixer) {
@@ -673,7 +680,51 @@ private fun SongStrips(queue: com.rm.acidulous.model.SongQueue, faderH: Dp, room
             if (other != null) SongStrip(queue, queue.freeDeck, other.name, faderH, fullH != Dp.Unspecified && !tight)
         }
         if (two) CrossfaderBar(queue, Modifier.width(STRIP_W * 2 + 6.dp).height(28.dp))
+        SetRecordButton(Modifier.width(if (two) STRIP_W * 2 + 6.dp else STRIP_W))
     }
+}
+
+/** The song strips show: two songs are loaded, the open song's fader is off unity, or the set is recording. */
+internal fun showsSetStrips(queue: com.rm.acidulous.model.SongQueue): Boolean = queue.showsSongStrips || SetRecorder.recording
+
+/** The song strips' width on the second screen: two strips and the gap between. */
+private val SONG_STRIPS_W: Dp get() = STRIP_W * 2 + 6.dp + 8.dp
+
+/**
+ * The song strips as rows, for [MixerRows]: each song's level and mute, then
+ * the crossfader and the set's record button.
+ */
+@Composable
+private fun SongRows(queue: com.rm.acidulous.model.SongQueue) {
+    val c = Acid.colors
+    val other = queue.otherSong
+    @Composable
+    fun row(deck: Int, name: String) {
+        val fader = queue.faders[deck]
+        MixerRow(
+            name, c.teal, false, {},
+            chips = {
+                ToggleChip(stringResource(Res.string.mixer_mute_short), fader.mute, c.red, Modifier.width(ROW_CHIP_W), height = ROW_CHIP_H, said = stringResource(Res.string.a11y_mute, name)) {
+                    queue.moveFader(deck, queue.faders[deck].copy(mute = !queue.faders[deck].mute))
+                }
+            },
+        ) {
+            MiniSlider(
+                value = EngineParams.volume01(fader.volume), accent = c.teal,
+                modifier = Modifier.fillMaxWidth().height(ROW_SLIDER_H),
+                onChange = { v -> queue.moveFader(deck, queue.faders[deck].copy(volume = EngineParams.volumeFrom01(v))) },
+                onReset = { queue.moveFader(deck, queue.faders[deck].copy(volume = 1f)) },
+                name = stringResource(Res.string.a11y_volume, name),
+                readout = EngineParams::volumeDbText,
+            )
+        }
+    }
+    row(queue.playingDeck, com.rm.acidulous.AppState.song.value.name)
+    if (other != null) {
+        row(queue.freeDeck, other.name)
+        CrossfaderBar(queue, Modifier.fillMaxWidth().height(ROW_CHIP_H).clip(RoundedCornerShape(6.dp)).background(c.cardAlt).padding(horizontal = 6.dp))
+    }
+    SetRecordButton(Modifier.fillMaxWidth())
 }
 
 /** One song's strip: its name, meter and fader, and mute. */

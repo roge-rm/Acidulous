@@ -196,4 +196,11 @@
     <string name="sets_into_overlap">overlap %s</string>
     <string name="queue_transpose">transpose</string>
     <string name="sets_skipped">Couldn\'t open %s, skipped</string>
+    <!-- Recording the set's output, as heard, to one file. -->
+    <string name="set_record">Record the set</string>
+    <string name="set_record_stop">Stop recording the set</string>
+    <string name="set_record_short">rec</string>
+    <string name="set_recorded">Set recorded</string>
+    <string name="set_record_failed">Couldn\'t record the set: %s</string>
+    <string name="set_record_gap">The storage fell behind, so parts of the recording are missing.</string>
 </resources>

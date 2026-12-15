@@ -63,6 +63,12 @@ actual inline fun <T> locked(lock: Any, block: () -> T): T = block()
 
 actual fun dayAndTime(millis: Long): String = localDayAndTime(millis.toDouble())
 
+private fun localFileStamp(ms: Double): String = js(
+    "(function(d){var p=function(n){return String(n).padStart(2,'0')};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+'.'+p(d.getMinutes())})(new Date(ms))",
+)
+
+actual fun fileStamp(millis: Long): String = localFileStamp(millis.toDouble())
+
 internal fun postLater(task: () -> Unit) = later(task)
 
 actual val canRecordEngineLines: Boolean = false

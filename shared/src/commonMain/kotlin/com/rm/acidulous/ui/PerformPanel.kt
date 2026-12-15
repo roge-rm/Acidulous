@@ -110,15 +110,27 @@ private class PerformSender(val rack: Int, private val record: Boolean = true) {
         send("x", at?.x ?: 0.5f)
         send("y", at?.y ?: 0f)
     }
+    /** Sends what [state] holds, for effects moved here from another song. */
+    fun sendHeld(state: PerformState) {
+        if (state.repeat != 0) repeat(state.repeat)
+        if (state.gate != 0) gate(state.gate)
+        if (state.reverse) reverse(true)
+        if (state.stop) stop(true)
+        if (state.riser) riser(true)
+        state.kills.forEachIndexed { b, on -> if (on) kill(b, true) }
+        if (state.pad != null) pad(state.pad)
+    }
 }
 
 private val KILLS = listOf("killlow", "killmid", "killhigh")
+private const val DECK_RACKS = com.rm.acidulous.model.SongDeck.DECK_RACKS
 
 /**
  * Where the held controls go. With one song, the played track's rack. With
  * two, on all the played song's effects run on the set's output; on a song
  * or a group they go to that song, recorded only if it's the played song.
- * When that changes under a page, whatever was held is let go first.
+ * When that moves to another song, what's held moves with it: let go on the
+ * old song and held on the new one. Within a song the engine keeps it held.
  */
 @Composable
 private fun rememberPerformSender(track: Int, state: PerformState): PerformSender {
@@ -126,7 +138,7 @@ private fun rememberPerformSender(track: Int, state: PerformState): PerformSende
     val queue = com.rm.acidulous.AppState.queue
     val t = queue.performTarget
     val two = queue.twoSongs
-    val to = if (!two || t.onSet) deck.deck else if (t.deck == queue.playingDeck) 0 else 1
+    val to = queue.performDeckFor(deck.deck)
     val rack = if (to == deck.deck) deck.rack(track) else to * com.rm.acidulous.model.SongDeck.DECK_RACKS
     val out = remember(rack, to == deck.deck) { PerformSender(rack, record = to == deck.deck) }
     // Which perform effects the controls reach; a new track of the same song is the same place.
@@ -136,9 +148,10 @@ private fun rememberPerformSender(track: Int, state: PerformState): PerformSende
     androidx.compose.runtime.SideEffect {
         if (two && t.onSet && deck.deck >= 0) queue.performVia(if (deck.deck == 0) queue.playingDeck else queue.freeDeck)
         val was = last[0]
-        if (was != null && was != route) {
-            lastOut[0]?.releaseAll()
-            state.forgetHeld()
+        val old = lastOut[0]
+        if (was != null && was != route && old != null && old.rack / DECK_RACKS != out.rack / DECK_RACKS) {
+            old.releaseAll()
+            out.sendHeld(state)
         }
         last[0] = route
         lastOut[0] = out
@@ -181,7 +194,10 @@ fun HoldPage(song: Song, editor: SongEditor, track: Int, state: PerformState, mo
 private fun HoldPageIn(song: Song, editor: SongEditor, track: Int, state: PerformState, modifier: Modifier) {
     val c = Acid.colors
     val out = rememberPerformSender(track, state)
-    val settings = song.master.perform
+    val played = songDeck().deck
+    val queue = com.rm.acidulous.AppState.queue
+    val settings = queue.performSongFor(played, song).master.perform
+    val target = queue.performEditorFor(played, editor)
     Column(modifier.background(c.panelAlt).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Caption(stringResource(Res.string.perform_repeat))
@@ -223,12 +239,12 @@ private fun HoldPageIn(song: Song, editor: SongEditor, track: Int, state: Perfor
                 state.holdLatch = !state.holdLatch
             }
             Setting(stringResource(Res.string.perform_stop), stringArrayResource(Res.array.perform_stop_lengths)[settings.stopLen], Modifier.weight(1f)) {
-                editor.editSong { s ->
+                target?.editSong { s ->
                     s.copy(master = s.master.copy(perform = s.master.perform.copy(stopLen = (s.master.perform.stopLen + 1) % STOP_LENGTHS)))
                 }
             }
             Setting(stringResource(Res.string.perform_riser), stringArrayResource(Res.array.perform_riser_lengths)[settings.riserLen], Modifier.weight(1f)) {
-                editor.editSong { s ->
+                target?.editSong { s ->
                     s.copy(master = s.master.copy(perform = s.master.perform.copy(riserLen = (s.master.perform.riserLen + 1) % RISER_LENGTHS)))
                 }
             }
@@ -246,21 +262,24 @@ fun PadPage(song: Song, editor: SongEditor, track: Int, state: PerformState, mod
 
 @Composable
 private fun PadPageIn(song: Song, editor: SongEditor, track: Int, state: PerformState, modifier: Modifier, fill: Boolean) {
-    val deck = songDeck()
     val c = Acid.colors
     val out = rememberPerformSender(track, state)
-    val settings = song.master.perform
+    val played = songDeck().deck
+    val queue = com.rm.acidulous.AppState.queue
+    // The target song's settings, and its editor to change them in.
+    val settings = queue.performSongFor(played, song).master.perform
+    val target = queue.performEditorFor(played, editor)
     Column(modifier.background(c.panelAlt).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Setting(stringResource(Res.string.perform_x), stringArrayResource(Res.array.perform_pad_x_modes)[settings.xMode], Modifier.weight(1f), axis = true) {
-                        editor.editSong { s ->
+                        target?.editSong { s ->
                             s.copy(master = s.master.copy(perform = s.master.perform.copy(xMode = (s.master.perform.xMode + 1) % PAD_X_MODES)))
                         }
                     }
                     Setting(stringResource(Res.string.perform_y), stringArrayResource(Res.array.perform_pad_y_modes)[settings.yMode], Modifier.weight(1f), axis = true) {
-                        editor.editSong { s ->
+                        target?.editSong { s ->
                             s.copy(master = s.master.copy(perform = s.master.perform.copy(yMode = (s.master.perform.yMode + 1) % PAD_Y_MODES)))
                         }
                     }
@@ -268,7 +287,7 @@ private fun PadPageIn(song: Song, editor: SongEditor, track: Int, state: Perform
                 // A wash has its own time; only the echo's is a setting.
                 if (settings.yMode == 0) {
                     Setting(stringResource(Res.string.perform_echo), THROW_TIMES[settings.throwTime], Modifier.fillMaxWidth()) {
-                        editor.editSong { s ->
+                        target?.editSong { s ->
                             s.copy(master = s.master.copy(perform = s.master.perform.copy(throwTime = (s.master.perform.throwTime + 1) % THROW_TIMES.size)))
                         }
                     }
@@ -277,18 +296,18 @@ private fun PadPageIn(song: Song, editor: SongEditor, track: Int, state: Perform
                 MiniSlider(
                     settings.feedback / 0.9f, Modifier.fillMaxWidth().height(if (fill) LocalChipH.current else 20.dp),
                     name = stringResource(Res.string.perform_feedback),
-                    onStart = { editor.beginSongGesture() },
+                    onStart = { target?.beginSongGesture() },
                     onChange = { v ->
-                        NativeEngine.setParam(deck.rack(track), "perform", "feedback", v, record = false)
-                        editor.updateSongGesture { s ->
+                        NativeEngine.setParam(out.rack, "perform", "feedback", v, record = false)
+                        target?.updateSongGesture { s ->
                             s.copy(master = s.master.copy(perform = s.master.perform.copy(feedback = v * 0.9f)))
                         }
                     },
-                    onEnd = { editor.endSongGesture() },
+                    onEnd = { target?.endSongGesture() },
                     onReset = {
                         val was = PerformSettings().feedback
-                        NativeEngine.setParam(deck.rack(track), "perform", "feedback", was / 0.9f, record = false)
-                        editor.editSong { s -> s.copy(master = s.master.copy(perform = s.master.perform.copy(feedback = was))) }
+                        NativeEngine.setParam(out.rack, "perform", "feedback", was / 0.9f, record = false)
+                        target?.editSong { s -> s.copy(master = s.master.copy(perform = s.master.perform.copy(feedback = was))) }
                     },
                     // The echo's feedback itself, 0..90%, not the slider's 0..1.
                     readout = { EngineParams.percentText(it * 0.9f) },

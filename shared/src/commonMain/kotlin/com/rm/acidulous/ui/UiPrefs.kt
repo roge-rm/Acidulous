@@ -496,7 +496,7 @@ object UiPrefs {
         updateCheckedAt = p.getString(KEY_UPDATE_CHECKED, null)?.toLongOrNull() ?: 0L
         updateDismissed = p.getString(KEY_UPDATE_DISMISSED, null)
         secondScreen = p.getBoolean(KEY_SECOND_SCREEN, true)
-        secondPageHome = p.getInt(KEY_SECOND_PAGE_HOME, 0).coerceIn(0, 4)
+        secondPageHome = p.getInt(KEY_SECOND_PAGE_HOME, 0).coerceIn(0, 5)
         secondPageTrack = p.getInt(KEY_SECOND_PAGE_TRACK, 0)
         gridTracks = p.getString(KEY_GRID_TRACKS, null).orEmpty().split(',').filter { it.isNotEmpty() }
     }
@@ -509,7 +509,7 @@ object UiPrefs {
         store?.edit()?.putBoolean(KEY_SECOND_SCREEN, on)?.apply()
     }
 
-    /** The second screen's page under the song screen: 0 mixer, 1 effects, 2 hold, 3 pad, 4 live. */
+    /** The second screen's page under the song screen: 0 mixer, 1 effects, 2 hold, 3 pad, 4 live, 5 decks. */
     var secondPageHome by mutableStateOf(0)
         private set
     /** The second screen's page under a track's editor: 0 the keys or pads, 1 the machine's panel. */

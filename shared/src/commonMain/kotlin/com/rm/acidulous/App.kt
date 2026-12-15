@@ -459,9 +459,10 @@ fun App(modifier: Modifier = Modifier) {
             title = stringResource(Res.string.quit_ask),
             onDismiss = { askQuit = false },
             confirmLabel = stringResource(Res.string.quit),
-            onConfirm = { askQuit = false; AppHost.current.quit() },
+            onConfirm = { askQuit = false; com.rm.acidulous.ui.SetRecorder.stop(); AppHost.current.quit() },
         ) {}
     }
+    com.rm.acidulous.ui.SetRecordingNotice()
     problem?.let { message ->
         com.rm.acidulous.ui.PlainDialog(
             title = stringResource(Res.string.app_load_failed_title),

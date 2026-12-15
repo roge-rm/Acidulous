@@ -57,6 +57,12 @@ internal actual object EngineNative {
     actual external fun nativeCaptureOverflowed(): Boolean
     actual external fun nativeCaptureDeaf(): Boolean
     actual external fun nativeCapturedFrames(): Long
+    actual external fun nativeStartSetRecording(path: String): String
+    actual external fun nativeStopSetRecording()
+    actual external fun nativeSetRecording(): Boolean
+    actual external fun nativeSetRecordedFrames(): Long
+    actual external fun nativeSetRecordedPeak(): Float
+    actual external fun nativeSetRecordingGap(): Boolean
     actual external fun nativeRoomTone(on: Boolean, levelDb: Float)
     actual external fun nativeRoomSweepStart(seconds: Float, repeats: Int, levelDb: Float): String
     actual external fun nativeRoomSweepStop()

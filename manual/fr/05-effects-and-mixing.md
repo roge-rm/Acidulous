@@ -153,19 +153,21 @@ Maintenez-en un pour l’activer ou le désactiver sans l’ouvrir. Le petit tri
 dans un coin d’un bouton veut dire qu’il fait autre chose quand on le maintient.
 Touchez le limiteur ou le clic pour l’activer ou le désactiver.
 
-Avec deux morceaux chargés, le mixage de l’écran du morceau commence par une
-tranche par morceau, le morceau ouvert (A) d’abord : son nom, un fader, un
-vumètre et muet. Le fader règle le niveau de ce morceau dans l’ensemble avant
-le crossfader, et le crossfader est sous les deux tranches. Ils appartiennent
-à l’ensemble, pas aux morceaux, donc ils ne sont pas sauvés dans le fichier du
-morceau. La sortie principale et les insertions de chaque morceau restent dans
-son propre mixage. S’il ne reste qu’un morceau et que son fader n’est pas à
-0 dB ou qu’il est muet, sa tranche reste pour que vous puissiez le remettre.
+Avec deux morceaux chargés, le mixage commence par une tranche par morceau, le
+morceau ouvert (A) d’abord : son nom, un fader, un vumètre et muet. Le fader
+règle le niveau de ce morceau dans l’ensemble avant le crossfader, et le
+crossfader est sous les deux tranches, avec **enr.** dessous pour enregistrer
+le set (voir Importer et exporter). Ils appartiennent à l’ensemble, pas aux
+morceaux, donc ils ne sont pas sauvés dans le fichier du morceau. La sortie
+principale et les insertions de chaque morceau restent dans son propre mixage.
+S’il ne reste qu’un morceau et que son fader n’est pas à 0 dB ou qu’il est
+muet, ou que le set s’enregistre, sa tranche reste.
 
 Dans le panneau latéral de l’éditeur, sur un téléphone tenu à l’horizontale ou
 sur un Steam Deck, le mixage est une rangée par piste : son nom, muet et solo,
 et son fader en travers. Touchez un nom pour afficher la tranche entière de la
-piste à côté du mixage, et touchez-le encore pour la ranger.
+piste à côté du mixage, et touchez-le encore pour la ranger. Avec deux morceaux
+chargés, une rangée par morceau, le crossfader et **enr.** viennent d’abord.
 
 ## Jeu
 
@@ -185,7 +187,10 @@ Touchez-le pour passer d’un groupe à l’autre.
 Avec deux morceaux chargés, **sur tout** agit sur la sortie des deux, après
 les faders des morceaux et le crossfader. Touchez-le pour passer à chaque
 morceau (par son nom), puis aux groupes de chacun (**A: batterie**,
-**B: basse**). Avec un seul morceau, ils sonnent comme avant.
+**B: basse**). Avec un seul morceau, ils sonnent comme avant. Sur un morceau ou
+l’un de ses groupes, **tenir** et **pad** montrent les réglages de ce morceau,
+comme la durée de l’arrêt et l’écho, et les changent là. Ce qui est verrouillé
+suit quand vous touchez **sur tout**.
 
 Si vous enregistrez, tout ce que vous faites sur **tenir** et **pad** est
 enregistré comme automatisation dans le clip de la dernière piste ouverte.

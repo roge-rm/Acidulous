@@ -266,6 +266,12 @@ class Engine : public Rack::ModifiedNoteSink {
     /** The set's output peak since the last read, after the crossfader and set limiter. Any thread. */
     float readSetPeak() { return setPeakHold.exchange(0.0f, std::memory_order_relaxed); }
     std::atomic<float> setPeakHold{0.0f};
+    /**
+     * Records what's heard: the set's output after the set limiter, every
+     * block the device plays, through song changes and stops. Not fed by
+     * offline renders.
+     */
+    Capture setRecorder;
 
     // --- Freeze ---------------------------------------------------------------
     /** What freezeRender made: the clip and its ring-out, and how it was timed. */

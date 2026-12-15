@@ -195,4 +195,11 @@
     <string name="sets_into_overlap">chevauchement de %s</string>
     <string name="queue_transpose">transposer</string>
     <string name="sets_skipped">Impossible d’ouvrir %s, sauté</string>
+    <!-- Recording the set's output, as heard, to one file. -->
+    <string name="set_record">Enregistrer le set</string>
+    <string name="set_record_stop">Arrêter l\'enregistrement du set</string>
+    <string name="set_record_short">enr.</string>
+    <string name="set_recorded">Set enregistré</string>
+    <string name="set_record_failed">Impossible d\'enregistrer le set : %s</string>
+    <string name="set_record_gap">Le stockage n\'a pas suivi, il manque des passages de l\'enregistrement.</string>
 </resources>

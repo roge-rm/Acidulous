@@ -7,6 +7,7 @@
 //
 //   deck_test [seconds]
 #include <engine/core/Constants.h>
+#include <engine/core/Settings.h>
 #include <engine/effect/EffectRegistry.h>
 #include <engine/machine/MachineRegistry.h>
 #include <engine/rack/Engine.h>
@@ -20,6 +21,9 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#include <chrono>
+#include <thread>
+#include <unistd.h>
 #include <vector>
 #include <xmmintrin.h>
 
@@ -715,6 +719,172 @@ DropOpen dropOpen() {
     return r;
 }
 
+
+/** The samples of a float WAV, or empty if it isn't one. */
+std::vector<float> readFloatWav(const std::string &path) {
+    std::vector<float> out;
+    FILE *f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr) return out;
+    char riff[12];
+    if (std::fread(riff, 1, 12, f) != 12 || std::memcmp(riff, "RIFF", 4) != 0) { std::fclose(f); return out; }
+    bool isFloat = false;
+    char id[4];
+    uint32_t size = 0;
+    while (std::fread(id, 1, 4, f) == 4 && std::fread(&size, 4, 1, f) == 1) {
+        if (std::memcmp(id, "fmt ", 4) == 0) {
+            std::vector<uint8_t> fmt(size);
+            if (std::fread(fmt.data(), 1, size, f) != size) break;
+            uint16_t tag = 0, bits = 0;
+            std::memcpy(&tag, fmt.data(), 2);
+            std::memcpy(&bits, fmt.data() + 14, 2);
+            isFloat = (tag == 3 || tag == 0xFFFE) && bits == 32;
+        } else if (std::memcmp(id, "data", 4) == 0) {
+            if (!isFloat) break;
+            out.resize(size / 4);
+            if (std::fread(out.data(), 4, out.size(), f) != out.size()) out.clear();
+            break;
+        } else {
+            std::fseek(f, size + (size & 1), SEEK_CUR);
+        }
+    }
+    std::fclose(f);
+    return out;
+}
+
+struct SetRecordResult {
+    std::vector<float> heard, file;
+    bool changed = false, stoppedAndStarted = false, gap = false;
+    int64_t frames = 0;
+};
+
+/**
+ * Records the set while deck 0's song changes straight into deck 1's, then a
+ * stop and a start: the file is the set's output as rendered.
+ */
+SetRecordResult setRecordingAcrossChange() {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    e.decks[1].songTempo.store(100.0f);
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    e.setFollow(1, 0, 0, 0);
+
+    SetRecordResult r;
+    const int32_t bitsWere = EngineSettings::get().recordBits.load();
+    EngineSettings::get().recordBits.store(32); // floats, so the file can be compared to the bit
+    const std::string path = "/tmp/deck_test_set_" + std::to_string(static_cast<long>(getpid())) + ".wav";
+    std::string error;
+    if (!e.setRecorder.start(path, kSampleRate, Capture::FromMaster, error)) {
+        std::printf("  set recording: %s\n", error.c_str());
+        EngineSettings::get().recordBits.store(bitsWere);
+        unmountAll(e);
+        return r;
+    }
+    auto block = [&] {
+        e.renderBlock(nullptr, scratch);
+        r.heard.insert(r.heard.end(), scratch, scratch + kBlockFrames * 2);
+        // Faster than real time, so let the writer keep up as a device would.
+        while (e.setRecorder.pushed() - e.setRecorder.frames() > kSampleRate)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    };
+    for (int32_t b = 0; b < 64; ++b) block(); // stopped: silence is recorded too
+    e.decks[0].transport.requestPlay(0);
+    int64_t origin = -1;
+    for (int32_t b = 0; b < 40000; ++b) {
+        block();
+        if (origin < 0 && e.deckPlaying(1)) origin = -e.decks[1].scheduler.songTickOffset();
+        if (origin >= 0 && e.clock.blockStart() > origin + kBar) break;
+    }
+    r.changed = origin >= 0 && e.openDeck == 1;
+    e.decks[e.openDeck].transport.requestStop();
+    for (int32_t b = 0; b < 200; ++b) block();
+    const bool stopped = !e.deckPlaying(e.openDeck);
+    e.decks[e.openDeck].transport.requestPlay(0);
+    for (int32_t b = 0; b < 400; ++b) block();
+    r.stoppedAndStarted = stopped && e.deckPlaying(e.openDeck);
+    e.setRecorder.stop();
+    r.gap = e.setRecorder.overflowed();
+    r.frames = e.setRecorder.pushed();
+    r.file = readFloatWav(path);
+    std::remove(path.c_str());
+    EngineSettings::get().recordBits.store(bitsWere);
+    unmountAll(e);
+    return r;
+}
+
+struct LatchMove {
+    bool keptOnRetarget = false;
+    bool movedParams = false;
+    float worstA = 1.0f, worstB = 1.0f, peakB = 0.0f;
+};
+
+/**
+ * A low kill and the pad latched on the set (deck 0's perform effects on the
+ * set's output). The target moves to song A, which keeps them held, then to
+ * song B, as the app moves them: let go on deck 0, the same held on deck 1.
+ * After that each deck sounds as if B had held them all along.
+ */
+LatchMove moveLatch(int32_t blocks) {
+    auto run = [&](bool move, std::vector<float> &outA, std::vector<float> &outB, LatchMove *m) {
+        auto engine = std::make_unique<Engine>();
+        Engine &e = *engine;
+        e.wakeFloorUs = 0;
+        std::vector<std::shared_ptr<const Clip>> keep;
+        mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+        mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+        e.landMounts();
+        float scratch[kBlockFrames * 2];
+        e.panicFlag.store(true, std::memory_order_release);
+        e.renderBlock(nullptr, scratch);
+        if (move) {
+            e.setPerformDeck.store(0);
+            holdPerform(e.decks[0].master.perform.params());
+        } else {
+            holdPerform(e.decks[1].master.perform.params());
+        }
+        e.decks[0].transport.requestPlay(0);
+        e.decks[1].transport.requestPlay(0);
+        ParamSet &p0 = e.decks[0].master.perform.params();
+        ParamSet &p1 = e.decks[1].master.perform.params();
+        for (int32_t b = 0; b < blocks; ++b) {
+            if (move && b == blocks / 8) e.setPerformDeck.store(-1); // the set to song A: same effects, own master
+            if (move && b == blocks / 8 + 16 && m != nullptr)
+                m->keptOnRetarget = p0.get(p0.indexOf("killlow")) > 0.5f;
+            if (move && b == blocks / 4) {
+                // Song A to song B: let go on A, hold the same on B.
+                set(p0, "killlow", 0.0f);
+                set(p0, "x", 0.5f);
+                holdPerform(p1);
+            }
+            e.renderBlock(nullptr, scratch);
+            outA.insert(outA.end(), e.decks[0].out, e.decks[0].out + kBlockFrames * 2);
+            outB.insert(outB.end(), e.decks[1].out, e.decks[1].out + kBlockFrames * 2);
+        }
+        if (move && m != nullptr)
+            m->movedParams = p0.get(p0.indexOf("killlow")) < 0.5f && p1.get(p1.indexOf("killlow")) > 0.5f;
+        unmountAll(e);
+    };
+    LatchMove m;
+    std::vector<float> refA, refB, a, b;
+    run(false, refA, refB, nullptr);
+    run(true, a, b, &m);
+    // From half way, long after the move, for the filters to settle.
+    const size_t from = refA.size() / 2;
+    m.worstA = m.worstB = 0.0f;
+    for (size_t i = from; i < refA.size() && i < a.size(); ++i) {
+        m.worstA = std::fmax(m.worstA, std::fabs(a[i] - refA[i]));
+        m.worstB = std::fmax(m.worstB, std::fabs(b[i] - refB[i]));
+        m.peakB = std::fmax(m.peakB, std::fabs(refB[i]));
+    }
+    return m;
+}
+
 #ifndef DECK_TEST_NO_MAIN
 int main(int argc, char **argv) {
     _mm_setcsr(_mm_getcsr() | 0x8040);
@@ -921,6 +1091,23 @@ int main(int argc, char **argv) {
         check(r.openMoved && r.clickMoved, "dropping the open song makes the other deck open, the click with it");
         check(r.oldStopped && r.clicksAfter, "the click goes on with the new open song once the dropped one stops");
         check(r.recordedOnNew, "after a drop of the open song recording takes the new open song's tracks");
+    }
+
+    {
+        const SetRecordResult r = setRecordingAcrossChange();
+        std::printf("  set recording: %lld frames, %zu in the file, %zu heard\n", static_cast<long long>(r.frames),
+                    r.file.size() / 2, r.heard.size() / 2);
+        check(r.changed && r.stoppedAndStarted, "the recorded set changes song, stops and starts again");
+        check(!r.gap && !r.file.empty() && r.file.size() == r.heard.size() &&
+                  std::memcmp(r.file.data(), r.heard.data(), r.file.size() * sizeof(float)) == 0,
+              "set recording across a song change is the set's output to the sample");
+    }
+    {
+        const LatchMove m = moveLatch(blocks);
+        std::printf("  latch move: worst difference A %g, B %g, B peak %.4f\n", m.worstA, m.worstB, m.peakB);
+        check(m.keptOnRetarget, "moving the target from the set to the song keeps latched effects held");
+        check(m.movedParams && m.worstA < 1e-4f && m.worstB < 1e-4f && m.peakB > 0.01f,
+              "latched effects moved to the other song sound there and leave the first");
     }
 
     std::printf("%s\n", failures == 0 ? "PASS deck" : "FAIL deck");

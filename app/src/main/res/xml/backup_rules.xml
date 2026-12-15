@@ -3,7 +3,8 @@
     What Android's backup keeps, below Android 12 (data_extraction_rules.xml
     says the same from 12 up).
 
-    The songs, the sets, the working session, patches, tunings and the app's settings -
+    The songs, the sets, the working session (with the queued song, the set's
+    mix and the running set), patches, tunings and the app's settings -
     the things that are yours and small. Not the samples: a backup over its
     25 MB allowance is skipped whole, and one long recording would cost every
     song with it. Not the freeze renders or anything in the cache, which are
@@ -14,6 +15,9 @@
     <include domain="file" path="user/songs" />
     <include domain="file" path="user/sets" />
     <include domain="file" path="user/session.json" />
+    <include domain="file" path="user/queued.json" />
+    <include domain="file" path="user/mix.json" />
+    <include domain="file" path="user/set.json" />
     <include domain="file" path="user/patches" />
     <include domain="file" path="user/tunings" />
     <include domain="sharedpref" path="." />

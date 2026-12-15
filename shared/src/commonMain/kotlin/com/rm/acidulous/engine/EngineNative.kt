@@ -51,6 +51,12 @@ internal expect object EngineNative {
     fun nativeCaptureOverflowed(): Boolean
     fun nativeCaptureDeaf(): Boolean
     fun nativeCapturedFrames(): Long
+    fun nativeStartSetRecording(path: String): String
+    fun nativeStopSetRecording()
+    fun nativeSetRecording(): Boolean
+    fun nativeSetRecordedFrames(): Long
+    fun nativeSetRecordedPeak(): Float
+    fun nativeSetRecordingGap(): Boolean
     fun nativeRoomTone(on: Boolean, levelDb: Float)
     fun nativeRoomSweepStart(seconds: Float, repeats: Int, levelDb: Float): String
     fun nativeRoomSweepStop()

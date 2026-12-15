@@ -608,6 +608,10 @@ fun MainScreen(
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_songs)) }, onClick = { fileMenu = false; dialog = Dialog.Songs })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.queue_menu)) }, onClick = { fileMenu = false; dialog = Dialog.QueueSong })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.sets_menu)) }, onClick = { fileMenu = false; dialog = Dialog.Sets })
+                        DropdownMenuItem(
+                            text = { Text(stringResource(if (SetRecorder.recording) Res.string.set_record_stop else Res.string.set_record)) },
+                            onClick = { fileMenu = false; SetRecorder.toggle() },
+                        )
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_import)) }, onClick = { fileMenu = false; onImport() })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_export)) }, onClick = { fileMenu = false; onExport() })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_share_song)) }, onClick = { fileMenu = false; onShareSong() })

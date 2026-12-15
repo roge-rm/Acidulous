@@ -359,6 +359,32 @@ class SongQueue(
         return performTargets(playingDeck, main?.song?.master?.groups?.size ?: 0, otherSong?.master?.groups?.size ?: 0)
     }
 
+    /**
+     * The song the perform pages reach when played from app deck [played]
+     * (0 the open song, 1 the other): its effects get the held controls and
+     * its settings (stop length, echo and the rest) are the ones shown. The
+     * played song's own, unless two songs are loaded and the target is a song
+     * or one of its groups.
+     */
+    fun performDeckFor(played: Int): Int {
+        val t = performTarget
+        return if (!twoSongs || t.onSet || played < 0) played else if (t.deck == playingDeck) 0 else 1
+    }
+
+    /** The song whose perform settings show when played from [played]: see [performDeckFor]. */
+    fun performSongFor(played: Int, playedSong: Song): Song = when (performDeckFor(played)) {
+        played -> playedSong
+        0 -> main?.song ?: playedSong
+        else -> otherSong ?: playedSong
+    }
+
+    /** The editor those settings change in, null for a song playing out, which can't be edited. */
+    fun performEditorFor(played: Int, playedEditor: SongEditor): SongEditor? = when (performDeckFor(played)) {
+        played -> playedEditor
+        0 -> main
+        else -> queued?.editor
+    }
+
     /** "on all": the next place the perform effects run. */
     fun nextPerformTarget() {
         val all = performTargets()

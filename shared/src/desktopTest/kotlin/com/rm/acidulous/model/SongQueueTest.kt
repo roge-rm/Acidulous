@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -465,6 +466,44 @@ class SongQueueTest {
 
         // With the open song on engine deck 1, A is deck 1.
         assertEquals(listOf(PerformTarget(), PerformTarget(1), PerformTarget(0), PerformTarget(1, 1)), performTargets(1, 1, 0))
+    }
+
+    @Test
+    fun holdAndPadShowTheTargetSongsSettings() = withSongFile { dir, read ->
+        fun withStop(song: Song, stop: Int) = song.copy(master = song.master.copy(perform = song.master.perform.copy(stopLen = stop)))
+        fun grouped(song: Song) = song.copy(master = song.master.copy(groups = listOf(MixGroup(name = "drums"))))
+        songFile(dir, withStop(grouped(Fixtures.song()), 2).copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(withStop(Fixtures.song(), 1).copy(name = "Open")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        val open = main.song
+        // One song: its own settings.
+        assertEquals(0, queue.performDeckFor(0))
+        assertSame(open, queue.performSongFor(0, open))
+
+        runBlocking { queue.queue("Next") }
+        val next = queue.queued!!.editor
+        // On the set, the played song's own.
+        assertEquals(1, queue.performSongFor(0, open).master.perform.stopLen)
+        assertSame(main, queue.performEditorFor(0, main))
+        // On B, played from A: B's settings and editor.
+        queue.nextPerformTarget()
+        queue.nextPerformTarget()
+        assertEquals(PerformTarget(1), queue.performTarget)
+        assertEquals(1, queue.performDeckFor(0))
+        assertEquals(2, queue.performSongFor(0, open).master.perform.stopLen)
+        assertSame(next, queue.performEditorFor(0, main))
+        // On B's group, the same song.
+        queue.nextPerformTarget()
+        assertEquals(PerformTarget(1, 1), queue.performTarget)
+        assertEquals(2, queue.performSongFor(0, open).master.perform.stopLen)
+        // On A, played from B: A's.
+        queue.nextPerformTarget()
+        queue.nextPerformTarget()
+        assertEquals(PerformTarget(0), queue.performTarget)
+        assertEquals(0, queue.performDeckFor(1))
+        assertEquals(1, queue.performSongFor(1, next.song).master.perform.stopLen)
+        assertSame(main, queue.performEditorFor(1, next))
     }
 
     @Test

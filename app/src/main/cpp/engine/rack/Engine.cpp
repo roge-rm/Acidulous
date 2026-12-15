@@ -966,6 +966,7 @@ void Engine::renderBlock(const float *in, float *out) {
         for (int32_t i = 0; i < kBlockFrames * 2; ++i) peak = std::fmax(peak, std::fabs(out[i]));
         if (peak > setPeakHold.load(std::memory_order_relaxed)) setPeakHold.store(peak, std::memory_order_relaxed);
     }
+    if (!hostAside) setRecorder.push(out, kBlockFrames);
 
     const auto tMaster = std::chrono::steady_clock::now();
 

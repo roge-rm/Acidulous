@@ -175,6 +175,8 @@ fun main(args: Array<String>) {
         // Quit on a Mac. The session's last edits are saved first.
         fun quit() {
             com.rm.acidulous.OnQuit.run()
+            // A set recording's file is only whole once it's stopped.
+            com.rm.acidulous.ui.SetRecorder.stop()
             MidiHub.clearPads()
             MidiHub.releaseLaunchpad()
             exitApplication()

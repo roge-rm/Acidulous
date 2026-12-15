@@ -812,6 +812,16 @@ object NativeEngine {
     /** True once an input capture has run with nothing arriving at all. */
     val captureDeaf: Boolean get() = EngineNative.nativeCaptureDeaf()
 
+    /** Records the set's output, as heard, to [path] until stopped. Returns "" or an error. */
+    fun startSetRecording(path: String): String = EngineNative.nativeStartSetRecording(path)
+    fun stopSetRecording() = EngineNative.nativeStopSetRecording()
+    val setRecording: Boolean get() = EngineNative.nativeSetRecording()
+    /** Frames recorded so far; once stopped, the file's length. */
+    val setRecordedFrames: Long get() = EngineNative.nativeSetRecordedFrames()
+    val setRecordedPeak: Float get() = EngineNative.nativeSetRecordedPeak()
+    /** The disk fell behind and part of the set recording was lost. */
+    val setRecordingGap: Boolean get() = EngineNative.nativeSetRecordingGap()
+
     /**
      * Flatten one Bias cell's four lanes into one file: a comp.
      *

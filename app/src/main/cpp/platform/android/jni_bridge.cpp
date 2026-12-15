@@ -385,6 +385,35 @@ Java_com_rm_acidulous_engine_EngineNative_nativeCaptureOverflowed(JNIEnv *, jobj
     return host().captureOverflowed() ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeStartSetRecording(JNIEnv *env, jobject, jstring path) {
+    const char *chars = env->GetStringUTFChars(path, nullptr);
+    const std::string result = host().startSetRecording(chars ? chars : "");
+    if (chars) env->ReleaseStringUTFChars(path, chars);
+    return env->NewStringUTF(result.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeStopSetRecording(JNIEnv *, jobject) { host().stopSetRecording(); }
+
+JNIEXPORT jboolean JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetRecording(JNIEnv *, jobject) {
+    return host().setRecording() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordedFrames(JNIEnv *, jobject) {
+    return static_cast<jlong>(host().setRecordedFrames());
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordedPeak(JNIEnv *, jobject) { return host().setRecordedPeak(); }
+
+JNIEXPORT jboolean JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordingGap(JNIEnv *, jobject) {
+    return host().setRecordingGap() ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_rm_acidulous_engine_EngineNative_nativeCaptureDeaf(JNIEnv *, jobject) {
     return host().captureDeaf() ? JNI_TRUE : JNI_FALSE;

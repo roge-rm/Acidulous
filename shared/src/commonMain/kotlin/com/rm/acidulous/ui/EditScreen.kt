@@ -1112,6 +1112,7 @@ fun EditScreen(
             if (body) MixerPanel(
                 song, editor, rackPeaks, masterPeak, clickOn, onClick, Modifier.fillMaxWidth().padding(top = 4.dp).then(band),
                 openStrip = mixerStrip, onOpenStrip = if (landscape) ({ mixerStrip = it }) else null,
+                setStrips = true,
             )
         }
         else TrackMachinePanel(

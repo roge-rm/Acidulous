@@ -93,14 +93,13 @@ void MasterBus::process(Rack *racks, int32_t rackCount, float *out, int32_t fram
 
     // Where the performance effects run this block. A group with nothing
     // routed into it falls back to the whole mix. Switching between them
-    // releases and starts clean, or a repeat caught on the drums would keep
-    // playing over the whole song.
+    // starts clean, or a repeat caught on the drums would keep playing over
+    // the whole song. What's held stays held and starts again in the new place.
     const int32_t wanted = perform.wantedGroup();
     const int32_t performOn = performElsewhere                                         ? -2
                               : wanted >= 0 && wanted < kGroupSlots && groupUsed[wanted] ? wanted
                                                                                          : -1;
     if (performOn != performWas) {
-        perform.release();
         perform.reset();
         performWas = performOn;
     }
