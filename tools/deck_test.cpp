@@ -19,6 +19,7 @@
 #include <cstring>
 #include <algorithm>
 #include <memory>
+#include <string>
 #include <vector>
 #include <xmmintrin.h>
 
@@ -508,6 +509,123 @@ bool gapClicks(int64_t songEnd) {
 }
 
 // deck_link_test.cpp includes this file for its helpers, without its main.
+
+/** Frees what an engine of these tests mounted. */
+void unmountAll(Engine &e) {
+    for (Rack &rack : e.racks) {
+        for (int32_t s = 0; s < kEffectSlots; ++s) delete rack.swapEffect(s, nullptr);
+        delete rack.swapMachine(nullptr);
+    }
+    for (Engine::Deck &deck : e.decks) {
+        for (int32_t s = 0; s < kMasterInsertSlots; ++s) delete deck.master.swapInsert(s, nullptr);
+        delete deck.scheduler.swapSnapshot(nullptr);
+    }
+}
+
+struct FreezeResult {
+    std::string error;
+    Engine::FreezeRender render;
+    bool otherStillPlaying = false;
+};
+
+/**
+ * Freezes track 2 (its compressor keyed from track 0) in scene 1 of the song
+ * on deck [deck]. [both] loads the song on both decks; [openDeck] makes that
+ * deck the open one first, as after a change; [otherPlaying] has the other
+ * deck playing, which the freeze must refuse.
+ */
+FreezeResult freezeOn(int32_t deck, bool both, int32_t openDeck = 0, bool otherPlaying = false) {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (d != deck && !both) continue;
+        mountSong(e, d); e.landMounts(); mountSnapshot(e, d, keep);
+    }
+    e.landMounts();
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    if (openDeck != 0) {
+        e.setLeadDeck(openDeck);
+        e.renderBlock(nullptr, scratch);
+        e.renderBlock(nullptr, scratch);
+        if (e.openDeck != openDeck) { unmountAll(e); return FreezeResult{"the open deck didn't move", {}, false}; }
+    }
+    const int32_t other = 1 - deck;
+    if (otherPlaying) {
+        e.decks[other].transport.requestPlay(0);
+        for (int32_t b = 0; b < 8; ++b) e.renderBlock(nullptr, scratch);
+    }
+    FreezeResult r;
+    r.error = e.freezeRender(deck * kRackCount + 2, 1, 2.0f, r.render);
+    if (otherPlaying) {
+        e.renderBlock(nullptr, scratch);
+        r.otherStillPlaying = e.deckPlaying(other);
+    }
+    unmountAll(e);
+    return r;
+}
+
+bool sameRender(const Engine::FreezeRender &a, const Engine::FreezeRender &b) {
+    return a.clipFrames == b.clipFrames && a.ticks == b.ticks && a.bpm == b.bpm && a.left.size() == b.left.size() &&
+           a.right.size() == b.right.size() && !a.left.empty() &&
+           std::memcmp(a.left.data(), b.left.data(), a.left.size() * sizeof(float)) == 0 &&
+           std::memcmp(a.right.data(), b.right.data(), a.right.size() * sizeof(float)) == 0;
+}
+
+struct DropResult {
+    int64_t expected = -1; // the tick the clips should stop on
+    int64_t stopped[kTracks] = {};
+    bool allStopped = false, stillRolling = false, late = false;
+};
+
+/**
+ * Deck 1 in clip mode with q: a beat plays scene 1, then is dropped a bar
+ * and a quarter in: on the next line, or at the end of the loop.
+ */
+DropResult drop(int32_t mode) {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    Transport &t = e.decks[1].transport;
+    t.setLauncher(true);
+    t.setLaunchQuantise(kPPQN);
+    t.launchScene(1);
+    t.requestPlay(0);
+    const Launcher &l = e.decks[1].scheduler.launchState();
+    while (e.clock.blockEnd() < kBar + kBar / 4) e.renderBlock(nullptr, scratch);
+    DropResult r;
+    t.requestDrop(mode);
+    e.renderBlock(nullptr, scratch);
+    // The request is taken at the start of the block just rendered.
+    const int64_t at = e.clock.blockStart();
+    if (mode == Transport::kDropLine) {
+        r.expected = (at + kPPQN - 1) / kPPQN * kPPQN;
+    } else {
+        const int64_t cycle = l.cycle(0), origin = l.origin(0);
+        r.expected = origin + ((at - origin) / cycle + 1) * cycle;
+    }
+    for (int32_t b = 0; b < 4000 && l.anyPlaying(); ++b) {
+        e.renderBlock(nullptr, scratch);
+        for (int32_t rack = 0; rack < kTracks; ++rack) {
+            if (l.playing(rack)) r.late = r.late || e.clock.blockEnd() > r.expected + 1;
+        }
+    }
+    r.allStopped = !l.anyPlaying() && !l.anyPending();
+    for (int32_t rack = 0; rack < kTracks; ++rack) r.stopped[rack] = l.origin(rack);
+    r.stillRolling = e.deckPlaying(1);
+    unmountAll(e);
+    return r;
+}
+
 #ifndef DECK_TEST_NO_MAIN
 int main(int argc, char **argv) {
     _mm_setcsr(_mm_getcsr() | 0x8040);
@@ -618,6 +736,30 @@ int main(int argc, char **argv) {
 
     setTransport(songEnd);
     check(gapClicks(songEnd), "the click keeps the bars going through a gap, then counts deck 1's");
+
+    {
+        const FreezeResult a = freezeOn(0, false), b = freezeOn(1, false), c = freezeOn(1, true, 1);
+        std::printf("  freeze: %s / %s / %s, %lld frames + %lld tail at %.1f bpm\n", a.error.c_str(), b.error.c_str(),
+                    c.error.c_str(), static_cast<long long>(a.render.clipFrames),
+                    static_cast<long long>(a.render.left.size()) - static_cast<long long>(a.render.clipFrames), a.render.bpm);
+        float peak = 0.0f;
+        for (float v : a.render.left) peak = std::fmax(peak, std::fabs(v));
+        check(a.error.empty() && peak > 0.001f, "a freeze on deck 0 renders the clip");
+        check(b.error.empty() && sameRender(a.render, b.render), "the same freeze on deck 1 matches deck 0's to the bit");
+        check(c.error.empty() && sameRender(a.render, c.render), "and with both songs loaded and deck 1 open, as after a change");
+        const FreezeResult busy = freezeOn(1, true, 0, true);
+        check(!busy.error.empty() && busy.render.left.empty() && busy.otherStillPlaying,
+              "a freeze while the other song plays is refused and leaves it playing");
+    }
+    for (const int32_t mode : {Transport::kDropLine, Transport::kDropLoop}) {
+        const DropResult r = drop(mode);
+        bool all = r.allStopped && !r.late;
+        for (int64_t at : r.stopped) all = all && at == r.expected;
+        std::printf("  drop %s: expected %lld, track 0 stopped on %lld\n", mode == Transport::kDropLine ? "line" : "loop",
+                    static_cast<long long>(r.expected), static_cast<long long>(r.stopped[0]));
+        check(all && r.stillRolling, mode == Transport::kDropLine ? "a drop on the next line stops every clip on that line"
+                                                                  : "a drop at the end of the loop stops every clip at its loop's end");
+    }
 
     std::printf("%s\n", failures == 0 ? "PASS deck" : "FAIL deck");
     return failures == 0 ? 0 : 1;

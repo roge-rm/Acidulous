@@ -259,6 +259,9 @@ private fun async_nativeMeasureLoudness(arena: Int, tailSeconds: Float, startSce
 private fun raw_nativeSetRenderGain(env: Int, db: Float): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRenderGain(env, 0, db)")
 
+private fun raw_nativeSetRenderDeck(env: Int, deck: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRenderDeck(env, 0, deck)")
+
 private fun raw_nativeLoudness(env: Int): Int =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeLoudness(env, 0)")
 
@@ -654,6 +657,9 @@ private fun raw_nativeDeckLaunchScene(env: Int, deck: Int, sceneId: Long): Unit 
 
 private fun raw_nativeDeckStopAllClips(env: Int, deck: Int): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckStopAllClips(env, 0, deck)")
+
+private fun raw_nativeDeckDrop(env: Int, deck: Int, mode: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckDrop(env, 0, deck, mode)")
 
 private fun raw_nativeDeckLaunchStates(env: Int, deck: Int, out: Int): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckLaunchStates(env, 0, deck, out)")
@@ -1350,6 +1356,11 @@ internal actual object EngineNative {
 
     actual fun nativeSetRenderGain(db: Float) {
         raw_nativeSetRenderGain(Jni.env, db)
+        Jni.release()
+    }
+
+    actual fun nativeSetRenderDeck(deck: Int) {
+        raw_nativeSetRenderDeck(Jni.env, deck)
         Jni.release()
     }
 
@@ -2285,6 +2296,11 @@ internal actual object EngineNative {
 
     actual fun nativeDeckStopAllClips(deck: Int) {
         raw_nativeDeckStopAllClips(Jni.env, deck)
+        Jni.release()
+    }
+
+    actual fun nativeDeckDrop(deck: Int, mode: Int) {
+        raw_nativeDeckDrop(Jni.env, deck, mode)
         Jni.release()
     }
 

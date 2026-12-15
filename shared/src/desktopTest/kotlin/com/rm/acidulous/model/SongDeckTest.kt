@@ -39,6 +39,8 @@ class SongDeckTest {
         override fun launchScene(deck: Int, sceneId: Long) {}
         override fun cancelLaunch(deck: Int, track: Int) {}
         override fun start(deck: Int) {}
+        override fun drop(deck: Int, at: DropAt) {}
+        override fun clipsSounding(deck: Int): Boolean = false
     }
 
     private class Setup(val queue: SongQueue, val main: SongEditor, val q: QueuedSong, val decks: Decks)
@@ -95,6 +97,18 @@ class SongDeckTest {
         // Master, sends and groups go to the base rack, so the queued deck's master.
         assertEquals(s.q.deck * SongDeck.DECK_RACKS, SongDeck.engineRack(f.base, open))
         assertEquals(SongDeck.NO_RACK, f.rack(SongDeck.DECK_RACKS))
+    }
+
+    @Test
+    fun aFreezeAfterAChangeRendersEachSongOnItsOwnDeck() = bothWays { s ->
+        val open = s.queue.playingDeck
+        // Freeze renders base + track of the song's deck, which the engine maps to that song's racks.
+        for (deck in listOf(s.queue.openDeck, s.queue.focusedDeck)) {
+            val song = deck.editor!!.song
+            val t = Freeze.Target(2, song.scenes.first().id)
+            val engineDeck = if (deck.queued) s.q.deck else open
+            assertEquals(engineDeck * SongDeck.DECK_RACKS + 2, SongDeck.engineRack(deck.base + t.track, open))
+        }
     }
 
     @Test

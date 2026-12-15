@@ -256,10 +256,11 @@ object Freeze {
     /**
      * Renders one clip. It blocks and takes the audio stream down while it
      * runs, so call it from a worker with the transport stopped. Returns the
-     * record to store on the clip, or null with the reason logged.
+     * record to store on the clip, or null with the reason logged. [base]
+     * is the song's first app rack (see SongDeck).
      */
     @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
-    suspend fun render(song: Song, target: Target): Frozen? {
+    suspend fun render(song: Song, target: Target, base: Int = 0): Frozen? {
         val track = song.tracks.getOrNull(target.track) ?: return null
         val scene = song.scenes.firstOrNull { it.id == target.sceneId } ?: return null
         val clip = track.clips[scene.id] ?: return null
@@ -269,7 +270,7 @@ object Freeze {
         val stamp = kotlin.uuid.Uuid.random().toString().substring(0, 6)
         val file = File(EngineAssets.freezeRoot(), "${track.id}__${scene.id}__$stamp.wav")
         return when (
-            val r = NativeEngine.freezeClip(target.track, scene.engineId, file.absolutePath, TAIL_CAP_SECONDS)
+            val r = NativeEngine.freezeClip(base + target.track, scene.engineId, file.absolutePath, TAIL_CAP_SECONDS)
         ) {
             is NativeEngine.FreezeResult.Ok ->
                 Frozen(file.name, r.bpm, r.ticks, r.frames, r.peak, voiceOf(track), r.tail, contentOf(song, track, clip)).also {

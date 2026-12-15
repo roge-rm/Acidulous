@@ -1039,6 +1039,9 @@ JNIEXPORT void JNICALL
 Java_com_rm_acidulous_engine_EngineNative_nativeSetRenderGain(JNIEnv *, jobject, jfloat db) { host().setRenderGain(db); }
 
 JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetRenderDeck(JNIEnv *, jobject, jint deck) { host().setRenderDeck(deck); }
+
+JNIEXPORT void JNICALL
 Java_com_rm_acidulous_engine_EngineNative_nativeSetCountInBars(JNIEnv *, jobject, jint bars) {
     host().setCountInBars(bars);
 }
@@ -1489,6 +1492,11 @@ Java_com_rm_acidulous_engine_EngineNative_nativeDeckLaunchScene(JNIEnv *, jobjec
 JNIEXPORT void JNICALL
 Java_com_rm_acidulous_engine_EngineNative_nativeDeckStopAllClips(JNIEnv *, jobject, jint deck) {
     host().stopAllClips(deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckDrop(JNIEnv *, jobject, jint deck, jint mode) {
+    host().dropClips(deck, mode);
 }
 
 JNIEXPORT void JNICALL

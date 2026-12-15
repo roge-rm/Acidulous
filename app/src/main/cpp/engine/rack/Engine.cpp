@@ -873,6 +873,8 @@ void Engine::renderBlock(const float *in, float *out) {
     // buffers, then the set mix through the crossfader. At the centre both
     // gains are exactly 1, so deck 0 alone is untouched.
     renderMaster(0, out, fades[0]);
+    // Kept as the other decks' are, for an export of deck 0's song alone.
+    std::memcpy(decks[0].out, out, sizeof(decks[0].out));
     {
         float peak = 0.0f;
         for (int32_t i = 0; i < kBlockFrames * 2; ++i) peak = std::fmax(peak, std::fabs(out[i]));
@@ -925,6 +927,11 @@ void Engine::renderBlock(const float *in, float *out) {
     } else {
         setLimiting = false;
     }
+    {
+        float peak = 0.0f;
+        for (int32_t i = 0; i < kBlockFrames * 2; ++i) peak = std::fmax(peak, std::fabs(out[i]));
+        if (peak > setPeakHold.load(std::memory_order_relaxed)) setPeakHold.store(peak, std::memory_order_relaxed);
+    }
 
     const auto tMaster = std::chrono::steady_clock::now();
 
@@ -958,11 +965,15 @@ void Engine::renderBlock(const float *in, float *out) {
         // at the top of the take. A stop while recording writes an end mark
         // instead, so the take ends where the song did.
         const int32_t armed = armedRack.load(std::memory_order_relaxed);
-        if (armed >= 0 && armed < kRackCount) {
-            if (playing && !counting) {
+        // The armed rack is an engine rack, on whichever deck its song is.
+        if (armed >= 0 && armed < kEngineRacks) {
+            const int32_t armedDeck = armed / kRackCount, track = armed % kRackCount;
+            const seq::SceneScheduler &sched = decks[armedDeck].scheduler;
+            const bool rolling = armedDeck == openDeck ? playing && !counting : decks[armedDeck].playing;
+            if (rolling) {
                 if (capture.overflowed()) marks.poison();
-                marks.observe(framesBefore, openNow.scheduler.rackSceneId(armed),
-                              openNow.scheduler.rackCycleTick(armed), openNow.scheduler.rackCycleTicks(armed),
+                marks.observe(framesBefore, sched.rackSceneId(track),
+                              sched.rackCycleTick(track), sched.rackCycleTicks(track),
                               clock.bpm(), clock.frameOffsetOfTick(clock.blockEnd(), kBlockFrames),
                               clock.samplesPerTickNow());
             } else {
@@ -1952,6 +1963,144 @@ void Engine::applyMount(const Mount &m) {
     default:
         break;
     }
+}
+
+std::string Engine::freezeRender(int32_t rack, int64_t sceneId, float tailSeconds, FreezeRender &out) {
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
+    const int32_t d = rack / kRackCount;
+    Deck &deck = decks[d];
+    if (deck.transport.isPlaying() || deckPlaying(d)) return "stop the transport first";
+    for (int32_t o = 0; o < kDeckCount; ++o) {
+        if (o != d && (decks[o].transport.isPlaying() || deckPlaying(o))) return "stop the other song first";
+    }
+    // A song or machine pushed just before this call can still be queued for
+    // the audio thread, so land it here, or the freeze would read the song
+    // before it.
+    landMounts();
+
+    int32_t sceneIdx = -1;
+    {
+        const auto live = readLive();
+        const seq::SongSnapshot *snap = deck.scheduler.snapshot();
+        if (snap == nullptr) return "no song";
+        sceneIdx = snap->indexOfScene(sceneId);
+        if (sceneIdx < 0) return "no such scene";
+        const seq::Clip *clip = snap->clipFor(rack - d * kRackCount, sceneIdx);
+        if (clip == nullptr) return "no clip there";
+        out.ticks = clip->lengthTicks();
+        if (out.ticks <= 0) return "that clip has no length";
+        if (racks[rack].currentMachine() == nullptr) return "that track has no machine";
+        const seq::SceneInfo &scene = snap->scenes[static_cast<size_t>(sceneIdx)];
+        const float songBpm = d == 0 ? clock.songTempoRequested() : deck.songTempo.load(std::memory_order_relaxed);
+        out.bpm = scene.bpmOverride > 0.0f ? scene.bpmOverride : songBpm;
+    }
+    const double perTick = static_cast<double>(kSampleRate) * 60.0 / (static_cast<double>(out.bpm) * kPPQN);
+    const int64_t clipFrames = static_cast<int64_t>(std::llround(static_cast<double>(out.ticks) * perTick));
+    if (clipFrames <= 0) return "that clip is too short to render";
+    const int64_t tailFrames = static_cast<int64_t>(std::max(0.0f, tailSeconds) * kSampleRate);
+    out.clipFrames = clipFrames;
+
+    seq::Transport &t = deck.transport;
+    const bool loopSongBefore = t.loopSong();
+    const bool loopSceneBefore = t.loopScene();
+    // This drives the scheduler through one scene by hand, so clip mode is
+    // turned off and restored afterwards.
+    const bool launcherBefore = t.launcherMode();
+    t.setLauncher(false);
+    t.setLoopSong(false);
+    t.setLoopScene(true); // stay in this scene for the whole render
+    t.requestStop();
+    float scratch[kBlockFrames * 2];
+    renderBlock(nullptr, scratch);
+
+    // Start clean, with nothing ringing from before.
+    //
+    // This resets by hand instead of through the panic flag, so everything a
+    // panic resets has to be done here too: the clip player's pass count and
+    // dice, the modifiers' step, and jumping every parameter to its value so
+    // nothing is still gliding. Without all of these a freeze isn't
+    // repeatable.
+    Rack &r = racks[rack];
+    r.allNotesOff();
+    r.clipPlayer.reset();
+    if (Machine *m = r.currentMachine()) {
+        m->reset();
+        m->params().jumpAll();
+    }
+    for (int32_t sl = 0; sl < kEffectSlots; ++sl) {
+        if (Effect *e = r.currentEffect(sl)) {
+            e->reset();
+            e->params().jumpAll();
+            e->resetMod();
+        }
+    }
+    for (int32_t sl = 0; sl < kInputModSlots; ++sl) {
+        if (r.currentInputMod(sl) != nullptr) r.currentInputMod(sl)->reset();
+    }
+
+    std::vector<float> &left = out.left, &right = out.right;
+    left.clear();
+    right.clear();
+    left.reserve(static_cast<size_t>(clipFrames + tailFrames));
+    right.reserve(static_cast<size_t>(clipFrames + tailFrames));
+
+    // No MIDI to hardware while rendering (see MidiOutQueue). After the clean
+    // start, so held notes get their note-offs first.
+    midiOut.hold(true);
+    r.tapDry = true;
+    t.requestPlay(sceneIdx);
+    for (int64_t done = 0; done < clipFrames;) {
+        renderBlock(nullptr, scratch);
+        const int64_t n = std::min<int64_t>(kBlockFrames, clipFrames - done);
+        left.insert(left.end(), r.dryL, r.dryL + n);
+        right.insert(right.end(), r.dryR, r.dryR + n);
+        done += n;
+    }
+
+    // Then the ring-out. Stop the transport first, since the scene is looping
+    // and would otherwise just play the clip again. Stopping sends note-offs,
+    // so voices release and effects ring on.
+    //
+    // It runs until the sound is below -80 dB for three blocks in a row (so a
+    // gap between echoes doesn't end it early), up to the requested length.
+    t.requestStop();
+    constexpr float kSilence = 1.0e-4f; // -80 dB
+    constexpr int32_t kQuietRun = 3;
+    int32_t quiet = 0;
+    for (int64_t done = 0; done < tailFrames && quiet < kQuietRun;) {
+        renderBlock(nullptr, scratch);
+        const int64_t n = std::min<int64_t>(kBlockFrames, tailFrames - done);
+        float loudest = 0.0f;
+        for (int64_t i = 0; i < n; ++i) {
+            loudest = std::max(loudest, std::max(std::fabs(r.dryL[i]), std::fabs(r.dryR[i])));
+        }
+        quiet = loudest < kSilence ? quiet + 1 : 0;
+        left.insert(left.end(), r.dryL, r.dryL + n);
+        right.insert(right.end(), r.dryR, r.dryR + n);
+        done += n;
+    }
+    // Drop the final quiet blocks, but always keep one, since a tail of 0
+    // frames marks an old-style freeze.
+    if (quiet >= kQuietRun) {
+        const size_t drop = static_cast<size_t>(kQuietRun - 1) * kBlockFrames;
+        if (left.size() >= drop + static_cast<size_t>(clipFrames) + kBlockFrames) {
+            left.resize(left.size() - drop);
+            right.resize(right.size() - drop);
+        }
+    }
+    r.tapDry = false;
+
+    // Finish clean too, or reopening the stream plays a blip of whatever is
+    // still ringing. The render plays the whole scene (a sidechain can depend
+    // on another track), so every rack needs resetting, which the panic does.
+    panicFlag.store(true, std::memory_order_release);
+    renderBlock(nullptr, scratch);
+    midiOut.hold(false);
+
+    t.setLoopSong(loopSongBefore);
+    t.setLoopScene(loopSceneBefore);
+    t.setLauncher(launcherBefore);
+    return "";
 }
 
 } // namespace acidulous

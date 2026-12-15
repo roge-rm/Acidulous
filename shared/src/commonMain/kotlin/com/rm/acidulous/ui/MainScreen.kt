@@ -168,6 +168,8 @@ fun MainScreen(
     performState: PerformState = remember { PerformState() },
     /** Empty launcher cells record into themselves, see Looper. */
     looper: Looper? = null,
+    /** The same for the queued song's block. */
+    otherLooper: Looper? = null,
     masterPeak: () -> Float,
     clickOn: Boolean,
     onClick: (Boolean) -> Unit,
@@ -193,8 +195,8 @@ fun MainScreen(
     onExportCancel: () -> Unit,
     onExportDismiss: () -> Unit,
     /** Render these clips to audio, or discard the renders. */
-    onFreeze: (List<Freeze.Target>) -> Unit,
-    onThaw: (List<Freeze.Target>) -> Unit,
+    onFreeze: (com.rm.acidulous.model.SongDeck, List<Freeze.Target>) -> Unit,
+    onThaw: (com.rm.acidulous.model.SongDeck, List<Freeze.Target>) -> Unit,
     /** What freezing is doing now, or null when it isn't. */
     freezeStatus: String?,
     modifier: Modifier = Modifier,
@@ -841,8 +843,8 @@ fun MainScreen(
                             if (lost > 0) lostKeys = lost to lostKeys.second + 1
                         },
                         freezable = row.size, frozen = rowFrozen,
-                        onFreeze = { onFreeze(row) },
-                        onThaw = { onThaw(song.scenes.map { Freeze.Target(index, it.id) }) },
+                        onFreeze = { onFreeze(queue.openDeck, row) },
+                        onThaw = { onThaw(queue.openDeck, song.scenes.map { Freeze.Target(index, it.id) }) },
                     )
                     }
                 }
@@ -945,8 +947,8 @@ fun MainScreen(
                             onMoveRight = { editor.editSong { it.moveScene(index, index + 1) } },
                             freezable = Freeze.scene(song, scene.id).size,
                             frozen = song.tracks.count { it.clips[scene.id]?.frozen != null },
-                            onFreeze = { onFreeze(Freeze.scene(song, scene.id)) },
-                            onThaw = { onThaw(song.tracks.indices.map { Freeze.Target(it, scene.id) }) },
+                            onFreeze = { onFreeze(queue.openDeck, Freeze.scene(song, scene.id)) },
+                            onThaw = { onThaw(queue.openDeck, song.tracks.indices.map { Freeze.Target(it, scene.id) }) },
                         )
                     }
                     if (showAddScene) OutlinedButton(
@@ -1050,6 +1052,8 @@ fun MainScreen(
                         onHandOver = { bars -> queue.handOver(bars) },
                         onSave = { queue.saveQueued(); note = Note(savedWord, null, 2000L) },
                         onUnload = { queue.unload() },
+                        openName = song.name.ifEmpty { untitled },
+                        onDrop = { queuedSong -> dialog = Dialog.Drop(queuedSong, if (queuedSong) other.name else song.name.ifEmpty { untitled }) },
                     )
                     Row(Modifier.widthIn(min = blockMin).onTouch { queue.focus(true) }) {
                         OtherBlock(
@@ -1074,6 +1078,9 @@ fun MainScreen(
                             onLaunchScene = { sceneId -> queue.launchScene(sceneId) },
                             onCancelLaunch = { track -> queue.cancelLaunch(track) },
                             onOpenClip = { track, sceneId -> queue.queued?.let { onOpenClip(track, sceneId, it.id) } },
+                            looper = otherLooper,
+                            onFreeze = { targets -> queue.queuedDeck?.let { onFreeze(it, targets) } },
+                            onThaw = { targets -> queue.queuedDeck?.let { onThaw(it, targets) } },
                         )
                     }
                 }
@@ -1176,6 +1183,7 @@ fun MainScreen(
     val otherQueued = queue.queued
     val dEd = if (onOther && otherQueued != null) otherQueued.editor else editor
     val dSong = if (onOther && otherQueued != null) otherQueued.observed else song
+    val dDeck = (if (onOther) queue.queuedDeck else null) ?: queue.openDeck
     when (val d = if (onOther && otherQueued == null) null else dialog) {
         null -> {}
         is Dialog.SceneSettings -> dSong.scenes.getOrNull(d.index)?.let { scene ->
@@ -1191,9 +1199,8 @@ fun MainScreen(
                 onDismiss = { dialog = null },
                 tempo = dSong.scenes.firstOrNull { it.id == d.sceneId }?.tempo?.bpm ?: dSong.tempo,
                 outdated = Freeze.stale(dSong, d.sceneId, current),
-                canFreeze = !d.other,
-                onFreeze = { dialog = null; onFreeze(listOf(Freeze.Target(d.track, d.sceneId))) },
-                onThaw = { dialog = null; onThaw(listOf(Freeze.Target(d.track, d.sceneId))) },
+                onFreeze = { dialog = null; onFreeze(dDeck, listOf(Freeze.Target(d.track, d.sceneId))) },
+                onThaw = { dialog = null; onThaw(dDeck, listOf(Freeze.Target(d.track, d.sceneId))) },
                 onClear = {
                     dialog = null
                     dEd.editSongClip(d.track, d.sceneId) { it.cleared() }
@@ -1333,6 +1340,14 @@ fun MainScreen(
                 Text(stringResource(Res.string.main_dont_save), color = Acid.colors.red, fontSize = 13.sp)
             }
         }
+        is Dialog.Drop -> PlainDialog(title = stringResource(Res.string.deck_drop_title, d.name), onDismiss = { dialog = null }) {
+            TextButton(onClick = { dialog = null; queue.drop(d.queuedSong, com.rm.acidulous.model.DropAt.NextLine) }) {
+                Text(stringResource(Res.string.deck_drop_line), fontSize = 13.sp)
+            }
+            TextButton(onClick = { dialog = null; queue.drop(d.queuedSong, com.rm.acidulous.model.DropAt.LoopEnd) }) {
+                Text(stringResource(Res.string.deck_drop_loop), fontSize = 13.sp)
+            }
+        }
         is Dialog.Replace -> PlainDialog(
             title = stringResource(Res.string.main_replace_title, d.name),
             onDismiss = { dialog = null },
@@ -1375,6 +1390,8 @@ private sealed class Dialog {
     object Sound : Dialog()
     object Help : Dialog()
     object Quantise : Dialog()
+    /** Where the dropped song's clips stop: [queuedSong] or the open one, called [name]. */
+    class Drop(val queuedSong: Boolean, val name: String) : Dialog()
 }
 
 /**
@@ -2004,6 +2021,10 @@ private fun DeckDivider(
     /** A queued song rather than one playing out, which can only be listened to. */
     queued: Boolean, handedOver: Boolean,
     onHandOver: (glideBars: Int) -> Unit, onSave: () -> Unit, onUnload: () -> Unit,
+    /** The open song's name, for its drop. */
+    openName: String,
+    /** Drop the queued song (true) or the open one, after asking where its clips stop. */
+    onDrop: (queuedSong: Boolean) -> Unit,
 ) {
     val cell = LocalSongCell.current
     var menu by remember { mutableStateOf(false) }
@@ -2039,6 +2060,8 @@ private fun DeckDivider(
                     onClick = { menu = false; onHandOver(n) },
                 )
             }
+            DropdownMenuItem(text = { Text(stringResource(Res.string.deck_drop, song.name)) }, onClick = { menu = false; onDrop(true) })
+            DropdownMenuItem(text = { Text(stringResource(Res.string.deck_drop, openName)) }, onClick = { menu = false; onDrop(false) })
             if (dirty) DropdownMenuItem(text = { Text(stringResource(Res.string.deck_save)) }, onClick = { menu = false; onSave() })
             DropdownMenuItem(text = { Text(stringResource(Res.string.queue_unload)) }, onClick = { menu = false; onUnload() })
         }
@@ -2064,9 +2087,15 @@ private fun OtherBlock(
     onLaunchScene: (Long) -> Unit,
     onCancelLaunch: (Int) -> Unit,
     onOpenClip: (track: Int, sceneId: String) -> Unit,
+    /** Empty cells record into themselves, as on the open song. Null for a song playing out. */
+    looper: Looper?,
+    onFreeze: (List<Freeze.Target>) -> Unit,
+    onThaw: (List<Freeze.Target>) -> Unit,
 ) {
     val cell = LocalSongCell.current
     fun open(d: Dialog) { if (editable) { onFocus(); onDialog(d) } }
+    // What a looper tap did, by cell, so its double tap can undo it.
+    val looperUndo = remember { mutableMapOf<Pair<Int, String>, () -> Unit>() }
     fun edit(f: (Song) -> Song) { if (editable) { onFocus(); onEdit(f) } }
     Column(Modifier.width(cell.trackW)) {
         // Where the open song has the mode switch.
@@ -2079,7 +2108,10 @@ private fun OtherBlock(
                 onRename = { open(Dialog.RenameTrack(index, other = true)) },
                 onDuplicate = { edit { it.duplicateTrack(index) } },
                 onDelete = { if (editable) { onFocus(); onDeleteTrack(index) } },
-                freezable = 0, frozen = 0, onFreeze = {}, onThaw = {},
+                freezable = if (editable) Freeze.track(song, index).size else 0,
+                frozen = if (editable) song.scenes.count { track.clips[it.id]?.frozen != null } else 0,
+                onFreeze = { onFocus(); onFreeze(Freeze.track(song, index)) },
+                onThaw = { onFocus(); onThaw(song.scenes.map { Freeze.Target(index, it.id) }) },
             )
         }
         if (editable) OutlinedButton(
@@ -2120,7 +2152,10 @@ private fun OtherBlock(
                     onDelete = { if (editable) { onFocus(); onDeleteScene(index) } },
                     onMoveLeft = { edit { it.moveScene(index, index - 1) } },
                     onMoveRight = { edit { it.moveScene(index, index + 1) } },
-                    freezable = 0, frozen = 0, onFreeze = {}, onThaw = {},
+                    freezable = if (editable) Freeze.scene(song, scene.id).size else 0,
+                    frozen = if (editable) song.tracks.count { it.clips[scene.id]?.frozen != null } else 0,
+                    onFreeze = { onFocus(); onFreeze(Freeze.scene(song, scene.id)) },
+                    onThaw = { onFocus(); onThaw(song.tracks.indices.map { Freeze.Target(it, scene.id) }) },
                 )
             }
         }
@@ -2154,8 +2189,17 @@ private fun OtherBlock(
                         clipMode = true,
                         queued = launch.pending == sceneIndex,
                         stopping = launch.stopping && launch.scene == sceneIndex,
-                        onCancelLaunch = { onCancelLaunch(trackIndex) },
-                        onLaunch = { if (clip != null) { onFocus(); onLaunchClip(trackIndex, scene.engineId) } },
+                        loopPhase = if (editable) looper?.phaseOf(trackIndex, scene.id) else null,
+                        onCancelLaunch = {
+                            val undo = looperUndo.remove(trackIndex to scene.id)
+                            if (undo != null) undo() else onCancelLaunch(trackIndex)
+                        },
+                        onLaunch = {
+                            onFocus()
+                            val undo = if (editable) looper?.tap(song, trackIndex, scene, sceneIndex, launch, NativeEngine.deckIsPlaying(1)) else null
+                            if (undo != null) looperUndo[trackIndex to scene.id] = undo
+                            else if (clip != null) onLaunchClip(trackIndex, scene.engineId)
+                        },
                     )
                 }
             }

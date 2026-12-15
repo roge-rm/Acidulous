@@ -162,4 +162,9 @@
     <string name="deck_hand_over">Hand over tempo</string>
     <string name="deck_hand_over_glide">Hand over, glide %s</string>
     <string name="deck_save">Save changes</string>
+    <!-- Dropping a song in clip mode: its clips stop, its tails ring out, then it unloads. -->
+    <string name="deck_drop">Drop %s…</string>
+    <string name="deck_drop_title">Drop \"%s\"</string>
+    <string name="deck_drop_line">On the next line</string>
+    <string name="deck_drop_loop">At the end of the loop</string>
 </resources>

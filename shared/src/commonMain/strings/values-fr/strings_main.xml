@@ -161,4 +161,9 @@
     <string name="deck_hand_over">Passer le tempo</string>
     <string name="deck_hand_over_glide">Passer le tempo, glisser sur %s</string>
     <string name="deck_save">Sauver les changements</string>
+    <!-- Dropping a song in clip mode: its clips stop, its tails ring out, then it unloads. -->
+    <string name="deck_drop">Lâcher %s…</string>
+    <string name="deck_drop_title">Lâcher « %s »</string>
+    <string name="deck_drop_line">À la prochaine ligne</string>
+    <string name="deck_drop_loop">À la fin de la boucle</string>
 </resources>

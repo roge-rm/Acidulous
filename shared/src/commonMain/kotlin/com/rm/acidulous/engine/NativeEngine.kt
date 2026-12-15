@@ -166,16 +166,18 @@ object NativeEngine {
         startScene: Int = 0, maxSeconds: Float = 0f,
     ): String = EngineNative.nativeRenderSong(path, tailSeconds, format, bits, startScene, maxSeconds)
 
-    /** One pass, one file per entry. A rack of -1 is the master mix. */
+    /** One pass, one file per entry. A rack of -1 is the master mix, -2 - g group g; others are app racks. */
     suspend fun renderStems(
         paths: Array<String>, racks: IntArray, tailSeconds: Float = 2f, format: Int = 0, bits: Int = 24,
         startScene: Int = 0, maxSeconds: Float = 0f,
-    ): String = EngineNative.nativeRenderStems(paths, racks, tailSeconds, format, bits, startScene, maxSeconds)
+    ): String = EngineNative.nativeRenderStems(paths, IntArray(racks.size) { if (racks[it] >= 0) rk(racks[it]) else racks[it] }, tailSeconds, format, bits, startScene, maxSeconds)
     fun cancelRender() = EngineNative.nativeCancelRender()
     /** [integrated LUFS, true peak dBTP] of the song as an export would render it, or null. */
     suspend fun measureLoudness(tailSeconds: Float, startScene: Int, maxSeconds: Float): FloatArray? =
         EngineNative.nativeMeasureLoudness(tailSeconds, startScene, maxSeconds)
     fun setRenderGain(db: Float) = EngineNative.nativeSetRenderGain(db)
+    /** The app's deck (0 the open song, 1 the queued one) whose song the next renders play. */
+    fun setRenderDeck(deck: Int) = EngineNative.nativeSetRenderDeck(dk(deck))
     /** Momentary, short-term and integrated LUFS and true peak dBTP of the master. Reading keeps it measuring. */
     fun loudness(): FloatArray = if (playingDeck == 0) EngineNative.nativeLoudness() else EngineNative.nativeDeckLoudness(playingDeck)
     fun resetLoudness() = if (playingDeck == 0) EngineNative.nativeResetLoudness() else EngineNative.nativeDeckResetLoudness(playingDeck)
@@ -664,7 +666,18 @@ object NativeEngine {
     val recentCallbackUs: Int get() = EngineNative.nativeRecentCallbackUs()
 
     /** Peak absolute sample since the last call, then reset. 0.0 means silence. */
-    fun readPeakLevel(): Float = if (playingDeck == 0) EngineNative.nativeReadPeakLevel() else EngineNative.nativeDeckPeakLevel(playingDeck)
+    /**
+     * The master meter: the open song's master, or the set's output (after
+     * the crossfader and set limiter) while the other song plays too.
+     * Reading clears both.
+     */
+    fun readPeakLevel(): Float {
+        val open = if (playingDeck == 0) EngineNative.nativeReadPeakLevel() else EngineNative.nativeDeckPeakLevel(playingDeck)
+        val set = EngineNative.nativeDeckPeakLevel(SET_PEAK)
+        return if ((0 until DECKS).any { it != playingDeck && EngineNative.nativeDeckIsPlaying(it) }) set else open
+    }
+    /** The deck number that reads the set's output peak. */
+    private const val SET_PEAK = -1
     fun readRackPeak(rackId: Int): Float = EngineNative.nativeReadRackPeak(rk(rackId))
     /** The scene fade multiplier the master is applying right now (1 = none). */
     val masterFade: Float get() = if (playingDeck == 0) EngineNative.nativeGetMasterFade() else EngineNative.nativeDeckMasterFade(playingDeck)
@@ -994,6 +1007,14 @@ object NativeEngine {
         EngineNative.nativeSetLeadDeck(deck, glideTicks.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())
     /** Whether engine deck [deck] is playing. */
     fun engineDeckPlaying(deck: Int): Boolean = EngineNative.nativeDeckIsPlaying(deck)
+    /** Clip mode: engine deck [deck]'s clips stop on the next line, or at the ends of their loops. Its transport runs on. */
+    fun dropClips(deck: Int, atLoopEnd: Boolean) = EngineNative.nativeDeckDrop(deck, if (atLoopEnd) 2 else 1)
+    private val soundingScratch = LongArray(DECK_RACKS)
+    /** A clip on engine deck [deck] is playing or waiting to launch or stop. Main thread. */
+    fun engineDeckClipsSounding(deck: Int): Boolean {
+        EngineNative.nativeDeckLaunchStates(deck, soundingScratch)
+        return soundingScratch.any { LaunchState.unpack(it).let { s -> s.playing || s.pending != LaunchState.NONE } }
+    }
 
     /** Cores to render tracks on, the audio thread's included; 0 is auto. */
     fun setCores(cores: Int) = EngineNative.nativeSetCores(cores)

@@ -159,6 +159,36 @@ class Launcher {
         }
     }
 
+    /** Queue every playing rack to stop on [at], a drop on the next line. */
+    void requestStopAt(int64_t at) {
+        for (auto &s : slots) {
+            if (s.sceneId != kNone) {
+                queueAt(s, kStopId, 0, at);
+            } else {
+                s.pendingId = kNone;
+                s.pendingCycle = 0;
+            }
+        }
+    }
+
+    /** Queue every playing rack to stop at the end of its own cycle, whatever the quantise: a drop at the end of the loop. */
+    void requestStopAtCycleEnds(int64_t now) {
+        for (auto &s : slots) {
+            if (s.sceneId != kNone && s.cycle > 0) {
+                const int64_t past = std::max<int64_t>(0, now - s.origin);
+                queueAt(s, kStopId, 0, s.origin + (past / s.cycle + 1) * s.cycle);
+            } else {
+                s.pendingId = kNone;
+                s.pendingCycle = 0;
+            }
+        }
+    }
+
+    /** The next line at or after [now]: the quantise grid, or a bar of [barTicks] without one. */
+    int64_t nextLine(int64_t now, int64_t barTicks) const {
+        return nextMultiple(now, quantise > 0 ? quantise : std::max<int64_t>(1, barTicks));
+    }
+
     /** Clear everything, queued and playing. Used by a hard stop. */
     void clearAll() {
         for (auto &s : slots) {

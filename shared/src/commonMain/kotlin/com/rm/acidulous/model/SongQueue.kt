@@ -11,6 +11,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
+/** Where a dropped song's clips stop: on the next line, or each at the end of its loop. */
+enum class DropAt { NextLine, LoopEnd }
+
 /** How the queued song starts when the playing one ends. */
 @Serializable
 enum class Change { Straight, Gap, Overlap }
@@ -106,6 +109,10 @@ interface DeckHost {
     fun cancelLaunch(deck: Int, track: Int)
     /** Starts [deck] if it's stopped, joining the running clock. Not a change. */
     fun start(deck: Int)
+    /** Clip mode: [deck]'s clips stop [at] the next line or the ends of their loops. Its transport runs on. */
+    fun drop(deck: Int, at: DropAt)
+    /** Clip mode: a clip on [deck] is playing or waiting to launch or stop. */
+    fun clipsSounding(deck: Int): Boolean
 
     companion object {
         const val STARTED = 1
@@ -145,9 +152,18 @@ class SongQueue(
     var queued by mutableStateOf<QueuedSong?>(null)
         private set
 
-    /** The song that was open before the last change, playing out on [freeDeck] until it's quiet. */
-    private class Outgoing(val deck: Int, val song: Song, val dirty: Boolean, val follower: Int)
+    /**
+     * The song that was open before the last change, or a dropped song,
+     * playing out on [freeDeck] until it's quiet. A dropped one's deck is
+     * stopped once its clips have, so its tails ring out.
+     */
+    private class Outgoing(val deck: Int, val song: Song, val dirty: Boolean, val follower: Int, val dropped: Boolean = false) {
+        var stopped = false
+    }
     private var outgoing by mutableStateOf<Outgoing?>(null)
+
+    /** A dropped song is playing out: its clips are stopping or its tails ring. */
+    val dropping: Boolean get() = outgoing?.dropped == true
 
     /** The song on the free deck: the queued one, or the one playing out. */
     val otherName: String? get() = queued?.name ?: outgoing?.song?.name
@@ -388,6 +404,36 @@ class SongQueue(
         if (otherSong != null) host.cancelLaunch(freeDeck, track)
     }
 
+    /**
+     * Clip mode: drops the queued song ([queuedSong]) or the open one. Its
+     * clips stop [at] the next line or the ends of their loops, its deck
+     * stops once they have and its tails ring out, then it unloads (a
+     * changed song waits in [asking]) and a [waiting] song loads in its
+     * place. Dropping the open song makes the queued one the open song
+     * first, as a change does: the crossfader's ends and the tempo lead
+     * move with it. Needs a queued song.
+     */
+    fun drop(queuedSong: Boolean, at: DropAt) {
+        val q = queued ?: return
+        val deck: Int
+        if (queuedSong) {
+            host.follow(q.deck, -1, 0, 0)
+            armed = null
+            if (handedOver) host.lead(playingDeck)
+            handedOver = false
+            focusQueued = false
+            queued = null
+            deck = q.deck
+            outgoing = Outgoing(q.deck, q.song, q.editor.dirty, follower = q.deck, dropped = true)
+        } else {
+            deck = playingDeck
+            complete()
+            val o = outgoing ?: return
+            outgoing = Outgoing(o.deck, o.song, o.dirty, o.follower, dropped = true)
+        }
+        host.drop(deck, at)
+    }
+
     /** The queued song's deck sets the tempo from now on: a jump to its own, or a glide over [glideBars] of its bars. */
     fun handOver(glideBars: Int = 0) {
         val q = queued ?: return
@@ -416,7 +462,14 @@ class SongQueue(
      * armed: the songs are mixed by hand.
      */
     fun poll(playing: Song, clipMode: Boolean = false) {
-        outgoing?.let { if (host.quiet(it.deck)) finishOutgoing() }
+        outgoing?.let {
+            if (it.dropped && !it.stopped && !host.clipsSounding(it.deck)) {
+                host.stop(it.deck)
+                it.stopped = true
+            } else if (host.quiet(it.deck)) {
+                finishOutgoing()
+            }
+        }
         val q = queued ?: return
         val state = host.followState(q.deck)
         if (state and DeckHost.STARTED != 0) {

@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <string>
+#include <vector>
 #include <engine/core/Audition.h>
 #include <engine/core/Capture.h>
 #include <engine/core/Expression.h>
@@ -139,7 +141,7 @@ class Engine : public Rack::ModifiedNoteSink {
         int32_t quietBlocks = 0;
         /** Rendered this block: a machine is on it, or its tails are still ringing. */
         bool live = false;
-        /** The deck's master output this block, before the set mix. Unused for deck 0, which writes to the output. */
+        /** The deck's master output this block, before the set mix. Deck 0's is a copy, for exports. */
         float out[kBlockFrames * 2] = {};
         /** The song tempo the app asked for, for decks past 0 (deck 0's is the clock's request). Any thread. */
         std::atomic<float> songTempo{120.0f};
@@ -246,6 +248,29 @@ class Engine : public Rack::ModifiedNoteSink {
     float setLimitL[kBlockFrames] = {}, setLimitR[kBlockFrames] = {};
     bool setLimiting = false;
     bool deckPlaying(int32_t d) const { return d == openDeck ? playing : decks[d].playing; }
+    /** The set's output peak since the last read, after the crossfader and set limiter. Any thread. */
+    float readSetPeak() { return setPeakHold.exchange(0.0f, std::memory_order_relaxed); }
+    std::atomic<float> setPeakHold{0.0f};
+
+    // --- Freeze ---------------------------------------------------------------
+    /** What freezeRender made: the clip and its ring-out, and how it was timed. */
+    struct FreezeRender {
+        std::vector<float> left, right;
+        int64_t clipFrames = 0;
+        int64_t ticks = 0;
+        float bpm = 0.0f;
+    };
+    /**
+     * Renders engine rack [rack]'s clip in scene [sceneId] of its deck by
+     * hand: that deck's scheduler loops the scene from a clean start, then
+     * the rack rings out for up to [tailSeconds]. The rack's output after
+     * its inserts, before its channel strip. Returns "" or the reason.
+     *
+     * The caller has taken the engine off the device. Every deck must be
+     * stopped, since this drives the clock and ends with a panic. Not the
+     * audio thread.
+     */
+    std::string freezeRender(int32_t rack, int64_t sceneId, float tailSeconds, FreezeRender &out);
 
     // --- MPE ----------------------------------------------------------------
     /**

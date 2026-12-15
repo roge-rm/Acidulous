@@ -1428,6 +1428,11 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
                                dsp::Loudness *measure) {
     if (targets.empty() && measure == nullptr) { error = "nothing to render"; return false; }
     if (!running) { error = "engine not running"; return false; }
+    // The render drives the whole engine off the device, so a song playing on another deck would stop.
+    const int32_t deck = renderDeck;
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (d != deck && deckTransport(d).isPlayingForUi()) { error = "stop the other song first"; return false; }
+    }
     if (rendering.exchange(true)) { error = "already rendering"; return false; }
     renderCancel.store(false, std::memory_order_relaxed);
     renderSeconds.store(0.0f, std::memory_order_relaxed);
@@ -1456,16 +1461,18 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     // at full quality whatever the setting says, since there's no deadline.
     const OfflineRender renderingAtFullQuality;
     sAudio.stop();
-    const bool loopSongBefore = sEngine.transport.loopSong();
-    const bool loopSceneBefore = sEngine.transport.loopScene();
+    Engine::Deck &song = sEngine.decks[deck];
+    seq::Transport &transport = song.transport;
+    const bool loopSongBefore = transport.loopSong();
+    const bool loopSceneBefore = transport.loopScene();
     // This drives the scheduler through one scene by hand, so clip mode is
     // turned off and restored afterwards.
-    const bool launcherBefore = sEngine.transport.launcherMode();
-    sEngine.transport.setLauncher(false);
-    const float clickBefore = sEngine.master.params().normalized(sEngine.master.params().indexOf("clickon"));
-    sEngine.transport.setLoopSong(false);
-    sEngine.transport.setLoopScene(false);
-    sEngine.transport.requestStop();
+    const bool launcherBefore = transport.launcherMode();
+    transport.setLauncher(false);
+    const float clickBefore = song.master.params().normalized(song.master.params().indexOf("clickon"));
+    transport.setLoopSong(false);
+    transport.setLoopScene(false);
+    transport.requestStop();
     float silent[kBlockFrames * 2];
     sEngine.renderBlock(nullptr, silent); // apply the stop
     // Listening through a phrase plays instead of the song, so it would be
@@ -1484,10 +1491,12 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     sEngine.midiOut.hold(true);
 
     ParamMessage click;
-    click.rack = 0; click.unit = Unit::Master; click.index = sEngine.master.params().indexOf("clickon"); click.value = 0.0f; click.record = false;
+    click.rack = deck * kRackCount; click.deck = deck; click.unit = Unit::Master;
+    click.index = song.master.params().indexOf("clickon"); click.value = 0.0f; click.record = false;
     sEngine.pushParam(click);
-    sEngine.transport.requestPlay(startScene);
+    transport.requestPlay(startScene);
 
+    float raw[kBlockFrames * 2];
     float block[kBlockFrames * 2];
     float stem[kBlockFrames * 2];
     // An hour as a safety limit, or the caller's limit, which is how a
@@ -1502,7 +1511,9 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     bool ended = false, cancelled = false;
     for (;;) {
         if (renderCancel.load(std::memory_order_relaxed)) { cancelled = true; break; }
-        sEngine.renderBlock(nullptr, block);
+        sEngine.renderBlock(nullptr, raw);
+        // The song's own master, before the set's crossfader and limiter.
+        std::memcpy(block, song.out, sizeof(block));
         if (measure != nullptr) {
             float ml[kBlockFrames], mr[kBlockFrames];
             for (int32_t f = 0; f < kBlockFrames; ++f) { ml[f] = block[f * 2]; mr[f] = block[f * 2 + 1]; }
@@ -1522,7 +1533,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
                 // A mixer group: -2 is group 0.
                 const int32_t g = -2 - rack;
                 if (g >= kGroupSlots) continue;
-                const float *gl = sEngine.master.groupOutL(g), *gr = sEngine.master.groupOutR(g);
+                const float *gl = song.master.groupOutL(g), *gr = song.master.groupOutR(g);
                 for (int32_t f = 0; f < kBlockFrames; ++f) {
                     stem[f * 2] = gl[f] * renderGain;
                     stem[f * 2 + 1] = gr[f] * renderGain;
@@ -1542,7 +1553,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
         ++blocks;
         // The end is either the song finishing or the caller's limit. Either
         // way the tail is rendered after it.
-        if (!ended && !sEngine.transport.isPlaying()) ended = true;
+        if (!ended && !sEngine.deckPlaying(deck)) ended = true;
         if (!ended && blocks >= maxBlocks) ended = true;
         if (ended && --tailBlocks < 0) break;
         if ((blocks & 63) == 0) {
@@ -1554,7 +1565,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     renderPeak.store(peak, std::memory_order_relaxed);
     // Stop and then panic. A stop only sends note-offs, so without the panic
     // the stream would reopen onto whatever was still ringing.
-    sEngine.transport.requestStop();
+    transport.requestStop();
     sEngine.renderBlock(nullptr, silent);
     sEngine.panicFlag.store(true, std::memory_order_release);
     sEngine.renderBlock(nullptr, silent);
@@ -1565,9 +1576,9 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     }
 
     // Restore everything as it was.
-    sEngine.transport.setLoopSong(loopSongBefore);
-    sEngine.transport.setLoopScene(loopSceneBefore);
-    sEngine.transport.setLauncher(launcherBefore);
+    transport.setLoopSong(loopSongBefore);
+    transport.setLoopScene(loopSceneBefore);
+    transport.setLauncher(launcherBefore);
     click.value = clickBefore;
     sEngine.pushParam(click);
     if (!sAudio.start()) LOGE("audio failed to restart after render");
@@ -1645,6 +1656,7 @@ void EngineHost::launchClip(int32_t rack, int64_t sceneId) {
 }
 void EngineHost::launchScene(int64_t sceneId, int deck) { deckTransport(deck).launchScene(sceneId); }
 void EngineHost::stopAllClips(int deck) { deckTransport(deck).requestStopAll(); }
+void EngineHost::dropClips(int deck, int32_t mode) { deckTransport(deck).requestDrop(mode); }
 void EngineHost::setClockOut(bool on) { sEngine.transport.setClockOut(on); }
 
 /**
@@ -2828,8 +2840,11 @@ std::string EngineHost::freezeClip(int rack, int64_t sceneId, const std::string 
     dsp::flushDenormals();
 
     if (!running) return "engine not running";
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
-    if (sEngine.transport.isPlaying()) return "stop the transport first";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
+    // Checked before the stream stops, so a song playing on another deck is never cut off.
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (deckTransport(d).isPlayingForUi() && d != rack / kRackCount) return "stop the other song first";
+    }
     if (rendering.exchange(true)) return "already rendering";
 
     struct Guard {
@@ -2849,135 +2864,19 @@ std::string EngineHost::freezeClip(int rack, int64_t sceneId, const std::string 
         ~Offline() { restart(); }
     } offline;
     sAudio.stop();
-    // A song or machine pushed just before this call can still be queued for
-    // the audio thread, so land it here, or the freeze would read the song
-    // before it.
-    sEngine.landMounts();
-
-    int32_t sceneIdx = -1;
-    int64_t ticks = 0;
-    float bpm = 0.0f;
-    {
-        const auto live = sEngine.readLive();
-        const seq::SongSnapshot *snap = sEngine.scheduler.snapshot();
-        if (snap == nullptr) return "no song";
-        sceneIdx = snap->indexOfScene(sceneId);
-        if (sceneIdx < 0) return "no such scene";
-        const seq::Clip *clip = snap->clipFor(rack, sceneIdx);
-        if (clip == nullptr) return "no clip there";
-        ticks = clip->lengthTicks();
-        if (ticks <= 0) return "that clip has no length";
-        if (sEngine.racks[rack].currentMachine() == nullptr) return "that track has no machine";
-        const seq::SceneInfo &scene = snap->scenes[static_cast<size_t>(sceneIdx)];
-        bpm = scene.bpmOverride > 0.0f ? scene.bpmOverride : sEngine.clock.songTempoRequested();
-    }
-    const double perTick = static_cast<double>(kSampleRate) * 60.0 / (static_cast<double>(bpm) * kPPQN);
-    const int64_t clipFrames = static_cast<int64_t>(std::llround(static_cast<double>(ticks) * perTick));
-    if (clipFrames <= 0) return "that clip is too short to render";
-    const int64_t tailFrames = static_cast<int64_t>(std::max(0.0f, tailSeconds) * kSampleRate);
-
-    const bool loopSongBefore = sEngine.transport.loopSong();
-    const bool loopSceneBefore = sEngine.transport.loopScene();
-    // This drives the scheduler through one scene by hand, so clip mode is
-    // turned off and restored afterwards.
-    const bool launcherBefore = sEngine.transport.launcherMode();
-    sEngine.transport.setLauncher(false);
-    sEngine.transport.setLoopSong(false);
-    sEngine.transport.setLoopScene(true); // stay in this scene for the whole render
-    sEngine.transport.requestStop();
-    float scratch[kBlockFrames * 2];
-    sEngine.renderBlock(nullptr, scratch);
     // Listening through a phrase plays instead of the song.
+    sEngine.landMounts();
     dropListening();
 
-    // Start clean, with nothing ringing from before.
-    //
-    // This resets by hand instead of through the panic flag, so everything a
-    // panic resets has to be done here too: the clip player's pass count and
-    // dice, the modifiers' step, and jumping every parameter to its value so
-    // nothing is still gliding. Without all of these a freeze isn't
-    // repeatable.
-    Rack &r = sEngine.racks[rack];
-    r.allNotesOff();
-    r.clipPlayer.reset();
-    if (Machine *m = r.currentMachine()) {
-        m->reset();
-        m->params().jumpAll();
-    }
-    for (int32_t sl = 0; sl < kEffectSlots; ++sl) {
-        if (Effect *e = r.currentEffect(sl)) {
-            e->reset();
-            e->params().jumpAll();
-            e->resetMod();
-        }
-    }
-    for (int32_t sl = 0; sl < kInputModSlots; ++sl) {
-        if (r.currentInputMod(sl) != nullptr) r.currentInputMod(sl)->reset();
-    }
-
-    std::vector<float> left, right;
-    left.reserve(static_cast<size_t>(clipFrames + tailFrames));
-    right.reserve(static_cast<size_t>(clipFrames + tailFrames));
-
-    // No MIDI to hardware while rendering (see MidiOutQueue). After the clean
-    // start, so held notes get their note-offs first.
-    sEngine.midiOut.hold(true);
-    r.tapDry = true;
-    sEngine.transport.requestPlay(sceneIdx);
-    for (int64_t done = 0; done < clipFrames;) {
-        sEngine.renderBlock(nullptr, scratch);
-        const int64_t n = std::min<int64_t>(kBlockFrames, clipFrames - done);
-        left.insert(left.end(), r.dryL, r.dryL + n);
-        right.insert(right.end(), r.dryR, r.dryR + n);
-        done += n;
-    }
-
-    // Then the ring-out. Stop the transport first, since the scene is looping
-    // and would otherwise just play the clip again. Stopping sends note-offs,
-    // so voices release and effects ring on.
-    //
-    // It runs until the sound is below -80 dB for three blocks in a row (so a
-    // gap between echoes doesn't end it early), up to the requested length.
-    sEngine.transport.requestStop();
-    constexpr float kSilence = 1.0e-4f; // -80 dB
-    constexpr int32_t kQuietBlocks = 3;
-    int32_t quiet = 0;
-    for (int64_t done = 0; done < tailFrames && quiet < kQuietBlocks;) {
-        sEngine.renderBlock(nullptr, scratch);
-        const int64_t n = std::min<int64_t>(kBlockFrames, tailFrames - done);
-        float loudest = 0.0f;
-        for (int64_t i = 0; i < n; ++i) {
-            loudest = std::max(loudest, std::max(std::fabs(r.dryL[i]), std::fabs(r.dryR[i])));
-        }
-        quiet = loudest < kSilence ? quiet + 1 : 0;
-        left.insert(left.end(), r.dryL, r.dryL + n);
-        right.insert(right.end(), r.dryR, r.dryR + n);
-        done += n;
-    }
-    // Drop the final quiet blocks, but always keep one, since a tail of 0
-    // frames marks an old-style freeze.
-    if (quiet >= kQuietBlocks) {
-        const size_t drop = static_cast<size_t>(kQuietBlocks - 1) * kBlockFrames;
-        if (left.size() >= drop + static_cast<size_t>(clipFrames) + kBlockFrames) {
-            left.resize(left.size() - drop);
-            right.resize(right.size() - drop);
-        }
-    }
-    const int64_t tailOutFrames = static_cast<int64_t>(left.size()) - clipFrames;
-    r.tapDry = false;
-
-    // Finish clean too, or reopening the stream plays a blip of whatever is
-    // still ringing. The render plays the whole scene (a sidechain can depend
-    // on another track), so every rack needs resetting, which the engine's
-    // panic does.
-    sEngine.panicFlag.store(true, std::memory_order_release);
-    sEngine.renderBlock(nullptr, scratch);
-    sEngine.midiOut.hold(false);
-
-    sEngine.transport.setLoopSong(loopSongBefore);
-    sEngine.transport.setLoopScene(loopSceneBefore);
-    sEngine.transport.setLauncher(launcherBefore);
+    Engine::FreezeRender render;
+    const std::string failed = sEngine.freezeRender(rack, sceneId, tailSeconds, render);
+    if (!failed.empty()) return failed;
     offline.restart();
+    const std::vector<float> &left = render.left, &right = render.right;
+    const int64_t clipFrames = render.clipFrames;
+    const int64_t ticks = render.ticks;
+    const float bpm = render.bpm;
+    const int64_t tailOutFrames = static_cast<int64_t>(left.size()) - clipFrames;
 
     // The tail is stored after the clip instead of mixed into its start. The
     // rack plays it with a second cursor, so the first pass has no tail, the
@@ -3134,7 +3033,7 @@ int32_t EngineHost::rackCostUs(int32_t rack) const { return sEngine.rackCostUs(r
 int64_t EngineHost::lateCallbacks() const { return sAudio.getLateCallbacks(); }
 int64_t EngineHost::stalledCallbacks() const { return sAudio.getStalledCallbacks(); }
 int32_t EngineHost::callbackBudgetUs() const { return sAudio.callbackBudgetUs(); }
-float EngineHost::peakLevel(int deck) const { return deckMaster(deck).readPeak(); }
+float EngineHost::peakLevel(int deck) const { return deck < 0 ? sEngine.readSetPeak() : deckMaster(deck).readPeak(); }
 void EngineHost::loudness(float *out4, int deck) { deckMaster(deck).readLoudness(out4); }
 float EngineHost::groupPeak(int group, int deck) { return deckMaster(deck).readGroupPeak(group); }
 void EngineHost::resetLoudness(int deck) { deckMaster(deck).resetLoudness(); }
@@ -3189,8 +3088,8 @@ void EngineHost::stopCapture() { sEngine.capture.stop(); }
 
 void EngineHost::armCapture(int rack) {
     sEngine.marks.reset();
-    // A track of the open song, on whichever deck is open.
-    sEngine.armedRack.store(rack >= 0 && rack < kRackCount ? rack : Engine::kNoRack,
+    // A track of either song, as an engine rack.
+    sEngine.armedRack.store(rack >= 0 && rack < kEngineRacks ? rack : Engine::kNoRack,
                             std::memory_order_relaxed);
 }
 

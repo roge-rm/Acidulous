@@ -109,6 +109,7 @@ internal expect object EngineNative {
     fun nativeMountSend(slot: Int, typeName: String): Boolean // line
     suspend fun nativeMeasureLoudness(tailSeconds: Float, startScene: Int, maxSeconds: Float): FloatArray?
     fun nativeSetRenderGain(db: Float)
+    fun nativeSetRenderDeck(deck: Int)
     fun nativeLoudness(): FloatArray
     fun nativeResetLoudness()
     fun nativeMountMasterInsert(slot: Int, typeName: String): Boolean // line
@@ -243,6 +244,7 @@ internal expect object EngineNative {
     fun nativeDeckSetLauncher(deck: Int, on: Boolean)
     fun nativeDeckLaunchScene(deck: Int, sceneId: Long)
     fun nativeDeckStopAllClips(deck: Int)
+    fun nativeDeckDrop(deck: Int, mode: Int)
     fun nativeDeckLaunchStates(deck: Int, out: LongArray)
     fun nativeDeckMountSend(deck: Int, slot: Int, typeName: String): Boolean
     fun nativeDeckMountMasterInsert(deck: Int, slot: Int, typeName: String): Boolean

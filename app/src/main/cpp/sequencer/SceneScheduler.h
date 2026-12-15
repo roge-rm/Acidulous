@@ -645,6 +645,10 @@ class SceneScheduler {
         if (transport->takeStopAll()) {
             launcher.requestStopAll(blockStart);
         }
+        if (const int32_t drop = transport->takeDrop(); drop != 0) {
+            if (drop == Transport::kDropLoop) launcher.requestStopAtCycleEnds(blockStart);
+            else launcher.requestStopAt(launcher.nextLine(blockStart, songTicksPerBar()));
+        }
         // A scene launch before single taps, so a tap after it still wins.
         if (const int64_t scene = transport->takeLaunchedScene(); scene != 0) {
             const int32_t idx = snap->indexOfScene(scene);

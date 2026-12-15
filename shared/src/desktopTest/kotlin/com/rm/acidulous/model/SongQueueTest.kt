@@ -42,6 +42,9 @@ class SongQueueTest {
         override fun launchScene(deck: Int, sceneId: Long) { log += "launch scene $deck $sceneId" }
         override fun cancelLaunch(deck: Int, track: Int) { log += "cancel $deck $track" }
         override fun start(deck: Int) { log += "start $deck" }
+        val sounding = BooleanArray(2)
+        override fun drop(deck: Int, at: DropAt) { log += "drop $deck $at" }
+        override fun clipsSounding(deck: Int): Boolean = sounding[deck]
     }
 
     private fun withSongFile(block: (dir: File, read: (String) -> Song) -> Unit) {
@@ -441,6 +444,105 @@ class SongQueueTest {
         // Once the old song is quiet it unloads, and the waiting song loads on its deck.
         decks.quiet[0] = true
         queue.poll(Fixtures.song())
+        assertNull(queue.waitingName)
+        assertEquals("Third", queue.queued!!.name)
+        assertEquals(0, queue.queued!!.deck)
+        assertEquals(listOf("clear 0", "sync 0 Third", "loaded 0 Third"), decks.log.takeLast(3))
+    }
+
+    @Test
+    fun droppingTheOpenSongSwapsRolesAndKeepsTheEngineCrossfader() = withSongFile { dir, read ->
+        val open = Fixtures.song().copy(name = "Open")
+        songFile(dir, open)
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(open) { _, _ -> }
+        main.markSaved(open)
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }
+        main.editSong { it.copy(tempo = 98f) }
+        queue.moveCrossfader(0.3f)
+        val engineBefore = decks.engineFader
+        decks.sounding[0] = true
+        decks.quiet[0] = false
+
+        queue.drop(queuedSong = false, at = DropAt.NextLine)
+        assertEquals(1, queue.playingDeck)
+        assertEquals(1, decks.lead)
+        assertEquals("Next", main.song.name)
+        assertNull(queue.queued)
+        assertTrue(queue.dropping)
+        assertEquals("drop 0 NextLine", decks.log.last())
+        assertEquals(0.7f, queue.crossfader, 1e-6f)
+        assertEquals(engineBefore, decks.engineFader, 1e-6f)
+
+        // Its clips stop first, then its deck stops and the tails ring, then it unloads and asks.
+        queue.poll(main.song, clipMode = true)
+        assertFalse(decks.log.contains("stop 0"))
+        decks.sounding[0] = false
+        queue.poll(main.song, clipMode = true)
+        assertEquals("stop 0", decks.log.last())
+        assertTrue(queue.asking.isEmpty())
+        decks.quiet[0] = true
+        queue.poll(main.song, clipMode = true)
+        assertEquals("clear 0", decks.log.last())
+        assertFalse(queue.dropping)
+        assertEquals(listOf("Open"), queue.asking.map { it.name })
+        assertEquals(0.7f, queue.crossfader, 1e-6f)
+        assertEquals(engineBefore, decks.engineFader, 1e-6f)
+    }
+
+    @Test
+    fun droppingTheQueuedSongAsksToSaveIt() = withSongFile { dir, read ->
+        val open = Fixtures.song().copy(name = "Open")
+        songFile(dir, open)
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(open) { _, _ -> }
+        main.markSaved(open)
+        val queue = queueWith(dir, read, decks, main)
+        val q = runBlocking { queue.queue("Next") }.getOrThrow()!!
+        queue.focus(true)
+        q.editor.editSong { it.copy(tempo = 150f) }
+        queue.moveCrossfader(0.8f)
+        decks.quiet[1] = false
+
+        queue.drop(queuedSong = true, at = DropAt.LoopEnd)
+        assertNull(queue.queued)
+        assertEquals(0, queue.playingDeck)
+        assertEquals("Open", main.song.name)
+        assertFalse(queue.focusedDeck.queued)
+        assertEquals("drop 1 LoopEnd", decks.log.last())
+        queue.poll(main.song, clipMode = true)
+        assertEquals("stop 1", decks.log.last())
+        decks.quiet[1] = true
+        queue.poll(main.song, clipMode = true)
+        assertEquals("clear 1", decks.log.last())
+        assertEquals(0.8f, queue.crossfader, 1e-6f)
+
+        // The save question writes its changes; the open song is untouched.
+        assertEquals(listOf("Next"), queue.asking.map { it.name })
+        queue.answer(save = true)
+        assertEquals(150f, read("Next").tempo)
+        assertFalse(main.dirty)
+    }
+
+    @Test
+    fun aWaitingSongLoadsAfterADrop() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        songFile(dir, Fixtures.song().copy(name = "Third"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        main.markSaved()
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }
+        decks.quiet[0] = false
+        queue.drop(queuedSong = false, at = DropAt.NextLine)
+        assertNull(runBlocking { queue.queue("Third") }.getOrThrow())
+        assertEquals("Third", queue.waitingName)
+        queue.poll(main.song, clipMode = true)
+        decks.quiet[0] = true
+        queue.poll(main.song, clipMode = true)
         assertNull(queue.waitingName)
         assertEquals("Third", queue.queued!!.name)
         assertEquals(0, queue.queued!!.deck)

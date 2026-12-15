@@ -62,6 +62,7 @@ import com.rm.acidulous.model.emptyClipFor
 import com.rm.acidulous.model.loopTempo
 import com.rm.acidulous.model.PPQN
 import com.rm.acidulous.model.BIAS_LANES
+import com.rm.acidulous.model.SongDeck
 import com.rm.acidulous.model.SongEditor
 import com.rm.acidulous.model.BIAS_MACHINE
 import com.rm.acidulous.model.TakeRef
@@ -146,15 +147,19 @@ object BiasArm {
         private set
     var lane by mutableStateOf(-1)
         private set
+    /** The song the armed lane is in: its [SongDeck.song], either song's. */
+    var song by mutableStateOf(SongDeck.OPEN)
+        private set
 
-    fun armed(t: Int, l: Int): Boolean = track == t && lane == l
+    fun armed(t: Int, l: Int, deck: SongDeck): Boolean = track == t && lane == l && song == deck.song
     val any: Boolean get() = track >= 0 && lane >= 0
 
-    fun arm(t: Int, l: Int) {
-        val off = armed(t, l)
+    fun arm(t: Int, l: Int, deck: SongDeck) {
+        val off = armed(t, l, deck)
         track = if (off) -1 else t
         lane = if (off) -1 else l
-        NativeEngine.armCapture(track)
+        song = deck.song
+        NativeEngine.armCapture(if (off) -1 else deck.rack(t).takeIf { it != SongDeck.NO_RACK } ?: -1)
     }
 
     fun clear() {
@@ -360,7 +365,7 @@ fun AudioLanes(
                 // The gutter is two buttons. The top half is the lane number
                 // and mutes it, the bottom half is the record dot and arms it.
                 // You need both while a song is playing, so neither is hidden.
-                val isArmed = BiasArm.armed(trackIndex, lane)
+                val isArmed = BiasArm.armed(trackIndex, lane, deck)
                 Column(Modifier.width(GutterW).fillMaxHeight()) {
                     Box(
                         Modifier.fillMaxWidth().weight(1f)
@@ -380,7 +385,7 @@ fun AudioLanes(
                         Modifier.fillMaxWidth().weight(1f).padding(top = 1.dp)
                             .clip(RoundedCornerShape(3.dp))
                             .background(if (isArmed) c.red.copy(alpha = 0.35f) else c.card)
-                            .clickable(enabled = !deck.queued) { BiasArm.arm(trackIndex, lane) }
+                            .clickable { BiasArm.arm(trackIndex, lane, deck) }
                             .button(stringResource(Res.string.a11y_lane_arm, lane + 1), stringResource(if (isArmed) Res.string.a11y_armed else Res.string.a11y_not_armed)),
                         contentAlignment = Alignment.Center,
                     ) {

@@ -215,6 +215,7 @@ internal actual object EngineNative {
     private external fun blocking_nativeMeasureLoudness(tailSeconds: Float, startScene: Int, maxSeconds: Float): FloatArray?
     actual suspend fun nativeMeasureLoudness(tailSeconds: Float, startScene: Int, maxSeconds: Float): FloatArray? = blocking_nativeMeasureLoudness(tailSeconds, startScene, maxSeconds)
     actual external fun nativeSetRenderGain(db: Float)
+    actual external fun nativeSetRenderDeck(deck: Int)
     actual external fun nativeLoudness(): FloatArray
     actual external fun nativeResetLoudness()
     @JvmName("nativeMountMasterInsert")
@@ -622,6 +623,7 @@ internal actual object EngineNative {
     actual external fun nativeDeckSetLauncher(deck: Int, on: Boolean)
     actual external fun nativeDeckLaunchScene(deck: Int, sceneId: Long)
     actual external fun nativeDeckStopAllClips(deck: Int)
+    actual external fun nativeDeckDrop(deck: Int, mode: Int)
     actual external fun nativeDeckLaunchStates(deck: Int, out: LongArray)
     actual external fun nativeDeckMountSend(deck: Int, slot: Int, typeName: String): Boolean
     actual external fun nativeDeckMountMasterInsert(deck: Int, slot: Int, typeName: String): Boolean

@@ -178,6 +178,11 @@ class Transport {
     int64_t takeLaunchedScene() { return launchedScene.exchange(0, std::memory_order_relaxed); }
     void requestStopAll() { stopAllFlag.store(true, std::memory_order_relaxed); }
     bool takeStopAll() { return stopAllFlag.exchange(false, std::memory_order_relaxed); }
+    /** Dropping the song: every clip stops on the next line, or at the end of its loop. Clip mode. */
+    static constexpr int32_t kDropLine = 1;
+    static constexpr int32_t kDropLoop = 2;
+    void requestDrop(int32_t mode) { dropFlag.store(mode, std::memory_order_relaxed); }
+    int32_t takeDrop() { return dropFlag.exchange(0, std::memory_order_relaxed); }
 
     // Per-rack state for the grid: the scene playing, the scene queued, and
     // how far through its cycle it is. One atomic each, so a cell never sees
@@ -211,6 +216,7 @@ class Transport {
             q.store(0, std::memory_order_relaxed);
         }
         stopAllFlag.store(false, std::memory_order_relaxed);
+        dropFlag.store(0, std::memory_order_relaxed);
         launchedScene.store(0, std::memory_order_relaxed);
     }
 
@@ -327,6 +333,7 @@ class Transport {
     std::atomic<int64_t> syncForUi{0};
     std::atomic<int32_t> launchQ{0};
     std::atomic<bool> stopAllFlag{false};
+    std::atomic<int32_t> dropFlag{0};
     std::atomic<int64_t> queuedClip[kRackCount]{};
     std::atomic<int64_t> launchedScene{0};
     std::atomic<int64_t> launchForUi[kRackCount]{};

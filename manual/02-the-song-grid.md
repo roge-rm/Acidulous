@@ -110,8 +110,17 @@ the other one.
   over tempo**, which has the second song set the tempo, **Save changes** and
   **Unload**.
 - The song you touched last has a line along its side of the divider. Undo,
-  save, rename and the track, scene and clip windows act on that song. The
-  clip editor and freezing are the open song's.
+  save, rename, the track, scene and clip windows, freezing, looping, arming a
+  tape, recording, export and MIDI by channel act on that song. The clip
+  editor is the open song's.
+- Freezing or exporting one song needs the other one stopped.
+- While both play, the master meter shows the set's output, after the
+  crossfader.
+- **Drop** in the divider's menu ends either song: pick **On the next line**
+  or **At the end of the loop**. Its clips stop there, their tails ring out
+  and it unloads, asking to save if it changed. If you drop the open song, the
+  other one becomes the open song with the tempo and the metronome, and the
+  sound doesn't jump. A song you queued meanwhile loads once it's gone.
 
 ## Zooming
 

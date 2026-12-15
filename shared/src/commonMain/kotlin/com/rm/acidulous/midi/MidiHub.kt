@@ -117,6 +117,9 @@ object MidiHub {
     /** Which rack plays when routing is [Routing.SelectedTrack]. */
     var target: () -> Int = { 0 }
 
+    /** The focused song's first app rack (see SongDeck), which fixed and channel routing count from. */
+    var deckBase: () -> Int = { 0 }
+
     /**
      * Offered every controller and note-on before it reaches the engine.
      *
@@ -991,15 +994,15 @@ object MidiHub {
     }
 
     /**
-     * The track a note on [channel] plays: the followed one, the fixed one,
-     * or the channel's own. MPE member channels are never routed by channel,
+     * The app rack a note on [channel] plays: the followed track, or the
+     * fixed one or the channel's own in the focused song. MPE member channels are never routed by channel,
      * since the fingers are one player and go wherever the zone points. The
      * pads show the scale of the same track, so this is the only rule.
      */
     fun trackForChannel(channel: Int): Int = when {
-        mpeMember(channel) -> if (routing == Routing.FixedTrack) fixedRack else target()
-        routing == Routing.FixedTrack -> fixedRack
-        routing == Routing.ChannelToRack -> channel
+        mpeMember(channel) -> if (routing == Routing.FixedTrack) deckBase() + fixedRack else target()
+        routing == Routing.FixedTrack -> deckBase() + fixedRack
+        routing == Routing.ChannelToRack -> deckBase() + channel
         else -> target()
     }
 

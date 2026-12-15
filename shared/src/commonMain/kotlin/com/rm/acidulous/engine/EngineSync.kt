@@ -1291,25 +1291,28 @@ object EngineSync {
      * song could differ. Each render starts from the song: every named value,
      * and the default for everything else (see [pushUnnamedDefaults]).
      *
+     * [base] is the song's first app rack: 0 the open song, 16 the queued one.
      * Main thread only, for the reason given there.
      */
-    fun pushForRender(song: Song) {
-        pushUnnamedDefaults(song)
+    fun pushForRender(song: Song, base: Int = 0) {
+        unnamedDefaults(song, base)
         var sent = 0
-        song.tracks.forEachIndexed { rack, track ->
-            if (rack >= RACKS) return@forEachIndexed
-            pushChannel(rack, track, song.swingOf(track))
-            for ((name, v) in track.machine.params) {
+        song.tracks.forEachIndexed { track, t ->
+            if (track >= RACKS) return@forEachIndexed
+            val rack = base + track
+            pushChannel(rack, t, song.swingOf(t))
+            for ((name, v) in t.machine.params) {
                 NativeEngine.setParam(rack, "machine", name, v, record = false)
                 if (++sent % 200 == 0) com.rm.acidulous.util.sleepMs(15)
             }
-            for (slot in 0 until EFFECT_SLOTS) pushSlot(rack, effectUnit(slot), track.effectAt(slot))
-            for (slot in 0 until MODIFIER_SLOTS) pushSlot(rack, modifierUnit(slot), track.modifierAt(slot))
+            for (slot in 0 until EFFECT_SLOTS) pushSlot(rack, effectUnit(slot), t.effectAt(slot))
+            for (slot in 0 until MODIFIER_SLOTS) pushSlot(rack, modifierUnit(slot), t.modifierAt(slot))
             com.rm.acidulous.util.sleepMs(2)
         }
-        pushMaster(song.master)
-        pushSends(song.master)
-        pushInputFx(song)
+        pushMaster(song.master, base)
+        pushSends(song.master, base)
+        // The input is the set's, and follows the open song.
+        if (base == 0) pushInputFx(song)
     }
 
     fun pushMachineParams(rack: Int, params: Map<String, Float>) {

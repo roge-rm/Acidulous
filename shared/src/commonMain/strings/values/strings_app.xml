@@ -24,7 +24,7 @@
     <string name="app_export_unmeasured">couldn\'t measure the song</string>
     <string name="app_export_midi_failed">couldn\'t write the MIDI file</string>
     <string name="app_export_bundle_failed">couldn\'t write the bundle</string>
-    <string name="app_export_open_first">Open the song to export its audio</string>
+    <string name="app_export_other_playing">stop the other song first</string>
     <string name="app_export_no_tracks">no tracks to render</string>
     <string name="app_export_copy_failed">copy failed</string>
     <string name="app_export_create_failed">couldn\'t create %s</string>
@@ -62,6 +62,7 @@
     <string name="app_share_failed">The bundle couldn\'t be written.</string>
 
     <!-- Freezing -->
+    <string name="app_freeze_other_playing">Stop the other song to freeze</string>
     <string name="app_freezing">freezing %1$d of %2$d…</string>
     <string name="app_saving">saving…</string>
 

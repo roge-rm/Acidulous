@@ -34,6 +34,12 @@ class Looper(
     private val armed: () -> Boolean,
     /** Point MIDI in and the editor's keys at this track. */
     private val focus: (Int) -> Unit,
+    /** Launches [track]'s clip in a scene, by the engine's scene id, on this song's deck. */
+    private val launch: (track: Int, sceneId: Long) -> Unit = { t, id -> NativeEngine.launchClip(t, id) },
+    private val cancelLaunch: (track: Int) -> Unit = { NativeEngine.cancelLaunch(it) },
+    /** Starts this song's deck in clip mode, and stops it again for an undo. */
+    private val play: () -> Unit = { EngineSync.play(0, launcher = true) },
+    private val stop: () -> Unit = { NativeEngine.transportStop() },
 ) {
     enum class Phase {
         /** Tapped, waiting for its line. */
@@ -119,20 +125,20 @@ class Looper(
         loops[track] = Loop(scene.id, sceneIndex, fixed, Phase.Waiting)
         lastTick[track] = 0L
         focus(track)
-        NativeEngine.launchClip(track, scene.engineId)
-        if (!playing) EngineSync.play(0, launcher = true)
+        launch(track, scene.engineId)
+        if (!playing) play()
         // Undo for a double tap, which opens the editor. It must not leave the
         // song playing just because the first tap started it.
         return {
             cancel(track, scene.id)
-            if (!playing) NativeEngine.transportStop()
+            if (!playing) stop()
         }
     }
 
     /** Undo a loop before it has started: no clip, no launch. */
     private fun cancel(track: Int, sceneId: String): () -> Unit {
         loops.remove(track)
-        NativeEngine.cancelLaunch(track)
+        cancelLaunch(track)
         editor.edit(track) { t -> t.copy(clips = t.clips - sceneId) }
         refreshArm()
         return {}

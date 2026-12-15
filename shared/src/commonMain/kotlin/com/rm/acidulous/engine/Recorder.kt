@@ -48,6 +48,7 @@ class Recorder {
      * clip's straight ticks.
      */
     private class Replacing(val sceneId: String, val old: List<Note>, var from: Int)
+    /** By app rack: 0-15 the open song's tracks, 16-31 the other's. */
     private val replacing = HashMap<Int, Replacing>()
 
     private val buffer = LongArray(128 * 5)
@@ -89,7 +90,7 @@ class Recorder {
      */
     fun poll(
         song: Song, position: Position, playing: Boolean, sceneIdOf: (Long) -> String?, cycleWrapped: Boolean = false,
-        /** Where a track's playhead is: its clip's scene id and how far in, as heard. For [replace]. */
+        /** Where an app rack's playhead is: its clip's scene id and how far in, as heard. For [replace]. */
         playhead: (Int) -> Pair<String, Long>? = { null },
         /** The song on the other deck, which notes played on its tracks go into, with its scene ids. */
         other: Song? = null, otherSceneIdOf: (Long) -> String? = { null },
@@ -152,8 +153,10 @@ class Recorder {
             when {
                 isOn -> {
                     open[key] = OpenNote(absTick, sceneId, tickInIteration, p2)
-                    // Replacing is the open song's only.
-                    if (replace && !onOther && rack !in replacing) startReplacing(doc, rack, sceneIdOf(sceneId), tickInIteration)
+                    if (replace && appRack !in replacing) {
+                        if (onOther) startReplacing(otherDoc!!, appRack, otherSceneIdOf(sceneId), tickInIteration)
+                        else startReplacing(doc, appRack, sceneIdOf(sceneId), tickInIteration)
+                    }
                 }
                 isOff -> open.remove(key)?.let { on ->
                     if (onOther) otherDoc = commit(otherDoc!!, rack, p1, on, absTick, otherSceneIdOf) ?: otherDoc
@@ -163,7 +166,10 @@ class Recorder {
         }
 
         if (!playing) replacing.clear()
-        if (replace) doc = takeOutPassed(doc, playhead)
+        if (replace) {
+            doc = takeOutPassed(doc, playhead = playhead)
+            otherDoc = otherDoc?.let { takeOutPassed(it, other = true, playhead = playhead) }
+        }
 
         // Iteration boundary: the scene changed, or the tick wrapped.
         val wrapped = position.scene != lastScene || position.tickInIteration < lastTick
@@ -208,24 +214,29 @@ class Recorder {
         return Swing.from((heard % len).toInt(), song.swingOf(track), song.swingPair) to len
     }
 
-    internal fun startReplacing(song: Song, rack: Int, sceneId: String?, heard: Long) {
+    /** [appRack]'s track of [song] starts replacing; [song] is the one that app rack is in. */
+    internal fun startReplacing(song: Song, appRack: Int, sceneId: String?, heard: Long) {
         if (sceneId == null) return
+        val rack = appRack % SongDeck.DECK_RACKS
         val (tick, _) = straightTick(song, rack, sceneId, heard) ?: return
-        replacing[rack] = Replacing(sceneId, song.tracks[rack].clips[sceneId]?.notes ?: emptyList(), tick)
+        replacing[appRack] = Replacing(sceneId, song.tracks[rack].clips[sceneId]?.notes ?: emptyList(), tick)
     }
 
     /**
      * Takes out each replacing track's old notes the playhead has passed since
      * the last poll. A track that's moved on to another clip loses the rest of
-     * the one it left, and replaces in the new one from its start.
+     * the one it left, and replaces in the new one from its start. [song] is
+     * the open song, or the other one with [other].
      */
-    internal fun takeOutPassed(song: Song, playhead: (Int) -> Pair<String, Long>?): Song {
+    internal fun takeOutPassed(song: Song, other: Boolean = false, playhead: (Int) -> Pair<String, Long>?): Song {
         var doc = song
-        for ((rack, r) in replacing.entries.toList()) {
-            val (sceneId, heard) = playhead(rack) ?: continue
+        for ((appRack, r) in replacing.entries.toList()) {
+            if ((appRack >= SongDeck.DECK_RACKS) != other) continue
+            val rack = appRack % SongDeck.DECK_RACKS
+            val (sceneId, heard) = playhead(appRack) ?: continue
             if (sceneId != r.sceneId) {
                 doc = takeOut(doc, rack, r, r.from, Int.MAX_VALUE)
-                replacing[rack] = Replacing(sceneId, doc.tracks.getOrNull(rack)?.clips?.get(sceneId)?.notes ?: emptyList(), 0)
+                replacing[appRack] = Replacing(sceneId, doc.tracks.getOrNull(rack)?.clips?.get(sceneId)?.notes ?: emptyList(), 0)
                 continue
             }
             val (now, len) = straightTick(doc, rack, sceneId, heard) ?: continue

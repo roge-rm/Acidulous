@@ -164,6 +164,9 @@ object EngineDecks : com.rm.acidulous.model.DeckHost {
         val a = app(deck)
         if (a != 0 && !com.rm.acidulous.engine.NativeEngine.deckIsPlaying(a)) com.rm.acidulous.engine.NativeEngine.deckPlay(a)
     }
+    override fun drop(deck: Int, at: com.rm.acidulous.model.DropAt) =
+        com.rm.acidulous.engine.NativeEngine.dropClips(deck, at == com.rm.acidulous.model.DropAt.LoopEnd)
+    override fun clipsSounding(deck: Int): Boolean = com.rm.acidulous.engine.NativeEngine.engineDeckClipsSounding(deck)
 }
 
 /** See [AppState.hooks]. The functions read [App]'s state when they run. */

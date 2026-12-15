@@ -359,6 +359,8 @@ class EngineHost {
     /** Clip mode: starts a scene's clips and stops every other track on the same tick. */
     void launchScene(int64_t sceneId, int deck = 0);
     void stopAllClips(int deck = 0);
+    /** Clip mode: [deck]'s clips stop on the next line (Transport::kDropLine) or at the ends of their loops (kDropLoop). */
+    void dropClips(int deck, int32_t mode);
     void cancelLaunch(int32_t rack);
     /** One deck's tracks, kRackCount at most. */
     void launchStates(int64_t *out, int32_t count, int deck = 0) const;
@@ -515,8 +517,11 @@ class EngineHost {
                          std::string &error);
     /** Gain in dB applied to what the next renders write. 0 for none. */
     void setRenderGain(float db) { renderGainDb = db; }
+    /** The engine deck whose song the next renders play: its master is the mix, its racks the stems. */
+    void setRenderDeck(int deck) { renderDeck = deck >= 0 && deck < kDeckCount ? deck : 0; }
   private:
     float renderGainDb = 0.0f;
+    int32_t renderDeck = 0;
 
   public:
     /**
@@ -613,6 +618,7 @@ class EngineHost {
     int64_t lateCallbacks() const;
     int64_t stalledCallbacks() const;
     int32_t callbackBudgetUs() const;
+    /** Deck [deck]'s master peak since the last read, or the set's output (after the crossfader and set limiter) for -1. */
     float peakLevel(int deck = 0) const;
     /** Momentary, short-term and integrated LUFS and true peak dBTP; see MasterBus::readLoudness. */
     void loudness(float *out4, int deck = 0);
