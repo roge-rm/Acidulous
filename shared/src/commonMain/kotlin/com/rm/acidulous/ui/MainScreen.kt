@@ -495,7 +495,7 @@ fun MainScreen(
                 ) {
                     when {
                         !playing -> com.rm.acidulous.engine.EngineSync.play(if (clipMode) 0 else positionNow().scene, clipMode)
-                        clipMode && anyLaunched && !anyStopping -> NativeEngine.stopAllClips()
+                        clipMode && anyLaunched && !anyStopping -> com.rm.acidulous.AppState.queue.stopAllClips()
                         else -> NativeEngine.transportStop()
                     }
                 }
@@ -510,7 +510,7 @@ fun MainScreen(
             val anyStopping = clipMode && launches.any { it.stopping }
             when {
                 !playing -> com.rm.acidulous.engine.EngineSync.play(if (clipMode) 0 else positionNow().scene, clipMode)
-                clipMode && anyLaunched && !anyStopping -> NativeEngine.stopAllClips()
+                clipMode && anyLaunched && !anyStopping -> com.rm.acidulous.AppState.queue.stopAllClips()
                 else -> NativeEngine.transportStop()
             }
         },

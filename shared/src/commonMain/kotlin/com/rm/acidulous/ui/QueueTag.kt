@@ -114,13 +114,14 @@ internal fun QueueChangeDialog(q: QueuedSong, onDismiss: () -> Unit) {
 
 /**
  * The set's crossfader, a slim row above the bottom bar while two songs are
- * loaded: the open song (A) on the left, the queued one (B) on the right.
+ * loaded: the open song (A) on the left, the queued one or the one playing
+ * out (B) on the right.
  * Only the handle drags; a double tap on it centres it. The fill runs from
  * the centre to the handle, towards the louder side.
  */
 @Composable
 internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
-    val q = queue.queued ?: return
+    val other = queue.otherName ?: return
     val x = queue.crossfader
     val said = stringResource(Res.string.a11y_crossfader)
     Row(
@@ -172,7 +173,7 @@ internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
         }
         Text("B", color = Acid.colors.textMid, fontSize = AcidText.label)
         Text(
-            short(q.name), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
+            short(other), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
     }

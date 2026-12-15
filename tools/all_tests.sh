@@ -96,6 +96,7 @@ echo "--- overwrite"; "$ROOT/tools/overwrite_test.sh" | tail -2 || fail=1
 # Link takes about half a minute, mostly two sessions finding each other over
 # the local network.
 echo "--- link";  "$ROOT/tools/link_test.sh"  | tail -2 || fail=1
+echo "--- deck link"; "$ROOT/tools/deck_link_test.sh" | tail -2 || fail=1
 # The host's beat (EngineHost::alignBeat), followed like Link.
 echo "--- hostbeat"; "$ROOT/tools/hostbeat_test.sh" | tail -2 || fail=1
 echo "--- host getters"; "$ROOT/tools/host_getters_test.sh" | tail -2 || fail=1

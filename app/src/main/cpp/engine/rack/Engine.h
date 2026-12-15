@@ -147,6 +147,9 @@ class Engine : public Rack::ModifiedNoteSink {
         /** Audio thread: the clock tick this deck starts at, once its leader's end is known, or -1. */
         int64_t followAt = -1;
         int64_t followGlide = 0;
+        /** Audio thread: the leader's end tick and its last bar's length, for the click through a gap. */
+        int64_t followEnd = -1;
+        int64_t followBar = 0;
         /** Audio thread: the deck it last followed, to give the tempo back to on a cancel. */
         int32_t followLeader = -1;
         /** kFollowStarted and kLeaderEnded for the change into this deck. Written by the audio thread. */

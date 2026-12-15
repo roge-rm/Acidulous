@@ -139,6 +139,33 @@ object SongStore {
     fun loadSession(): Song? =
         sessionFile().takeIf { it.isFile }?.let { runCatching { decode(it.readText()) }.getOrNull() }
 
+    /** The queued song, kept beside the session so it comes back queued with its edits. */
+    fun queuedFile(): File = File(EngineAssets.userRoot(), "queued.json")
+
+    /** Writes the queued song, or removes the file with none. */
+    fun saveQueued(queued: QueuedSession?) {
+        if (queued == null) queuedFile().delete()
+        else queuedFile().writeTextSafely(json.encodeToString(QueuedSession.serializer(), queued))
+    }
+
+    private val queuedLock = Any()
+    private var queuedWritten = 0L
+    private var queuedCounted = 0L
+
+    /** The number for the next [saveQueued], counted up on each call so an older save never writes over a newer one. */
+    fun nextQueuedSave(): Long = com.rm.acidulous.util.locked(queuedLock) { ++queuedCounted }
+
+    /** [saveQueued] as save number [number], skipped if a newer one is already written. Any thread. */
+    fun saveQueued(queued: QueuedSession?, number: Long) = com.rm.acidulous.util.locked(queuedLock) {
+        if (number > queuedWritten) {
+            runCatching { saveQueued(queued) }.onSuccess { queuedWritten = number }
+        }
+    }
+
+    fun loadQueued(): QueuedSession? = queuedFile().takeIf { it.isFile }?.let { f ->
+        runCatching { json.decodeFromString(QueuedSession.serializer(), f.readText()).let { it.copy(song = normalise(it.song)) } }.getOrNull()
+    }
+
     fun delete(name: String): Boolean = fileFor(name).delete()
 
     fun exists(name: String): Boolean = fileFor(name).isFile

@@ -132,6 +132,10 @@ object EngineDecks : com.rm.acidulous.model.DeckHost {
         com.rm.acidulous.engine.NativeEngine.playingDeck = deck
     }
     override fun crossfader(x: Float) = com.rm.acidulous.engine.NativeEngine.setCrossfader(x)
+    override fun stopClips(deck: Int) {
+        if (app(deck) == 0) com.rm.acidulous.engine.NativeEngine.stopAllClips()
+    }
+    override fun stop(deck: Int) = com.rm.acidulous.engine.NativeEngine.deckStop(app(deck))
 }
 
 /** See [AppState.hooks]. The functions read [App]'s state when they run. */

@@ -88,6 +88,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 
 /**
  * Everything above [App]: the interface scale, the theme, the Scaffold and
@@ -490,11 +492,11 @@ fun App(modifier: Modifier = Modifier) {
      * because it belongs to the track it was opened from even if the
      * selection moves.
      */
-    // A queued song: its change is armed and, once the open song has ended
-    // and its tails are done, the decks swap. Wherever the screen is.
-    val queued = AppState.queue.queued
-    LaunchedEffect(queued) {
-        if (queued == null) return@LaunchedEffect
+    // A queued song: its change is armed, the decks swap as it starts, and
+    // the old song unloads once it has played out. Wherever the screen is.
+    val queueActive = AppState.queue.active
+    LaunchedEffect(queueActive) {
+        if (!queueActive) return@LaunchedEffect
         while (isActive) {
             AppState.queue.poll(AppState.editor.song)
             delay(100)
@@ -979,6 +981,10 @@ fun App(modifier: Modifier = Modifier) {
             SongStore.baseline(loaded)?.let { editor.markSaved(it) } ?: editor.markUnsaved()
             // A queued song outlives the activity, and the new engine has nothing on its deck.
             AppState.queue.resync()
+            // After a restart the queued song comes back from the session.
+            runCatching { SongStore.loadQueued() }.getOrNull()?.let { s ->
+                AppState.queue.restore(s, runCatching { SongStore.load(s.name) }.getOrNull())
+            }
             Log.i(TAG, if (restored != null) "resumed '${loaded.name}'" else "no session: opened '${loaded.name}'")
             status = "${NativeEngine.sampleRate / 1000}k · burst ${NativeEngine.framesPerBurst}"
         } else {
@@ -1616,7 +1622,7 @@ fun App(modifier: Modifier = Modifier) {
             is com.rm.acidulous.midi.launchpad.LpAction.ToggleSolo ->
                 editor.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(solo = !t.mixer.solo)) }
             com.rm.acidulous.midi.launchpad.LpAction.StopClips ->
-                if (com.rm.acidulous.ui.UiPrefs.clipMode && playing) NativeEngine.stopAllClips() else NativeEngine.transportStop()
+                if (com.rm.acidulous.ui.UiPrefs.clipMode && playing) com.rm.acidulous.AppState.queue.stopAllClips() else NativeEngine.transportStop()
             // A step: removes the note starting there at that pitch, or adds
             // one a step long. One undo each, like a tap in the roll.
             is com.rm.acidulous.midi.launchpad.LpAction.ToggleStep -> song.scenes.getOrNull(a.scene)?.let { scene ->
@@ -2025,7 +2031,19 @@ fun App(modifier: Modifier = Modifier) {
         com.rm.acidulous.model.saveSessionLater(song)
     }
     val currentSong by rememberUpdatedState(song)
-    OnBackground { com.rm.acidulous.model.saveSessionNow(currentSong) }
+    // The queued song the same way, beside it.
+    LaunchedEffect(Unit) {
+        // The first value is from before the restore, and mustn't remove the file.
+        androidx.compose.runtime.snapshotFlow { AppState.queue.session() }.drop(1).collectLatest { queuedNow ->
+            delay(5000)
+            val number = SongStore.nextQueuedSave()
+            withContext(Dispatchers.IO) { SongStore.saveQueued(queuedNow, number) }
+        }
+    }
+    OnBackground {
+        com.rm.acidulous.model.saveSessionNow(currentSong)
+        SongStore.saveQueued(AppState.queue.session(), SongStore.nextQueuedSave())
+    }
 
     // Load and xruns come first, after the stream's own description, since
     // this line is cut off on a phone and it's the only place they're shown.

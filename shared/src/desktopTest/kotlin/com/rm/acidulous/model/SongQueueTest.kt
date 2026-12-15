@@ -35,6 +35,8 @@ class SongQueueTest {
         override fun lead(deck: Int) { lead = deck }
         override fun swap(deck: Int) { playingDeck = deck; log += "swap $deck" }
         override fun crossfader(x: Float) { engineFader = if (playingDeck == 0) x else 1f - x }
+        override fun stopClips(deck: Int) { log += "stop clips $deck" }
+        override fun stop(deck: Int) { log += "stop $deck" }
     }
 
     private fun withSongFile(block: (dir: File, read: (String) -> Song) -> Unit) {
@@ -165,21 +167,19 @@ class SongQueueTest {
         main.editSong { it.copy(tempo = 99f) }
         q.editor.editSong { it.copy(tempo = 141f) }
 
-        // Started, and the open song has ended, but its tails still ring.
+        // Started, and the open song has ended, but its tails still ring: the decks swap, the old one waits.
         queue.poll(main.song)
         decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
         decks.quiet[0] = false
-        queue.poll(main.song)
-        assertEquals(0, queue.playingDeck)
-        assertNotNull(queue.queued)
-
-        decks.quiet[0] = true
         queue.poll(main.song)
         assertEquals(1, queue.playingDeck)
         assertEquals(0, queue.freeDeck)
         assertNull(queue.queued)
         assertEquals(1, decks.lead)
-        assertEquals("swap 1", decks.log[decks.log.size - 2])
+        assertEquals("swap 1", decks.log.last())
+
+        decks.quiet[0] = true
+        queue.poll(main.song)
         assertEquals("clear 0", decks.log.last())
         // The open song is the queued one now, with its own undo.
         assertEquals("Next", main.song.name)
@@ -210,6 +210,7 @@ class SongQueueTest {
         decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
         queue.poll(main.song)
         assertEquals(1, queue.playingDeck)
+        queue.poll(main.song)
         queue.answer(save = true)
         assertEquals(77f, SongStore.decode(openFile.readText()).tempo)
 
@@ -232,9 +233,8 @@ class SongQueueTest {
         val queue = queueWith(dir, read, decks, main)
         runBlocking { queue.queue("Next") }
         queue.poll(main.song)
-        // An overlap started; the engine calls it off on the stop and the queue arms it again.
+        // An overlap started and was stopped before the queue saw it; the engine calls it off and the queue arms it again.
         decks.state[1] = DeckHost.STARTED
-        queue.poll(main.song)
         decks.follows.clear()
         decks.state[1] = 0
         queue.stopped()
@@ -261,8 +261,11 @@ class SongQueueTest {
         decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
         queue.poll(main.song)
         assertEquals(1, queue.playingDeck)
-        // The new open song is A now, and with one song left the handle is
-        // back in the centre, where A is as loud as it was.
+        // The new open song is A now, and the engine's value hasn't moved while the old one plays out.
+        assertEquals(0f, queue.crossfader)
+        assertEquals(1f, decks.engineFader)
+        // With one song left the handle is back in the centre, where A is as loud as it was.
+        queue.poll(main.song)
         assertEquals(0.5f, queue.crossfader)
         assertEquals(1f, gain1(decks.engineFader))
 
@@ -275,5 +278,126 @@ class SongQueueTest {
         assertEquals(0, queue.playingDeck)
         assertEquals(0.8f, queue.crossfader, 1e-6f)
         assertEquals(engineBefore, decks.engineFader, 1e-6f)
+    }
+
+    @Test
+    fun theOpenSongMovesAtTheChangeStartAndTheOldOnePlaysOut() = withSongFile { dir, read ->
+        val open = Fixtures.song().copy(name = "Open")
+        songFile(dir, open)
+        songFile(dir, Fixtures.song().copy(name = "Next", tempo = 140f))
+        val decks = FakeDecks()
+        val main = SongEditor(open) { _, _ -> }
+        main.markSaved(open)
+        val queue = queueWith(dir, read, decks, main)
+        val q = runBlocking { queue.queue("Next") }.getOrThrow()!!
+        q.settings = ChangeSettings(change = Change.Overlap, overlapBars = 2)
+        main.editSong { it.copy(tempo = 98f) }
+        queue.moveCrossfader(0.3f)
+        queue.poll(main.song)
+        val engineBefore = decks.engineFader
+
+        // The overlap's first tick: the open song is the new one at once, the old one still plays.
+        decks.state[1] = DeckHost.STARTED
+        decks.quiet[0] = false
+        queue.poll(main.song)
+        assertEquals(1, queue.playingDeck)
+        assertEquals("Next", main.song.name)
+        assertNull(queue.queued)
+        assertTrue(queue.active)
+        assertEquals(engineBefore, decks.engineFader, 1e-6f)
+        assertEquals(0.7f, queue.crossfader, 1e-6f)
+        // The change stays armed so the old song plays to its end, and it isn't cleared yet.
+        assertNotNull(decks.follows[1])
+        assertFalse(decks.log.contains("clear 0"))
+
+        // It ends, its tails ring, then it's quiet and unloads, asking about its changes.
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        queue.poll(main.song)
+        assertFalse(decks.log.contains("clear 0"))
+        assertTrue(queue.asking.isEmpty())
+        decks.quiet[0] = true
+        queue.poll(main.song)
+        assertEquals("clear 0", decks.log.last())
+        assertNull(decks.follows[1])
+        assertFalse(queue.active)
+        assertEquals(listOf("Open"), queue.asking.map { it.name })
+        assertEquals(98f, queue.asking.first().tempo)
+        // The new open song is louder than centre already, so the handle stays.
+        assertEquals(0.7f, queue.crossfader, 1e-6f)
+        assertEquals(engineBefore, decks.engineFader, 1e-6f)
+    }
+
+    @Test
+    fun aStopDuringThePlayOutUnloadsTheOldSong() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song()) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }
+        queue.poll(main.song)
+        decks.state[1] = DeckHost.STARTED
+        decks.quiet[0] = false
+        queue.poll(main.song)
+        assertEquals(1, queue.playingDeck)
+        decks.lead = 0 // the engine gave the tempo back on the stop
+        queue.stopped()
+        assertEquals("clear 0", decks.log.last())
+        assertEquals(1, decks.lead)
+        assertFalse(queue.active)
+    }
+
+    @Test
+    fun stopAllStopsBothDecks() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song()) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }
+        queue.poll(main.song)
+        decks.state[1] = DeckHost.STARTED
+        decks.quiet[0] = false
+        queue.poll(main.song)
+        queue.stopAllClips()
+        assertEquals(listOf("stop clips 1", "stop 0"), decks.log.takeLast(2))
+        // With one song, only its clips.
+        decks.quiet[0] = true
+        queue.poll(main.song)
+        queue.stopAllClips()
+        assertEquals("stop clips 1", decks.log.last())
+    }
+
+    @Test
+    fun aQueuedSongWithEditsSurvivesASessionSaveAndLoad() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val root = Files.createTempDirectory("queued").toFile()
+        try {
+            com.rm.acidulous.engine.EngineAssets.install(File(root, "files"), File(root, "cache").apply { mkdirs() })
+            val queue = queueWith(dir, read, FakeDecks(), SongEditor(Fixtures.song()) { _, _ -> })
+            val q = runBlocking { queue.queue("Next") }.getOrThrow()!!
+            q.editor.editSong { it.copy(tempo = 133f) }
+            val settings = ChangeSettings(change = Change.Gap, gap = 2, gapInBars = false, glideBars = 4)
+            q.settings = settings
+            SongStore.saveQueued(queue.session(), SongStore.nextQueuedSave())
+
+            // A new start: nothing queued until the session comes back.
+            val decks = FakeDecks()
+            val again = queueWith(dir, read, decks, SongEditor(Fixtures.song()) { _, _ -> })
+            val s = SongStore.loadQueued()!!
+            val back = again.restore(s, read(s.name))!!
+            assertEquals(back, again.queued)
+            assertEquals("Next", back.name)
+            assertEquals(1, back.deck)
+            assertEquals(133f, back.song.tempo)
+            assertEquals(settings, back.settings)
+            assertTrue(back.editor.dirty)
+            assertEquals(listOf("sync 1 Next", "loaded 1 Next"), decks.log)
+
+            // Nothing queued: the file goes.
+            again.unload()
+            SongStore.saveQueued(again.session(), SongStore.nextQueuedSave())
+            assertNull(SongStore.loadQueued())
+        } finally {
+            root.deleteRecursively()
+        }
     }
 }

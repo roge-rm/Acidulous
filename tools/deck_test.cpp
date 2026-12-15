@@ -329,7 +329,8 @@ bool setTransport(int64_t songEnd) {
     bool deck0Bars = !bars.empty(), deck1Bars = true;
     int32_t after = 0;
     for (int64_t t : bars) {
-        if (t < origin) deck0Bars = deck0Bars && t % kBar == 0 && t < songEnd;
+        // Through the gap the click goes on with deck 0's bars.
+        if (t < origin) deck0Bars = deck0Bars && t % kBar == 0 && (t < songEnd || (t - songEnd) % kBar == 0);
         else { deck1Bars = deck1Bars && (t - origin) % kBar == 0; ++after; }
     }
     std::printf("  set: deck 1 from %lld, %zu bar clicks, %d after; MIDI %d start %d stop, widest pulse gap %lld frames\n",
@@ -408,6 +409,47 @@ float peakOf(const std::vector<float> &v) {
 
 } // namespace
 
+/**
+ * The click through a two bar gap: it keeps counting bars from deck 0's
+ * end as if its song went on, then deck 1's from its first tick.
+ */
+bool gapClicks(int64_t songEnd) {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    e.decks[0].master.params().jump(MasterBus::ClickOn, 1.0f);
+    e.decks[0].master.params().jump(MasterBus::ClickDiv, 0.0f);
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    const int64_t gap = 2 * kBar;
+    e.setFollow(1, 0, gap, 0);
+    e.decks[0].transport.requestPlay(0);
+    std::vector<int64_t> bars;
+    int64_t clicks = 0, origin = -1;
+    for (int32_t b = 0; b < 60000; ++b) {
+        e.renderBlock(nullptr, scratch);
+        if (e.clicksSounded != clicks) { clicks = e.clicksSounded; bars.push_back(e.lastBarClick); }
+        if (origin < 0 && e.deckPlaying(1)) origin = -e.decks[1].scheduler.songTickOffset();
+        if (origin >= 0 && e.clock.blockStart() > origin + kBar + kBar / 2) break;
+    }
+    int32_t inGap = 0;
+    bool onGrid = true;
+    for (int64_t t : bars) {
+        if (t >= songEnd && t < origin) { ++inGap; onGrid = onGrid && (t - songEnd) % kBar == 0; }
+    }
+    const bool deck1 = std::find(bars.begin(), bars.end(), origin) != bars.end() &&
+                       std::find(bars.begin(), bars.end(), origin + kBar) != bars.end();
+    std::printf("  gap: deck 1 from %lld, %d bar clicks in the gap\n", (long long)origin, inGap);
+    return origin == songEnd + gap && inGap == 2 && onGrid && deck1;
+}
+
+// deck_link_test.cpp includes this file for its helpers, without its main.
+#ifndef DECK_TEST_NO_MAIN
 int main(int argc, char **argv) {
     _mm_setcsr(_mm_getcsr() | 0x8040);
     const float seconds = argc > 1 ? static_cast<float>(std::atof(argv[1])) : 6.0f;
@@ -505,7 +547,9 @@ int main(int argc, char **argv) {
     check(stopCancels(), "a stop during an overlap calls the change off and gives the tempo back");
 
     setTransport(songEnd);
+    check(gapClicks(songEnd), "the click keeps the bars going through a gap, then counts deck 1's");
 
     std::printf("%s\n", failures == 0 ? "PASS deck" : "FAIL deck");
     return failures == 0 ? 0 : 1;
 }
+#endif

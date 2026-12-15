@@ -195,6 +195,8 @@ void Engine::followDecks() {
             const int64_t end = lead.scheduler.songEndTick();
             deck.followAt = end < 0 ? -1 : end + offset;
             deck.followGlide = glide;
+            deck.followEnd = end;
+            deck.followBar = lead.scheduler.endBarTicks();
         } else if ((state & kLeaderEnded) == 0) {
             // Stopped rather than ended: its end isn't coming.
             deck.followAt = -1;
@@ -681,18 +683,38 @@ void Engine::renderBlock(const float *in, float *out) {
     // counts the bars and its master sounds the click.
     MasterBus &openMaster = openNow.master;
     seq::SceneScheduler &openSched = openNow.scheduler;
-    if ((playing && openMaster.clickEnabled() && openMaster.clickAllowed(transport.isRecordArmed())) || counting) {
+    auto accentFor = [](int64_t tickInBar, int64_t ticksPerBar) {
+        if (ticksPerBar > 0 && tickInBar % ticksPerBar == 0) return static_cast<int32_t>(dsp::Click::Bar);
+        if (tickInBar % kPPQN == 0) return static_cast<int32_t>(dsp::Click::Beat);
+        return static_cast<int32_t>(dsp::Click::Division);
+    };
+    auto sound = [&](int32_t accent, double at, int64_t tick) {
+        openMaster.clickAt(accent, static_cast<int32_t>(at < 0.0 ? 0.0 : at));
+        ++clicksSounded;
+        if (accent == dsp::Click::Bar) lastBarClick = tick;
+    };
+    const bool clickOn = openMaster.clickEnabled() && openMaster.clickAllowed(transport.isRecordArmed());
+    if (!playing && !counting && clickOn) {
+        // A change's gap: the click carries on as if the ended song's bars did, up to the next song's start.
+        for (int32_t d = 0; d < kDeckCount; ++d) {
+            const Deck &next = decks[d];
+            if (d == openDeck || next.followAt < 0 || next.followLeader != openDeck || next.followEnd < 0 ||
+                (next.followState.load(std::memory_order_relaxed) & kLeaderEnded) == 0) {
+                continue;
+            }
+            const int64_t bar = std::max<int64_t>(1, next.followBar);
+            const int64_t step = openMaster.clickStepTicks() > 0 ? openMaster.clickStepTicks() : bar;
+            const int64_t from = std::max(clock.blockStart(), next.followEnd);
+            const int64_t to = std::min(clock.blockEnd(), next.followAt);
+            int64_t t = next.followEnd + ((from - next.followEnd + step - 1) / step) * step;
+            for (; t < to; t += step) {
+                sound(accentFor(t - next.followEnd, bar), clock.frameOffsetOfTick(t, kBlockFrames), t);
+            }
+            break;
+        }
+    }
+    if ((playing && clickOn) || counting) {
         const int64_t stepTicks = openMaster.clickStepTicks();
-        auto accentFor = [](int64_t tickInBar, int64_t ticksPerBar) {
-            if (ticksPerBar > 0 && tickInBar % ticksPerBar == 0) return static_cast<int32_t>(dsp::Click::Bar);
-            if (tickInBar % kPPQN == 0) return static_cast<int32_t>(dsp::Click::Beat);
-            return static_cast<int32_t>(dsp::Click::Division);
-        };
-        auto sound = [&](int32_t accent, double at, int64_t tick) {
-            openMaster.clickAt(accent, static_cast<int32_t>(at < 0.0 ? 0.0 : at));
-            ++clicksSounded;
-            if (accent == dsp::Click::Bar) lastBarClick = tick;
-        };
 
         if (counting || openSched.launcherActive()) {
             // No scene owns the bar line in clip mode, so the song's

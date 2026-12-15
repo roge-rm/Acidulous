@@ -74,6 +74,16 @@ class SceneScheduler {
         return end;
     }
 
+    /** The length of the bar [songEndTick] ends: the playing scene's with a stop at its end, else the last scene's. */
+    int64_t endBarTicks() const {
+        if (snap == nullptr || snap->scenes.empty()) return songTicksPerBar();
+        if (transport != nullptr && transport->stopAtEndArmed() && sceneIdx >= 0 &&
+            sceneIdx < static_cast<int32_t>(snap->scenes.size())) {
+            return snap->scenes[sceneIdx].ticksPerBar;
+        }
+        return snap->scenes.back().ticksPerBar;
+    }
+
     /**
      * Starts the first scene with its origin at clock tick [origin], which
      * may be inside the block about to run or before it. process() from the

@@ -8,8 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 
 /** How the queued song starts when the playing one ends. */
+@Serializable
 enum class Change { Straight, Gap, Overlap }
 
 /**
@@ -17,6 +19,7 @@ enum class Change { Straight, Gap, Overlap }
  * song, after a gap, or over the playing song's last bars, and how the tempo
  * moves to the queued song's.
  */
+@Serializable
 data class ChangeSettings(
     val change: Change = Change.Straight,
     /** The gap, in beats or in bars by [gapInBars]. */
@@ -50,6 +53,10 @@ class QueuedSong internal constructor(
     var settings by mutableStateOf(ChangeSettings())
 }
 
+/** The queued song as kept in the session: the file it came from, its change and its working copy. */
+@Serializable
+data class QueuedSession(val name: String, val settings: ChangeSettings, val song: Song)
+
 /** What the queue asks of the engine. [EngineDecks] in the app; a fake in tests. Decks are engine decks. */
 interface DeckHost {
     /** Sends [song] to [deck], as after any edit. */
@@ -74,6 +81,10 @@ interface DeckHost {
     fun swap(deck: Int)
     /** The set's crossfader, 0 the open song to 1 the queued one. */
     fun crossfader(x: Float)
+    /** Clip mode's stop-all on [deck], the open song's: its clips stop on the next line. */
+    fun stopClips(deck: Int)
+    /** Stops [deck] where it is, its tails ringing on. */
+    fun stop(deck: Int)
 
     companion object {
         const val STARTED = 1
@@ -88,10 +99,15 @@ interface DeckHost {
  *
  * In song mode the queued song starts by itself when the open one ends, as
  * its [ChangeSettings] say: the engine does it on the audio thread, armed
- * by [poll]. Once the open song has ended and its tails are done, the
- * queued song becomes the open one in [main], with its undo, and the old
- * one is unloaded. A changed song that's unloaded waits in [asking] for
- * the save question; [write] saves it.
+ * by [poll]. On its first tick the engine makes its deck the open one, and
+ * the next [poll] does the same here: the queued song becomes the open one
+ * in [main], with its undo. The old song plays out on the other deck and is
+ * unloaded once it's quiet. A changed song that's unloaded waits in
+ * [asking] for the save question; [write] saves it.
+ *
+ * Which engine deck is open is [playingDeck], which follows the engine's
+ * open deck at each change. [DeckHost.swap] passes it on (NativeEngine's
+ * copy, for the loader threads).
  */
 class SongQueue(
     private val host: DeckHost,
@@ -107,6 +123,16 @@ class SongQueue(
 
     var queued by mutableStateOf<QueuedSong?>(null)
         private set
+
+    /** The song that was open before the last change, playing out on [freeDeck] until it's quiet. */
+    private class Outgoing(val deck: Int, val song: Song, val dirty: Boolean, val follower: Int)
+    private var outgoing by mutableStateOf<Outgoing?>(null)
+
+    /** The song on the free deck: the queued one, or the one playing out. */
+    val otherName: String? get() = queued?.name ?: outgoing?.song?.name
+
+    /** A song is queued or one is playing out: [poll] has work to do. */
+    val active: Boolean get() = queued != null || outgoing != null
 
     /** The song being read, while it is. */
     var loading by mutableStateOf<String?>(null)
@@ -141,6 +167,30 @@ class SongQueue(
         if (mine != asked) return Result.success(null)
         loading = null
         val loaded = song.getOrElse { return Result.failure(it) }
+        return Result.success(load(name, loaded))
+    }
+
+    /**
+     * The queued song from the last session, with its settings and edits,
+     * if nothing is queued yet. [baseline] is what's on file under its name,
+     * for telling whether it has changes.
+     */
+    fun restore(s: QueuedSession, baseline: Song?): QueuedSong? {
+        if (queued != null || loading != null) return null
+        asked++
+        val q = load(s.name, s.song)
+        q.settings = s.settings
+        if (baseline != null) q.editor.markSaved(baseline) else q.editor.markUnsaved()
+        return q
+    }
+
+    /** What [restore] takes back, or null with nothing queued. */
+    fun session(): QueuedSession? = queued?.let { QueuedSession(it.name, it.settings, it.song) }
+
+    /** Puts [loaded] on the free deck as the queued song, replacing what was there. */
+    private fun load(name: String, loaded: Song): QueuedSong {
+        // A song still playing out is cut short to make room.
+        finishOutgoing()
         val deck = freeDeck
         queued?.let { dropAsking(it) }
         var lastPushMs = 0L
@@ -155,7 +205,7 @@ class SongQueue(
         host.sync(loaded, deck)
         host.loaded(loaded, deck)
         queued = q
-        return Result.success(q)
+        return q
     }
 
     /**
@@ -187,6 +237,7 @@ class SongQueue(
 
     /** Sends the queued song again, for an engine that was restarted. */
     fun resync() {
+        finishOutgoing()
         host.crossfader(crossfader)
         val q = queued ?: return
         host.sync(q.song, q.deck)
@@ -199,9 +250,22 @@ class SongQueue(
         host.crossfader(crossfader)
     }
 
-    /** The set was stopped: a change not yet done is off, and is armed again on the next [poll]. */
+    /**
+     * The set was stopped: a change not yet done is off, and is armed again
+     * on the next [poll]. A song playing out stops and unloads.
+     */
     fun stopped() {
         armed = null
+        if (outgoing == null) return
+        finishOutgoing()
+        // The engine gives the tempo back to the old deck on a stop mid-change; the open song keeps it.
+        host.lead(playingDeck)
+    }
+
+    /** Clip mode's stop-all: the open song's clips stop, and a song playing out stops too. */
+    fun stopAllClips() {
+        host.stopClips(playingDeck)
+        outgoing?.let { host.stop(it.deck) }
     }
 
     /**
@@ -209,13 +273,14 @@ class SongQueue(
      * done. Call often, about ten times a second.
      */
     fun poll(playing: Song) {
+        outgoing?.let { if (host.quiet(it.deck)) finishOutgoing() }
         val q = queued ?: return
         val state = host.followState(q.deck)
-        if (state == DeckHost.STARTED or DeckHost.ENDED) {
-            if (host.quiet(playingDeck)) complete()
+        if (state and DeckHost.STARTED != 0) {
+            complete()
             return
         }
-        // Once the change has started it runs on what it was armed with.
+        // In a gap the change runs on what it was armed with.
         if (state != 0) return
         val want = Triple(playingDeck, offsetTicks(playing, q.settings), glideTicks(q.song, q.settings))
         if (want != armed) {
@@ -225,30 +290,45 @@ class SongQueue(
     }
 
     /**
-     * The queued song becomes the open one: the decks swap roles, [main]
-     * takes over its song and undo, and the old deck is cleared. The
-     * crossfader keeps the sound where it was: its ends swap with the decks,
-     * then with only one song left it goes back to the centre if that
-     * doesn't change the open song's level (it's at unity from the centre
-     * to its own end).
+     * The queued song becomes the open one, as the engine's open deck did
+     * on its first tick: the decks swap roles and [main] takes over its
+     * song and undo. The old song plays out until [finishOutgoing]. The
+     * crossfader's ends swap with the decks, so the engine's value and the
+     * sound don't move.
      */
     fun complete() {
         val q = queued ?: return
-        val old = main?.song
+        val old = main?.song ?: q.song
         val oldDirty = main?.dirty == true
         val oldDeck = playingDeck
         queued = null
         armed = null
-        host.follow(q.deck, -1, 0, 0)
+        // The change stays armed until the old song is unloaded: the engine plays it to its end rather than looping.
         host.swap(q.deck)
         playingDeck = q.deck
         host.lead(q.deck)
         main?.adopt(q.editor)
-        host.clear(oldDeck)
+        outgoing = Outgoing(oldDeck, old, oldDirty, q.deck)
         crossfader = 1f - crossfader
-        if (crossfader <= 0.5f) crossfader = 0.5f
         host.crossfader(crossfader)
-        if (oldDirty && old != null) asking += old
+    }
+
+    /**
+     * The song that played out is unloaded, and asked about if it changed.
+     * With only one song left the crossfader goes back to the centre if
+     * that doesn't change the open song's level (it's at unity from the
+     * centre to its own end).
+     */
+    private fun finishOutgoing() {
+        val o = outgoing ?: return
+        outgoing = null
+        host.follow(o.follower, -1, 0, 0)
+        host.clear(o.deck)
+        if (crossfader < 0.5f) {
+            crossfader = 0.5f
+            host.crossfader(crossfader)
+        }
+        if (o.dirty) asking += o.song
     }
 
     /** The answer to the first question in [asking]: save writes the song to its file, don't save leaves it. */
