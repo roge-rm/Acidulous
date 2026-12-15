@@ -73,6 +73,14 @@ void WavWriter::write(const float *interleaved, int32_t framesIn) {
     }
 }
 
+void WavWriter::updateHeader() {
+    if (file == nullptr) return;
+    const long end = std::ftell(file);
+    writeHeader();
+    std::fflush(file);
+    std::fseek(file, end, SEEK_SET);
+}
+
 bool WavWriter::close() {
     if (file == nullptr) return true;
     writeHeader();

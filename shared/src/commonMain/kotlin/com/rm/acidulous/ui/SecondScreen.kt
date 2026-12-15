@@ -260,7 +260,7 @@ private fun SecondScreenPages(
             h != null && home && page == 4 -> CompositionLocalProvider(LocalSongDeck provides mixDeck) {
                 LivePage(mixSong, mixEditor, h.playing(), scene, body, fill = true)
             }
-            h != null && home && page == DECKS_PAGE -> DecksPage(queue, h.playing(), scene, body)
+            h != null && home && page == DECKS_PAGE -> DecksPage(queue, h.playing(), scene, h.launchStates, h.otherLaunches, body)
             track == null || h != null && home && page == 0 -> if (h != null) CompositionLocalProvider(LocalSongDeck provides mixDeck) {
                 MixerPanel(mixSong, mixEditor, h.rackPeaks, h.masterPeak, h.clickOn(), h.onClick, body, fill = true, setStrips = true)
             }
@@ -383,14 +383,27 @@ private const val DECKS_PAGE = 5
  * change, so only the open song's row plays.
  */
 @Composable
-private fun DecksPage(queue: com.rm.acidulous.model.SongQueue, playing: Boolean, scene: Int, modifier: Modifier) {
+private fun DecksPage(
+    queue: com.rm.acidulous.model.SongQueue, playing: Boolean, scene: Int,
+    launches: () -> List<com.rm.acidulous.engine.LaunchState>,
+    otherLaunches: () -> List<com.rm.acidulous.engine.LaunchState>,
+    modifier: Modifier,
+) {
     val c = Acid.colors
     val open = AppState.song.value
     val other = queue.otherSong
     val clipMode = UiPrefs.clipMode
+    // In clip mode a scene is lit while some track plays a clip from it, and
+    // outlined while one waits to, as on the grid. Sets, so a poll only
+    // redraws the page when they change.
+    val openLive by remember(launches) { androidx.compose.runtime.derivedStateOf { liveScenes(launches()) } }
+    val otherLive by remember(otherLaunches) { androidx.compose.runtime.derivedStateOf { liveScenes(otherLaunches()) } }
     Column(modifier.background(c.panelAlt).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        DeckScenes("A", open, Modifier.fillMaxWidth().weight(1f), current = if (!clipMode && playing) scene else -1,
-            queuedIndex = if (!clipMode && playing) NativeEngine.queuedScene else -1) { index, s ->
+        DeckScenes(
+            "A", open, Modifier.fillMaxWidth().weight(1f),
+            current = if (clipMode) openLive.first else if (playing) setOf(scene) else emptySet(),
+            waiting = if (clipMode) openLive.second else if (playing) setOf(NativeEngine.queuedScene) else emptySet(),
+        ) { index, s ->
             when {
                 clipMode -> {
                     NativeEngine.launchScene(s.engineId)
@@ -402,7 +415,10 @@ private fun DecksPage(queue: com.rm.acidulous.model.SongQueue, playing: Boolean,
             }
         }
         if (other != null) {
-            DeckScenes("B", other, Modifier.fillMaxWidth().weight(1f), enabled = clipMode && queue.queued != null) { _, s ->
+            DeckScenes(
+                "B", other, Modifier.fillMaxWidth().weight(1f), enabled = clipMode && queue.queued != null,
+                current = if (clipMode) otherLive.first else emptySet(), waiting = if (clipMode) otherLive.second else emptySet(),
+            ) { _, s ->
                 queue.launchScene(s.engineId)
             }
         }
@@ -417,7 +433,7 @@ private fun DecksPage(queue: com.rm.acidulous.model.SongQueue, playing: Boolean,
 @Composable
 private fun DeckScenes(
     letter: String, song: com.rm.acidulous.model.Song, modifier: Modifier,
-    current: Int = -1, queuedIndex: Int = -1, enabled: Boolean = true,
+    current: Set<Int> = emptySet(), waiting: Set<Int> = emptySet(), enabled: Boolean = true,
     onTap: (Int, com.rm.acidulous.model.Scene) -> Unit,
 ) {
     val c = Acid.colors
@@ -431,12 +447,12 @@ private fun DeckScenes(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             song.scenes.forEachIndexed { index, s ->
-                val lit = index == current
-                val waiting = index == queuedIndex
+                val lit = index in current
+                val waits = index in waiting
                 Box(
                     Modifier.width(88.dp).fillMaxHeight().clip(RoundedCornerShape(6.dp))
                         .background(if (lit) c.accent.copy(alpha = 0.25f) else c.card)
-                        .border(if (waiting) 2.dp else 1.dp, if (waiting) c.sceneQueued else c.line, RoundedCornerShape(6.dp))
+                        .border(if (waits) 2.dp else 1.dp, if (waits) c.sceneQueued else c.line, RoundedCornerShape(6.dp))
                         .then(if (enabled) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { onTap(index, s) } else Modifier)
                         .padding(6.dp),
                     contentAlignment = Alignment.Center,
@@ -450,3 +466,7 @@ private fun DeckScenes(
         }
     }
 }
+
+/** The scenes some track is playing a clip from, and those some track waits to start. */
+private fun liveScenes(states: List<com.rm.acidulous.engine.LaunchState>): Pair<Set<Int>, Set<Int>> =
+    states.filter { it.playing }.map { it.scene }.toSet() to states.filter { it.queued }.map { it.pending }.toSet()

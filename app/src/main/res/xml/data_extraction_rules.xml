@@ -11,6 +11,7 @@
         <include domain="file" path="user/sets" />
         <include domain="file" path="user/session.json" />
         <include domain="file" path="user/queued.json" />
+        <include domain="file" path="user/asking.json" />
         <include domain="file" path="user/mix.json" />
         <include domain="file" path="user/set.json" />
         <include domain="file" path="user/patches" />

@@ -184,8 +184,18 @@ object ExquisSurface {
     /** Scenes in view: 5 upright, 10 sideways. */
     fun scenesShown(state: XqState): Int = if (state.hold == XqHold.Upright) SCENES else SIDE_SCENES
 
-    private fun maxTrackOffset(view: LpView, state: XqState) = maxOf(0, view.tracks.size - tracksShown(state))
-    private fun maxSceneOffset(view: LpView, state: XqState) = maxOf(0, view.scenes - scenesShown(state))
+    // Session reaches across both songs in clip mode, as the Launchpad's does
+    // (Surface.columns): the open song's scenes, a divider, the other's.
+    private fun trackCount(view: LpView, state: XqState) = if (state.page == XqPage.Session) Surface.rows(view) else view.tracks.size
+    private fun maxTrackOffset(view: LpView, state: XqState) = maxOf(0, trackCount(view, state) - tracksShown(state))
+    private fun maxSceneOffset(view: LpView, state: XqState) = maxOf(0, Surface.columns(view) - scenesShown(state))
+
+    /** Session's knob 4 is the crossfader while two songs are loaded. */
+    const val CROSSFADER_KNOB = 3
+    /** Clicking Session's knob 3 jumps to the other song's block. */
+    const val JUMP_KNOB = 2
+    /** How far one click of the crossfader knob moves it. */
+    private const val FADE_TURN = 0.02f
 
     /**
      * Session and Mixer give each track in view a line of pads, read from its
@@ -273,7 +283,7 @@ object ExquisSurface {
 
     /** The notes the lane pads choose from: a drum machine's voices, or the scale up from the octave. */
     fun lanes(view: LpView, state: XqState): List<Int> {
-        view.tracks.getOrNull(view.played)?.drums?.let { return it.take(lanePads(state).size) }
+        Surface.playedTrack(view)?.drums?.let { return it.take(lanePads(state).size) }
         val s = scaleSteps(view)
         val base = 12 * (state.octave + 1) + scaleRoot(view)
         return (0 until lanePads(state).size).map { base + 12 * (it / s.size) + s[it % s.size] }.filter { it in 0..127 }
@@ -303,7 +313,7 @@ object ExquisSurface {
     /** Every LED the page holds, as [Rgb]. */
     fun render(view: LpView, state: XqState): Map<Int, Int> {
         val out = HashMap<Int, Int>()
-        val played = view.tracks.getOrNull(view.played)
+        val played = Surface.playedTrack(view)
         val colour = played?.colour ?: Rgb.WHITE
         if (state.page != XqPage.Play || state.choosing) for (p in 0 until PADS) out[p] = Rgb.OFF
         if (state.choosing) {
@@ -323,8 +333,8 @@ object ExquisSurface {
         // The arrows, where they scroll: lit when there's more that way.
         if (state.page != XqPage.Play) {
             val (back, on) = when (state.page) {
-                XqPage.Steps -> (view.tracks.getOrNull(view.played)?.drums == null && state.octave > 0) to
-                    (view.tracks.getOrNull(view.played)?.drums == null && state.octave < 8)
+                XqPage.Steps -> (played?.drums == null && state.octave > 0) to
+                    (played?.drums == null && state.octave < 8)
                 else -> (state.trackOffset > 0) to (state.trackOffset < maxTrackOffset(view, state))
             }
             out[UP] = if (back) Rgb.WHITE else Rgb.DIM
@@ -356,38 +366,37 @@ object ExquisSurface {
 
     private fun session(view: LpView, state: XqState, out: HashMap<Int, Int>) {
         val shown = scenesShown(state)
+        val columns = Surface.columns(view)
+        val mine = Surface.playedTracks(view)
         for (slot in 0 until tracksShown(state)) {
             val t = state.trackOffset + slot
-            val track = view.tracks.getOrNull(t) ?: continue
+            if (t >= Surface.rows(view)) continue
             for (k in 0 until shown) {
-                val s = state.sceneOffset + k
-                out[trackPad(state, slot, k) ?: continue] = when {
-                    s >= view.scenes || s !in track.clips -> Rgb.OFF
-                    view.clipMode && track.playingScene == s -> Surface.pulse(track.colour, view.beat)
-                    view.clipMode && track.queuedScene == s -> Surface.flash(track.colour, view.beat)
-                    !view.clipMode && view.playing && view.scene == s -> Surface.pulse(track.colour, view.beat)
-                    !view.clipMode && view.queuedScene == s -> Surface.flash(track.colour, view.beat)
-                    else -> Rgb.scale(track.colour, 0.3f)
-                }
+                out[trackPad(state, slot, k) ?: continue] = Surface.cellColour(view, t, Surface.column(view, state.sceneOffset + k))
             }
             val end = trackPad(state, slot, shown) ?: continue
             out[end] = if (state.hold == XqHold.Upright) {
                 // A row of 6's last pad, faintly, when there are more scenes to come.
-                if (state.sceneOffset + shown < view.scenes) Rgb.of(14, 14, 14) else Rgb.OFF
+                if (state.sceneOffset + shown < columns) Rgb.of(14, 14, 14) else Rgb.OFF
             } else {
-                // Sideways a row ends in its track's pad, to choose it.
-                Rgb.scale(track.colour, if (t == view.played) 1f else 0.3f)
+                // Sideways a row ends in its track's pad, to choose it: the played song's track.
+                mine.getOrNull(t)?.let { Rgb.scale(it.colour, if (t == view.played) 1f else 0.3f) } ?: Rgb.OFF
             }
         }
-        // The scene line: the scenes, then stop.
+        // The scene line: the scenes, then stop. The open song's in green, the
+        // divider grey and the other song's violet.
         if (!showsScenes(state)) return
         for (k in 0 until shown) {
-            val s = state.sceneOffset + k
-            out[scenePad(state, k)] = when {
-                s >= view.scenes -> Rgb.OFF
-                !view.clipMode && view.playing && view.scene == s -> Surface.pulse(Rgb.GREEN, view.beat)
-                !view.clipMode && view.queuedScene == s -> Surface.flash(Rgb.GREEN, view.beat)
-                else -> Rgb.scale(Rgb.GREEN, 0.25f)
+            out[scenePad(state, k)] = when (val col = Surface.column(view, state.sceneOffset + k)) {
+                is com.rm.acidulous.midi.launchpad.LpColumn.Open -> {
+                    val s = col.scene
+                    when {
+                        !view.clipMode && view.playing && view.scene == s -> Surface.pulse(Rgb.GREEN, view.beat)
+                        !view.clipMode && view.queuedScene == s -> Surface.flash(Rgb.GREEN, view.beat)
+                        else -> Rgb.scale(Rgb.GREEN, 0.25f)
+                    }
+                }
+                else -> Surface.sceneColour(view, col)
             }
         }
         out[scenePad(state, shown)] = if (view.playing) Rgb.scale(Rgb.RED, 0.7f) else Rgb.scale(Rgb.RED, 0.15f)
@@ -407,6 +416,7 @@ object ExquisSurface {
     }
 
     private fun steps(view: LpView, state: XqState, colour: Int, out: HashMap<Int, Int>) {
+        val playedTrack = Surface.playedTrack(view)
         val seq = view.seq ?: return
         val lane = lane(view, state) ?: return
         val head = if (seq.playhead >= 0) seq.playhead / seq.grid else -1
@@ -422,7 +432,7 @@ object ExquisSurface {
             }
         }
         val used = seq.notes.map { it.second }.toSet()
-        val drums = view.tracks.getOrNull(view.played)?.drums != null
+        val drums = playedTrack?.drums != null
         for ((i, note) in lanes(view, state).withIndex()) {
             out[lanePads(state)[i]] = when {
                 note == lane -> colour
@@ -448,8 +458,15 @@ object ExquisSurface {
             out[ENCODER_FIRST + i] = when (state.page) {
                 // Brighter when there's more than fits: scenes on knob 1, tracks on knob 2.
                 XqPage.Session -> when (i) {
-                    0 -> if (view.scenes > scenesShown(state)) Rgb.of(90, 90, 90) else Rgb.of(14, 14, 14)
-                    1 -> if (view.tracks.size > tracksShown(state)) Rgb.of(90, 90, 90) else Rgb.of(14, 14, 14)
+                    0 -> if (Surface.columns(view) > scenesShown(state)) Rgb.of(90, 90, 90) else Rgb.of(14, 14, 14)
+                    1 -> if (Surface.rows(view) > tracksShown(state)) Rgb.of(90, 90, 90) else Rgb.of(14, 14, 14)
+                    JUMP_KNOB -> Surface.jumpColour(view)
+                    // The crossfader: green towards the open song, violet towards the other.
+                    CROSSFADER_KNOB -> view.crossfader?.let { x ->
+                        val a = Rgb.scale(Rgb.GREEN, 1f - x)
+                        val b = Rgb.scale(Surface.OTHER_SCENE, x)
+                        Rgb.of(((a shr 16) and 0x7f) + ((b shr 16) and 0x7f), ((a shr 8) and 0x7f) + ((b shr 8) and 0x7f), (a and 0x7f) + (b and 0x7f))
+                    } ?: Rgb.OFF
                     else -> Rgb.OFF
                 }
                 XqPage.Mixer -> view.tracks.getOrNull(state.trackOffset + i)?.let { Rgb.scale(it.colour, 0.1f + 0.9f * it.level) } ?: Rgb.OFF
@@ -485,20 +502,22 @@ object ExquisSurface {
         val shown = scenesShown(state)
         if (slot < 0) {
             if (k == shown) return listOf(LpAction.StopClips)
-            val s = state.sceneOffset + k
-            return if (k < shown && s < view.scenes) listOf(LpAction.PlayScene(s)) else emptyList()
+            return if (k < shown) Surface.scenePress(view, Surface.column(view, state.sceneOffset + k), false) else emptyList()
         }
         if (slot >= tracksShown(state)) return emptyList()
         val t = state.trackOffset + slot
-        val track = view.tracks.getOrNull(t) ?: return emptyList()
-        // Sideways a row ends in its track's pad.
-        if (k == shown && state.hold != XqHold.Upright) return listOf(LpAction.SelectTrack(t))
+        // Sideways a row ends in the played song's track's pad.
+        if (k == shown && state.hold != XqHold.Upright) {
+            return if (t < Surface.playedTracks(view).size) listOf(LpAction.SelectTrack(t, Surface.playsOther(view))) else emptyList()
+        }
         if (k >= shown) return emptyList()
-        val s = state.sceneOffset + k
-        if (s >= view.scenes) return listOf(LpAction.SelectTrack(t))
-        return when {
-            view.clipMode -> listOf(LpAction.SelectTrack(t)) + (if (s in track.clips) listOf(LpAction.LaunchClip(t, s)) else emptyList())
-            else -> listOf(LpAction.SelectTrack(t), LpAction.PlayScene(s))
+        return when (val col = Surface.column(view, state.sceneOffset + k)) {
+            is com.rm.acidulous.midi.launchpad.LpColumn.Open, is com.rm.acidulous.midi.launchpad.LpColumn.Other ->
+                Surface.cellPress(view, t, col, clear = false, duplicate = false)
+            // Past the last scene, a pad chooses the open song's track, as before.
+            com.rm.acidulous.midi.launchpad.LpColumn.None ->
+                if (t < view.tracks.size && !Surface.across(view)) listOf(LpAction.SelectTrack(t)) else emptyList()
+            com.rm.acidulous.midi.launchpad.LpColumn.Divider -> emptyList()
         }
     }
 
@@ -567,11 +586,20 @@ object ExquisSurface {
             // or ten tracks, and back to the start after the last.
             ENCODER_PUSH_FIRST -> if (state.page == XqPage.Session) {
                 val next = state.sceneOffset + scenesShown(state)
-                state.copy(sceneOffset = if (next >= view.scenes) 0 else minOf(next, maxSceneOffset(view, state))) to emptyList()
+                state.copy(sceneOffset = if (next >= Surface.columns(view)) 0 else minOf(next, maxSceneOffset(view, state))) to emptyList()
             } else nextBank(view, state) to emptyList()
             ENCODER_PUSH_FIRST + 1 -> if (state.page == XqPage.Session) {
                 val next = state.trackOffset + tracksShown(state)
-                state.copy(trackOffset = if (next >= view.tracks.size) 0 else minOf(next, maxTrackOffset(view, state))) to emptyList()
+                state.copy(trackOffset = if (next >= trackCount(view, state)) 0 else minOf(next, maxTrackOffset(view, state))) to emptyList()
+            } else nextBank(view, state) to emptyList()
+            ENCODER_PUSH_FIRST + JUMP_KNOB -> if (state.page == XqPage.Session) {
+                Surface.jump(view, state.sceneOffset, scenesShown(state))?.let { (offset, other) ->
+                    state.copy(sceneOffset = offset) to listOf(LpAction.FocusSong(other))
+                } ?: (state to emptyList())
+            } else nextBank(view, state) to emptyList()
+            // Clicking the crossfader knob centres it.
+            ENCODER_PUSH_FIRST + CROSSFADER_KNOB -> if (state.page == XqPage.Session && view.crossfader != null) {
+                state to listOf(LpAction.Crossfader(0.5f))
             } else nextBank(view, state) to emptyList()
             in ENCODER_PUSH_FIRST until ENCODER_PUSH_FIRST + 4 -> nextBank(view, state) to emptyList()
             else -> state to emptyList()
@@ -597,7 +625,7 @@ object ExquisSurface {
 
     /** Up is -1: earlier tracks, or an octave down on Steps. */
     private fun arrow(view: LpView, state: XqState, dir: Int): XqState = when (state.page) {
-        XqPage.Steps -> if (view.tracks.getOrNull(view.played)?.drums == null) {
+        XqPage.Steps -> if (Surface.playedTrack(view)?.drums == null) {
             state.copy(octave = (state.octave - dir).coerceIn(0, 8), lane = null)
         } else state
         // Up is -1 here, so take it away: up is an octave higher.
@@ -612,6 +640,7 @@ object ExquisSurface {
             XqPage.Session -> when (encoder) {
                 0 -> state.copy(sceneOffset = (state.sceneOffset + delta.sign).coerceIn(0, maxSceneOffset(view, state))) to emptyList()
                 1 -> state.copy(trackOffset = (state.trackOffset + delta.sign).coerceIn(0, maxTrackOffset(view, state))) to emptyList()
+                CROSSFADER_KNOB -> state to (view.crossfader?.let { listOf(LpAction.Crossfader((it + delta * FADE_TURN).coerceIn(0f, 1f))) } ?: emptyList())
                 else -> state to emptyList()
             }
             XqPage.Mixer -> {
@@ -631,9 +660,9 @@ object ExquisSurface {
     fun slide(view: LpView, state: XqState, portion: Int): Pair<XqState, List<LpAction>> {
         if (portion > 5) return state.copy(slider = null) to emptyList()
         val before = state.slider
-        val track = view.tracks.getOrNull(view.played)
+        val track = Surface.playedTrack(view)
         val actions = if (before != null && portion != before && track != null) {
-            listOf(LpAction.SetMix(view.played, LpFader.Level, (track.level + (portion - before) / 6f).coerceIn(0f, 1f)))
+            listOf(LpAction.SetMix(view.played, LpFader.Level, (track.level + (portion - before) / 6f).coerceIn(0f, 1f), Surface.playsOther(view)))
         } else emptyList()
         return state.copy(slider = portion) to actions
     }

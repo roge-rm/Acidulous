@@ -755,7 +755,20 @@ struct SetRecordResult {
     std::vector<float> heard, file;
     bool changed = false, stoppedAndStarted = false, gap = false;
     int64_t frames = 0;
+    // What the file's header says while still recording, and what the writer had written then.
+    int64_t headerFrames = 0, writtenThen = 0;
 };
+
+/** The frames a 32-bit float stereo WAV's header says it holds, read from the file as it is. */
+int64_t wavHeaderFrames(const std::string &path) {
+    FILE *f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr) return -1;
+    uint8_t b[4] = {};
+    const bool ok = std::fseek(f, 40, SEEK_SET) == 0 && std::fread(b, 1, 4, f) == 4;
+    std::fclose(f);
+    if (!ok) return -1;
+    return static_cast<int64_t>(b[0] | (b[1] << 8) | (b[2] << 16) | (static_cast<uint32_t>(b[3]) << 24)) / 8;
+}
 
 /**
  * Records the set while deck 0's song changes straight into deck 1's, then a
@@ -808,6 +821,8 @@ SetRecordResult setRecordingAcrossChange() {
     e.decks[e.openDeck].transport.requestPlay(0);
     for (int32_t b = 0; b < 400; ++b) block();
     r.stoppedAndStarted = stopped && e.deckPlaying(e.openDeck);
+    r.writtenThen = e.setRecorder.frames();
+    r.headerFrames = wavHeaderFrames(path);
     e.setRecorder.stop();
     r.gap = e.setRecorder.overflowed();
     r.frames = e.setRecorder.pushed();
@@ -1101,6 +1116,10 @@ int main(int argc, char **argv) {
         check(!r.gap && !r.file.empty() && r.file.size() == r.heard.size() &&
                   std::memcmp(r.file.data(), r.heard.data(), r.file.size() * sizeof(float)) == 0,
               "set recording across a song change is the set's output to the sample");
+        std::printf("  set header while recording: %lld frames of %lld written\n", static_cast<long long>(r.headerFrames),
+                    static_cast<long long>(r.writtenThen));
+        check(r.headerFrames > 0 && r.headerFrames <= r.writtenThen && r.writtenThen - r.headerFrames <= 4 * kSampleRate,
+              "a set recording's header is kept up to date while it records");
     }
     {
         const LatchMove m = moveLatch(blocks);

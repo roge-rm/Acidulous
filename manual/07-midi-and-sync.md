@@ -50,6 +50,8 @@ Per-note bend, pressure and slide are recorded with the notes.
 
 The Exquis and the Launchpad Pro have pages of their own:
 [Exquis](07-midi-and-sync/exquis.md) and [Launchpad Pro](07-midi-and-sync/launchpad.md).
+With two songs loaded, both show the two songs side by side and have a button
+to jump between them, and the Exquis has the crossfader on knob 4.
 
 ### Pedals
 

@@ -54,6 +54,8 @@ Le bend, la pression et le glissé de chaque note sont enregistrés avec les not
 
 L’Exquis et le Launchpad Pro ont leurs propres pages :
 [Exquis](07-midi-and-sync/exquis.md) et [Launchpad Pro](07-midi-and-sync/launchpad.md).
+Avec deux morceaux chargés, les deux montrent les morceaux côte à côte et ont un
+bouton pour sauter de l’un à l’autre, et l’Exquis a le crossfader sur le bouton 4.
 
 ### Pédales
 

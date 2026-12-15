@@ -10,6 +10,9 @@ namespace acidulous {
 namespace {
 // Four seconds of stereo slack, so a filesystem stall doesn't drop audio.
 constexpr int64_t kRingFrames = 48000 * 4;
+// The header is brought up to date this often, in seconds of audio, so a
+// killed app leaves a file that plays.
+constexpr int64_t kHeaderSeconds = 3;
 } // namespace
 
 bool Capture::start(const std::string &path, int32_t sampleRate, Source source, std::string &error) {
@@ -92,6 +95,7 @@ void Capture::drain() {
         return;
     }
     std::vector<float> chunk(4096 * 2);
+    int64_t headerAt = 0;
     while (true) {
         const bool live = running.load(std::memory_order_acquire);
         const int64_t w = writeIndex.load(std::memory_order_acquire);
@@ -111,6 +115,10 @@ void Capture::drain() {
         r += n;
         readIndex.store(r, std::memory_order_release);
         written.store(writer.framesWritten(), std::memory_order_relaxed);
+        if (writer.framesWritten() - headerAt >= kHeaderSeconds * rate) {
+            writer.updateHeader();
+            headerAt = writer.framesWritten();
+        }
     }
     writer.close();
     written.store(writer.framesWritten(), std::memory_order_relaxed);

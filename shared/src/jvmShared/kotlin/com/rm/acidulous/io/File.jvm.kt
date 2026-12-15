@@ -52,6 +52,24 @@ actual val FILE_SEPARATOR: String get() = java.io.File.separator
  * the original. A rename in the same directory is atomic, so a crash or full
  * disk mid-write leaves the old version intact.
  */
+actual fun File.readHead(count: Int): ByteArray = java.io.FileInputStream(this).use { input ->
+    val buf = ByteArray(count)
+    var n = 0
+    while (n < count) {
+        val got = input.read(buf, n, count - n)
+        if (got < 0) break
+        n += got
+    }
+    if (n == count) buf else buf.copyOf(n)
+}
+
+actual fun File.writeAt(offset: Long, bytes: ByteArray) {
+    java.io.RandomAccessFile(this, "rw").use { f ->
+        f.seek(offset)
+        f.write(bytes)
+    }
+}
+
 actual fun File.writeBytesSafely(bytes: ByteArray) {
     val tmp = File(parentFile, ".$name.tmp")
     try {

@@ -79,6 +79,24 @@ object SetRecorder {
 
     fun toggle() = if (recording) stop() else start()
 
+    /**
+     * Puts right the header of any set recording left short by an app that
+     * was killed while recording. Call at start, before anything records,
+     * off the main thread. The file being recorded now is left alone.
+     */
+    fun repairAll() {
+        val files = File(EngineAssets.userRoot(), SetRecording.FOLDER).listFiles { SetRecording.isSetFile(it.name) } ?: return
+        val now = file?.name
+        for (f in files) {
+            if (f.name == now) continue
+            try {
+                SetRecording.repairedHeader(f.readHead(SetRecording.HEADER), f.length())?.let { f.writeAt(0, it) }
+            } catch (_: Exception) {
+                // A file that can't be read or written stays as it is.
+            }
+        }
+    }
+
     /** The share sheet with the recording. On a desktop, its folder, without copying an hour of audio. */
     fun share(f: File) {
         if (AppHost.current.onDesktop) AppHost.current.share(listOf(Doc(f)), "audio/wav", f.name)

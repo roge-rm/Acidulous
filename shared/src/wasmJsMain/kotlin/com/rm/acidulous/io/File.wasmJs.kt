@@ -197,6 +197,16 @@ actual val File.invariantSeparatorsPath: String get() = p
 actual val FILE_SEPARATOR: String get() = "/"
 
 /** Writes beside it and renames over it, as on the JVM. It's only durable once the page saves browser storage. */
+actual fun File.readHead(count: Int): ByteArray = readBytes().let { if (it.size > count) it.copyOf(count) else it }
+
+actual fun File.writeAt(offset: Long, bytes: ByteArray) {
+    val all = readBytes()
+    val end = maxOf(all.size.toLong(), offset + bytes.size).toInt()
+    val out = all.copyOf(end)
+    bytes.copyInto(out, offset.toInt())
+    writeBytes(out)
+}
+
 actual fun File.writeBytesSafely(bytes: ByteArray) {
     val tmp = File(parentFile, ".$name.tmp")
     try {

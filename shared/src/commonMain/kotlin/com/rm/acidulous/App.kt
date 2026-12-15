@@ -1667,6 +1667,13 @@ fun App(modifier: Modifier = Modifier) {
     }
     val lpAct by rememberUpdatedState<(com.rm.acidulous.midi.launchpad.LpAction) -> Unit> { a ->
         val none = NativeEngine.NO_CHANNEL
+        // With two songs, actions marked other go to the second song through
+        // the queue (its SongDeck), and the played song's to whichever it is.
+        val queue = AppState.queue
+        val q = queue.queued
+        val openPlaying = playing && (queue.otherSong == null || NativeEngine.deckIsPlaying(0))
+        val playedEditor = AppState.playedDeck.editor ?: editor
+        val playedSong = playedEditor.song
         when (a) {
             is com.rm.acidulous.midi.launchpad.LpAction.NoteOn -> {
                 val rack = AppState.playedRack()
@@ -1694,44 +1701,76 @@ fun App(modifier: Modifier = Modifier) {
             com.rm.acidulous.midi.launchpad.LpAction.Undo -> com.rm.acidulous.ui.KeyHub.run(com.rm.acidulous.ui.KeyAction.Undo)
             com.rm.acidulous.midi.launchpad.LpAction.Redo -> com.rm.acidulous.ui.KeyHub.run(com.rm.acidulous.ui.KeyAction.Redo)
             com.rm.acidulous.midi.launchpad.LpAction.LoopScene -> onLoopScene(!loopScene)
-            is com.rm.acidulous.midi.launchpad.LpAction.SelectTrack -> if (a.index in song.tracks.indices) { midiTrack = a.index; AppState.midiSong.value = com.rm.acidulous.model.SongDeck.OPEN }
-            // Like tapping the scene in the grid.
-            is com.rm.acidulous.midi.launchpad.LpAction.PlayScene -> song.scenes.getOrNull(a.index)?.let { scene ->
+            is com.rm.acidulous.midi.launchpad.LpAction.SelectTrack -> when {
+                a.other -> if (q != null && a.index in q.song.tracks.indices) {
+                    midiTrack = a.index
+                    AppState.midiSong.value = q.id
+                    queue.focus(true)
+                }
+                a.index in song.tracks.indices -> {
+                    midiTrack = a.index
+                    AppState.midiSong.value = com.rm.acidulous.model.SongDeck.OPEN
+                    queue.focus(false)
+                }
+            }
+            // The second song's scene, on its own deck, as its block's header does.
+            is com.rm.acidulous.midi.launchpad.LpAction.PlayScene -> if (a.other) {
+                if (com.rm.acidulous.ui.UiPrefs.clipMode) queue.otherSong?.scenes?.getOrNull(a.index)?.let { queue.launchScene(it.engineId) }
+            } else song.scenes.getOrNull(a.index)?.let { scene ->
+                // Like tapping the scene in the grid.
                 when {
                     com.rm.acidulous.ui.UiPrefs.clipMode -> {
+                        queue.focus(false)
                         NativeEngine.launchScene(scene.engineId)
-                        if (!playing) EngineSync.play(0, true)
+                        if (!openPlaying) EngineSync.play(0, true)
                     }
                     playing && position.scene == a.index -> NativeEngine.stopAtEnd = !NativeEngine.stopAtEnd
                     playing -> NativeEngine.queuedScene = if (NativeEngine.queuedScene == a.index) -1 else a.index
                     else -> { onLoopScene(song.loopSong); EngineSync.play(a.index, false) }
                 }
             }
-            is com.rm.acidulous.midi.launchpad.LpAction.LaunchClip -> song.scenes.getOrNull(a.scene)?.let { scene ->
+            is com.rm.acidulous.midi.launchpad.LpAction.LaunchClip -> if (a.other) {
+                queue.otherSong?.scenes?.getOrNull(a.scene)?.let { queue.launchClip(a.track, it.engineId) }
+            } else song.scenes.getOrNull(a.scene)?.let { scene ->
+                queue.focus(false)
                 NativeEngine.launchClip(a.track, scene.engineId)
-                if (!playing) EngineSync.play(0, true)
+                if (!openPlaying) EngineSync.play(0, true)
             }
-            // Like the clip window's clear and cut, and the scene menu's duplicate.
-            is com.rm.acidulous.midi.launchpad.LpAction.ClearClip -> song.scenes.getOrNull(a.scene)?.let { scene ->
-                editor.editClip(a.track, scene.id) { it.cleared() }
+            // Like the clip window's clear and cut, and the scene menu's
+            // duplicate, on the song the pad belongs to.
+            is com.rm.acidulous.midi.launchpad.LpAction.ClearClip -> {
+                val ed = if (a.other) q?.editor else editor
+                ed?.song?.scenes?.getOrNull(a.scene)?.let { scene -> ed.editClip(a.track, scene.id) { it.cleared() } }
             }
             is com.rm.acidulous.midi.launchpad.LpAction.CopyClipDown -> {
-                val from = song.scenes.getOrNull(a.scene)
-                val to = song.scenes.getOrNull(a.scene + 1)
-                val clip = from?.let { song.tracks.getOrNull(a.track)?.clips?.get(it.id) }
-                if (to != null && clip != null) editor.edit(a.track) { t -> t.copy(clips = t.clips + (to.id to clip)) }
+                val ed = if (a.other) q?.editor else editor
+                val s = ed?.song
+                val from = s?.scenes?.getOrNull(a.scene)
+                val to = s?.scenes?.getOrNull(a.scene + 1)
+                val clip = from?.let { s.tracks.getOrNull(a.track)?.clips?.get(it.id) }
+                if (ed != null && to != null && clip != null) ed.edit(a.track) { t -> t.copy(clips = t.clips + (to.id to clip)) }
             }
-            is com.rm.acidulous.midi.launchpad.LpAction.DuplicateScene -> editor.editSong { it.duplicateScene(a.scene) }
+            is com.rm.acidulous.midi.launchpad.LpAction.DuplicateScene -> (if (a.other) q?.editor else editor)?.editSong { it.duplicateScene(a.scene) }
             is com.rm.acidulous.midi.launchpad.LpAction.ToggleMute ->
-                editor.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(mute = !t.mixer.mute)) }
+                (if (a.other) q?.editor else editor)?.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(mute = !t.mixer.mute)) }
             is com.rm.acidulous.midi.launchpad.LpAction.ToggleSolo ->
-                editor.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(solo = !t.mixer.solo)) }
+                (if (a.other) q?.editor else editor)?.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(solo = !t.mixer.solo)) }
+            is com.rm.acidulous.midi.launchpad.LpAction.Crossfader -> queue.moveCrossfader(a.value)
+            // The jump button: focus and the played song move to that song, on the same track if it has one.
+            is com.rm.acidulous.midi.launchpad.LpAction.FocusSong -> {
+                val tracks = (if (a.other) q?.song else song)?.tracks?.size ?: 0
+                if (tracks > 0 && (!a.other || q != null)) {
+                    queue.focus(a.other)
+                    midiTrack = midiTrack.coerceIn(0, tracks - 1)
+                    AppState.midiSong.value = if (a.other) q!!.id else com.rm.acidulous.model.SongDeck.OPEN
+                }
+            }
             com.rm.acidulous.midi.launchpad.LpAction.StopClips ->
                 if (com.rm.acidulous.ui.UiPrefs.clipMode && playing) com.rm.acidulous.AppState.queue.stopAllClips() else NativeEngine.transportStop()
             // A step: removes the note starting there at that pitch, or adds
             // one a step long. One undo each, like a tap in the roll.
-            is com.rm.acidulous.midi.launchpad.LpAction.ToggleStep -> song.scenes.getOrNull(a.scene)?.let { scene ->
-                editor.editClip(a.track, scene.id) { clip ->
+            is com.rm.acidulous.midi.launchpad.LpAction.ToggleStep -> playedSong.scenes.getOrNull(a.scene)?.let { scene ->
+                playedEditor.editClip(a.track, scene.id) { clip ->
                     val i = clip.notes.indexOfFirst { it.pitch == a.pitch && it.tick >= a.tick && it.tick < a.tick + clip.grid }
                     if (i >= 0) clip.copy(notes = clip.notes.filterIndexed { j, _ -> j != i })
                     else clip.copy(notes = (clip.notes + com.rm.acidulous.model.Note(a.tick, a.length, a.pitch, 100)).sortedBy { it.tick })
@@ -1745,62 +1784,73 @@ fun App(modifier: Modifier = Modifier) {
                     com.rm.acidulous.midi.launchpad.LpFader.SendA -> "sendreverb" to { m: com.rm.acidulous.model.Mixer -> m.copy(sendReverb = a.value) }
                     else -> "senddelay" to { m: com.rm.acidulous.model.Mixer -> m.copy(sendDelay = a.value) }
                 }
-                NativeEngine.setParam(a.track, "channel", name, a.value)
-                editor.edit(a.track) { t -> t.copy(mixer = update(t.mixer)) }
+                val deck = if (a.other) queue.queuedDeck else queue.openDeck
+                val ed = deck?.editor
+                if (deck != null && ed != null) {
+                    NativeEngine.setParam(deck.rack(a.track), "channel", name, a.value)
+                    ed.edit(a.track) { t -> t.copy(mixer = update(t.mixer)) }
+                }
             }
-            is com.rm.acidulous.midi.launchpad.LpAction.SetDevice -> song.tracks.getOrNull(midiTrack)?.let { t ->
+            is com.rm.acidulous.midi.launchpad.LpAction.SetDevice -> playedSong.tracks.getOrNull(midiTrack)?.let { t ->
                 lpDeviceKnobs(t.machine.type).getOrNull(a.index)?.let { p ->
-                    NativeEngine.setParam(midiTrack, "machine", p.name, a.value, record = true)
-                    editor.edit(midiTrack) { it.withParam(p.name, a.value) }
+                    NativeEngine.setParam(AppState.playedRack(), "machine", p.name, a.value, record = true)
+                    playedEditor.edit(midiTrack) { it.withParam(p.name, a.value) }
                 }
             }
             is com.rm.acidulous.midi.launchpad.LpAction.PerformParam ->
                 NativeEngine.setParam(midiTrack, "perform", a.name, a.value, record = true)
             // Uses the Quantise window's last settings, since they mean the same thing.
-            is com.rm.acidulous.midi.launchpad.LpAction.QuantiseClip -> song.scenes.getOrNull(a.scene)?.let { scene ->
-                editor.editClip(a.track, scene.id) { clip ->
-                    val len = song.clipLengthTicks(scene.id, clip)
-                    clip.copy(notes = com.rm.acidulous.ui.QuantiseMemory.applyTo(song, clip, len).sortedBy { it.tick })
+            is com.rm.acidulous.midi.launchpad.LpAction.QuantiseClip -> playedSong.scenes.getOrNull(a.scene)?.let { scene ->
+                playedEditor.editClip(a.track, scene.id) { clip ->
+                    val len = playedSong.clipLengthTicks(scene.id, clip)
+                    clip.copy(notes = com.rm.acidulous.ui.QuantiseMemory.applyTo(playedSong, clip, len).sortedBy { it.tick })
                 }
             }
         }
     }
-    val playedScale = song.tracks.getOrNull(midiTrack)?.let { t ->
-        val root = com.rm.acidulous.model.Scales.rootFor(song, t)
-        val classes = com.rm.acidulous.model.Scales.activeFor(song, t)
+    // The song played notes go to: the open one, or the second song after a
+    // pad or track of its was pressed.
+    val lpPlayedDeck = AppState.playedDeck
+    val lpPlayedSong = (if (lpPlayedDeck.queued) AppState.queue.queued?.observed else null) ?: song
+    val playedScale = lpPlayedSong.tracks.getOrNull(midiTrack)?.let { t ->
+        val root = com.rm.acidulous.model.Scales.rootFor(lpPlayedSong, t)
+        val classes = com.rm.acidulous.model.Scales.activeFor(lpPlayedSong, t)
         if (root == null || classes == null) null to null
         else root to classes.map { Math.floorMod(it - root, 12) }.sorted()
     } ?: (null to null)
+    fun lpTracks(s: com.rm.acidulous.model.Song, states: List<LaunchState>) = s.tracks.mapIndexed { i, t ->
+        com.rm.acidulous.midi.launchpad.LpTrack(
+            colour = com.rm.acidulous.midi.launchpad.Rgb.fromArgb(com.rm.acidulous.ui.trackColour(i, t.colour).toArgb()),
+            // Lowest first for the sequencer, like the drum grid, and in
+            // the on-screen pad order for the note page.
+            drums = if (com.rm.acidulous.model.MachineUi.kindOf(t.machine) == com.rm.acidulous.model.MachineKind.Drums) {
+                com.rm.acidulous.model.MachineUi.voicesOf(t.machine).map { it.note }.sorted()
+            } else null,
+            pads = if (com.rm.acidulous.model.MachineUi.kindOf(t.machine) == com.rm.acidulous.model.MachineKind.Drums) {
+                val voices = com.rm.acidulous.model.MachineUi.voicesOf(t.machine)
+                com.rm.acidulous.model.MachineUi.padOrder(t.machine.type, voices).map { it.note }
+            } else null,
+            clips = s.scenes.indices.filter { s.scenes[it].id in t.clips }.toSet(),
+            mute = t.mixer.mute,
+            solo = t.mixer.solo,
+            playingScene = states.getOrNull(i)?.takeIf { it.playing }?.scene ?: -1,
+            queuedScene = states.getOrNull(i)?.takeIf { it.queued }?.pending ?: -1,
+            level = com.rm.acidulous.model.EngineParams.volume01(t.mixer.volume),
+            pan = com.rm.acidulous.model.EngineParams.pan01(t.mixer.pan),
+            sendA = t.mixer.sendReverb,
+            sendB = t.mixer.sendDelay,
+        )
+    }
     val lpSample by rememberUpdatedState {
+        val other = AppState.queue.otherSong
+        val playedOther = lpPlayedDeck.queued && other != null
         com.rm.acidulous.midi.launchpad.LpView(
-            tracks = song.tracks.mapIndexed { i, t ->
-                com.rm.acidulous.midi.launchpad.LpTrack(
-                    colour = com.rm.acidulous.midi.launchpad.Rgb.fromArgb(com.rm.acidulous.ui.trackColour(i, t.colour).toArgb()),
-                    // Lowest first for the sequencer, like the drum grid, and in
-                    // the on-screen pad order for the note page.
-                    drums = if (com.rm.acidulous.model.MachineUi.kindOf(t.machine) == com.rm.acidulous.model.MachineKind.Drums) {
-                        com.rm.acidulous.model.MachineUi.voicesOf(t.machine).map { it.note }.sorted()
-                    } else null,
-                    pads = if (com.rm.acidulous.model.MachineUi.kindOf(t.machine) == com.rm.acidulous.model.MachineKind.Drums) {
-                        val voices = com.rm.acidulous.model.MachineUi.voicesOf(t.machine)
-                        com.rm.acidulous.model.MachineUi.padOrder(t.machine.type, voices).map { it.note }
-                    } else null,
-                    clips = song.scenes.indices.filter { song.scenes[it].id in t.clips }.toSet(),
-                    mute = t.mixer.mute,
-                    solo = t.mixer.solo,
-                    playingScene = launchStates.getOrNull(i)?.takeIf { it.playing }?.scene ?: -1,
-                    queuedScene = launchStates.getOrNull(i)?.takeIf { it.queued }?.pending ?: -1,
-                    level = com.rm.acidulous.model.EngineParams.volume01(t.mixer.volume),
-                    pan = com.rm.acidulous.model.EngineParams.pan01(t.mixer.pan),
-                    sendA = t.mixer.sendReverb,
-                    sendB = t.mixer.sendDelay,
-                )
-            },
+            tracks = lpTracks(song, launchStates),
             played = midiTrack,
             // The played track's scale, as its roll shows it: its own, or the song's.
             root = playedScale.first,
             intervals = playedScale.second,
-            scaleLocked = song.tracks.getOrNull(midiTrack)?.let { com.rm.acidulous.model.Scales.activeFor(it) != null } == true,
+            scaleLocked = lpPlayedSong.tracks.getOrNull(midiTrack)?.let { com.rm.acidulous.model.Scales.activeFor(it) != null } == true,
             playing = playing,
             armed = armed,
             loop = loopScene,
@@ -1812,24 +1862,33 @@ fun App(modifier: Modifier = Modifier) {
             seq = run {
                 // The played track's clip: in clip mode the scene it's
                 // playing, otherwise the song's.
-                val t = song.tracks.getOrNull(midiTrack) ?: return@run null
+                val ps = lpPlayedSong
+                val t = ps.tracks.getOrNull(midiTrack) ?: return@run null
                 val clipMode = com.rm.acidulous.ui.UiPrefs.clipMode
-                val ls = launchStates.getOrNull(midiTrack)
-                val sceneIdx = if (clipMode && ls?.playing == true) ls.scene else position.scene
-                val scene = song.scenes.getOrNull(sceneIdx) ?: return@run null
-                val clip = t.clips[scene.id] ?: song.emptyClipFor(scene.id)
-                val len = song.clipLengthTicks(scene.id, clip).coerceAtLeast(1)
+                val ls = (if (playedOther) otherLaunches else launchStates).getOrNull(midiTrack)
+                val sceneIdx = when {
+                    clipMode && ls?.playing == true -> ls.scene
+                    playedOther -> 0
+                    else -> position.scene
+                }
+                val scene = ps.scenes.getOrNull(sceneIdx) ?: return@run null
+                val clip = t.clips[scene.id] ?: ps.emptyClipFor(scene.id)
+                val len = ps.clipLengthTicks(scene.id, clip).coerceAtLeast(1)
                 val head = when {
                     !playing -> -1
                     clipMode -> if (ls?.playing == true && ls.scene == sceneIdx) (ls.tickInCycle % len).toInt() else -1
-                    position.scene == sceneIdx -> (position.tickInIteration % len).toInt()
+                    !playedOther && position.scene == sceneIdx -> (position.tickInIteration % len).toInt()
                     else -> -1
                 }
                 com.rm.acidulous.midi.launchpad.LpSeq(sceneIdx, clip.grid.coerceAtLeast(1), len, clip.notes.map { it.tick to it.pitch }, head)
             },
-            device = song.tracks.getOrNull(midiTrack)?.let { t ->
+            device = lpPlayedSong.tracks.getOrNull(midiTrack)?.let { t ->
                 lpDeviceKnobs(t.machine.type).map { p -> t.machine.params[p.name] ?: p.defaultNormalized }
             } ?: emptyList(),
+            other = other?.let { com.rm.acidulous.midi.launchpad.LpSong(lpTracks(it, otherLaunches), it.scenes.size) },
+            playedOther = playedOther,
+            crossfader = if (other != null) AppState.queue.crossfader else null,
+            focusOther = AppState.queue.focusQueued,
         )
     }
     val launchpad = remember { com.rm.acidulous.ui.launchpad.LaunchpadController { lpAct(it) } }
@@ -2170,6 +2229,10 @@ fun App(modifier: Modifier = Modifier) {
                 withContext(Dispatchers.IO) { SongStore.saveQueued(queuedNow, questions, number) }
             }
     }
+    // Set recordings cut short by a killed app get their header put right.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { com.rm.acidulous.ui.SetRecorder.repairAll() }
+    }
     // The set being played: its list and place, written a moment after each change.
     LaunchedEffect(Unit) {
         androidx.compose.runtime.snapshotFlow { AppState.queue.setSession() }.drop(1)
@@ -2343,7 +2406,7 @@ fun App(modifier: Modifier = Modifier) {
     val performState = remember { com.rm.acidulous.ui.PerformState() }
     LaunchedEffect(playing) { if (!playing) performState.forgetHeld() }
     val hooks = remember {
-        TopHooks({ rackPeaks }, { peak }, { clickOn }, onClickNow, panelActions, performState, { playing }, { position.scene })
+        TopHooks({ rackPeaks }, { peak }, { clickOn }, onClickNow, panelActions, performState, { playing }, { position.scene }, { launchStates }, { otherLaunches })
     }
     androidx.compose.runtime.DisposableEffect(hooks) {
         AppState.hooks.value = hooks

@@ -27,4 +27,39 @@ object SetRecording {
     }
 
     private fun pad(n: Int) = if (n < 10) "0$n" else "$n"
+
+    /** The size of the WAV header the engine writes: RIFF, fmt and data, 44 bytes. */
+    const val HEADER = 44
+
+    /** A set recording's name, as [fileName] makes them. */
+    fun isSetFile(name: String): Boolean = name.startsWith("set ") && name.endsWith(".wav")
+
+    /**
+     * The header of a set recording of [length] bytes with its sizes put
+     * right, or null if [head] already has them right or isn't a header the
+     * engine wrote. A killed app leaves the sizes of the last update, which
+     * can be short of what's in the file.
+     */
+    fun repairedHeader(head: ByteArray, length: Long): ByteArray? {
+        if (head.size < HEADER || length < HEADER) return null
+        fun tag(at: Int, t: String) = (0 until 4).all { head[at + it] == t[it].code.toByte() }
+        if (!tag(0, "RIFF") || !tag(8, "WAVE") || !tag(12, "fmt ") || u32(head, 16) != 16L || !tag(36, "data")) return null
+        val align = (head[32].toInt() and 0xff) or ((head[33].toInt() and 0xff) shl 8)
+        if (align <= 0) return null
+        // Whole frames only, and no more than the 32-bit size field holds.
+        val maxData = (0xFFFFFFFFL - 36) / align * align
+        val data = minOf((length - HEADER) / align * align, maxData)
+        if (u32(head, 40) == data && u32(head, 4) == 36 + data) return null
+        val out = head.copyOf(HEADER)
+        put32(out, 4, 36 + data)
+        put32(out, 40, data)
+        return out
+    }
+
+    private fun u32(b: ByteArray, at: Int): Long =
+        (0 until 4).fold(0L) { v, i -> v or ((b[at + i].toLong() and 0xff) shl (8 * i)) }
+
+    private fun put32(b: ByteArray, at: Int, v: Long) {
+        for (i in 0 until 4) b[at + i] = (v shr (8 * i)).toByte()
+    }
 }

@@ -73,6 +73,24 @@ other row glows faintly while there are more to the right. Turn knob 1 to move
 through the scenes one at a time, or click it for the next five, back to the
 start after the last. Knob 2 does the same for the tracks, ten at a time.
 
+### Two songs
+
+With a second song loaded in clip mode, Session reaches across both songs like
+the grid: the open song's scenes, a grey divider, then the second song's, and
+knob 1 goes on across the divider. A row is that track in both songs. On the
+scene row the open song's scenes are green and the second song's violet.
+
+A pad launches on its own song and a scene pad plays the scene on its own song
+only. The song you last pressed gets the focus, as on the screen.
+
+- Click **knob 3** to jump to the other song's scenes, at the same scene if it
+  has one, with the focus. Click again to come back. It's lit in the colour of
+  the song it goes to.
+- **Knob 4** is the crossfader: turn it towards the second song, and click it
+  to centre. Its light goes from green to violet as it moves.
+
+With one song both knobs are dark and do nothing.
+
 ## Mixer
 
 ![The Exquis on Mixer](../images/exquis-mixer.png)

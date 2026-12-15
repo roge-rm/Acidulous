@@ -81,6 +81,26 @@ droite. Tournez le bouton 1 pour parcourir les scènes une à la fois, ou
 cliquez-le pour les cinq suivantes, avec un retour au début après la dernière.
 Le bouton 2 fait de même pour les pistes, dix à la fois.
 
+### Deux morceaux
+
+Avec un deuxième morceau chargé en mode clips, Session couvre les deux morceaux
+comme la grille : les scènes du morceau ouvert, un séparateur gris, puis celles
+du deuxième, et le bouton 1 continue au-delà du séparateur. Une rangée, c’est
+cette piste dans les deux morceaux. Sur la rangée des scènes, celles du morceau
+ouvert sont vertes et celles du deuxième violettes.
+
+Un pad lance le clip dans son propre morceau et un pad de scène joue la scène
+dans son propre morceau seulement. Le dernier morceau touché prend le focus,
+comme à l’écran.
+
+- Cliquez le **bouton 3** pour sauter aux scènes de l’autre morceau, à la même
+  scène s’il en a une, avec le focus. Cliquez de nouveau pour revenir. Il est
+  allumé de la couleur du morceau où il mène.
+- Le **bouton 4** est le crossfader : tournez-le vers le deuxième morceau, et
+  cliquez-le pour le centrer. Sa lumière passe du vert au violet.
+
+Avec un seul morceau, les deux boutons sont éteints et ne font rien.
+
 ## Mixer
 
 ![L’Exquis sur Mixer](../../images/exquis-mixer.png)

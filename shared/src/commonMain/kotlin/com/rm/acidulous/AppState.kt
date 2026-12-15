@@ -186,6 +186,9 @@ class TopHooks(
     val playing: () -> Boolean,
     /** The scene playing. Read in a derivedStateOf, since the position changes every poll. */
     val scene: () -> Int,
+    /** Clip mode: each track's launcher, the open song's and the second song's. Read in a derivedStateOf too. */
+    val launchStates: () -> List<com.rm.acidulous.engine.LaunchState> = { emptyList() },
+    val otherLaunches: () -> List<com.rm.acidulous.engine.LaunchState> = { emptyList() },
 )
 
 /** [rack] is the app rack (see SongDeck), so the choice goes to the song it was asked for. */
