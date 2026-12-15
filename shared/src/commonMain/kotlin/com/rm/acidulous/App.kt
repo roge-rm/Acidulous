@@ -985,6 +985,8 @@ fun App(modifier: Modifier = Modifier) {
             runCatching { SongStore.loadQueued() }.getOrNull()?.let { s ->
                 AppState.queue.restore(s, runCatching { SongStore.load(s.name) }.getOrNull())
             }
+            // And "save changes?" for songs it wasn't answered for before the quit.
+            AppState.queue.restoreQuestions(runCatching { SongStore.loadQuestions() }.getOrDefault(emptyList()))
             Log.i(TAG, if (restored != null) "resumed '${loaded.name}'" else "no session: opened '${loaded.name}'")
             status = "${NativeEngine.sampleRate / 1000}k · burst ${NativeEngine.framesPerBurst}"
         } else {
@@ -2034,15 +2036,16 @@ fun App(modifier: Modifier = Modifier) {
     // The queued song the same way, beside it.
     LaunchedEffect(Unit) {
         // The first value is from before the restore, and mustn't remove the file.
-        androidx.compose.runtime.snapshotFlow { AppState.queue.session() }.drop(1).collectLatest { queuedNow ->
-            delay(5000)
-            val number = SongStore.nextQueuedSave()
-            withContext(Dispatchers.IO) { SongStore.saveQueued(queuedNow, number) }
-        }
+        androidx.compose.runtime.snapshotFlow { AppState.queue.session() to AppState.queue.questions() }.drop(1)
+            .collectLatest { (queuedNow, questions) ->
+                delay(5000)
+                val number = SongStore.nextQueuedSave()
+                withContext(Dispatchers.IO) { SongStore.saveQueued(queuedNow, questions, number) }
+            }
     }
     OnBackground {
         com.rm.acidulous.model.saveSessionNow(currentSong)
-        SongStore.saveQueued(AppState.queue.session(), SongStore.nextQueuedSave())
+        SongStore.saveQueued(AppState.queue.session(), AppState.queue.questions(), SongStore.nextQueuedSave())
     }
 
     // Load and xruns come first, after the stream's own description, since

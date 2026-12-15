@@ -59,11 +59,16 @@ private fun short(name: String) = if (name.length <= 18) name else name.take(17)
 internal fun QueueTag(queue: SongQueue, onChange: () -> Unit) {
     val q = queue.queued
     val reading = queue.loading
-    if (q == null && reading == null) return
+    val waiting = queue.waitingName
+    if (q == null && reading == null && waiting == null) return
     var menu by remember { mutableStateOf(false) }
     Box {
-        val label = if (reading != null) stringResource(Res.string.queue_reading, short(reading))
-        else stringResource(Res.string.queue_next, short(q!!.name)) + " ▾"
+        val label = when {
+            reading != null -> stringResource(Res.string.queue_reading, short(reading))
+            // Loads once the song playing out has gone.
+            waiting != null -> stringResource(Res.string.queue_next, short(waiting)) + " … ▾"
+            else -> stringResource(Res.string.queue_next, short(q!!.name)) + " ▾"
+        }
         HeaderTextButton(label, color = Acid.colors.teal) { menu = true }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (q != null) {

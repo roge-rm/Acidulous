@@ -134,6 +134,11 @@ class SongQueue(
     /** A song is queued or one is playing out: [poll] has work to do. */
     val active: Boolean get() = queued != null || outgoing != null
 
+    /** A song read and waiting for the free deck while the old song plays out: its file name and song. */
+    private var waiting by mutableStateOf<Pair<String, Song>?>(null)
+    /** The name of the song in [waiting], for the tag. */
+    val waitingName: String? get() = waiting?.first
+
     /** The song being read, while it is. */
     var loading by mutableStateOf<String?>(null)
         private set
@@ -163,10 +168,17 @@ class SongQueue(
     suspend fun queue(name: String): Result<QueuedSong?> {
         val mine = ++asked
         loading = name
+        // A song waiting for the free deck is replaced, so it never loads.
+        waiting = null
         val song = runCatching { withContext(io) { read(name) } }
         if (mine != asked) return Result.success(null)
         loading = null
         val loaded = song.getOrElse { return Result.failure(it) }
+        // The free deck is still playing the old song out: this one loads once it's gone.
+        if (outgoing != null) {
+            waiting = name to loaded
+            return Result.success(null)
+        }
         return Result.success(load(name, loaded))
     }
 
@@ -176,7 +188,7 @@ class SongQueue(
      * for telling whether it has changes.
      */
     fun restore(s: QueuedSession, baseline: Song?): QueuedSong? {
-        if (queued != null || loading != null) return null
+        if (queued != null || loading != null || outgoing != null) return null
         asked++
         val q = load(s.name, s.song)
         q.settings = s.settings
@@ -186,11 +198,19 @@ class SongQueue(
 
     /** What [restore] takes back, or null with nothing queued. */
     fun session(): QueuedSession? = queued?.let { QueuedSession(it.name, it.settings, it.song) }
+        ?: waiting?.let { (name, song) -> QueuedSession(name, ChangeSettings(), song) }
+
+    /** The songs waiting for "save changes?", the one playing out included if it changed, for keeping across a quit. */
+    fun questions(): List<Song> = asking.toList() + listOfNotNull(outgoing?.takeIf { it.dirty }?.song)
+
+    /** Questions left from the last session, asked again. Only into a fresh queue, so a queue that outlived its screen isn't asked twice. */
+    fun restoreQuestions(songs: List<Song>) {
+        if (asking.isNotEmpty() || outgoing != null) return
+        asking += songs
+    }
 
     /** Puts [loaded] on the free deck as the queued song, replacing what was there. */
     private fun load(name: String, loaded: Song): QueuedSong {
-        // A song still playing out is cut short to make room.
-        finishOutgoing()
         val deck = freeDeck
         queued?.let { dropAsking(it) }
         var lastPushMs = 0L
@@ -215,6 +235,7 @@ class SongQueue(
     fun unload() {
         asked++
         loading = null
+        waiting = null
         val q = queued ?: return
         queued = null
         dropAsking(q)
@@ -329,6 +350,10 @@ class SongQueue(
             host.crossfader(crossfader)
         }
         if (o.dirty) asking += o.song
+        waiting?.let { (name, song) ->
+            waiting = null
+            load(name, song)
+        }
     }
 
     /** The answer to the first question in [asking]: save writes the song to its file, don't save leaves it. */

@@ -377,7 +377,7 @@ class SongQueueTest {
             q.editor.editSong { it.copy(tempo = 133f) }
             val settings = ChangeSettings(change = Change.Gap, gap = 2, gapInBars = false, glideBars = 4)
             q.settings = settings
-            SongStore.saveQueued(queue.session(), SongStore.nextQueuedSave())
+            SongStore.saveQueued(queue.session(), queue.questions(), SongStore.nextQueuedSave())
 
             // A new start: nothing queued until the session comes back.
             val decks = FakeDecks()
@@ -394,8 +394,102 @@ class SongQueueTest {
 
             // Nothing queued: the file goes.
             again.unload()
-            SongStore.saveQueued(again.session(), SongStore.nextQueuedSave())
+            SongStore.saveQueued(again.session(), again.questions(), SongStore.nextQueuedSave())
             assertNull(SongStore.loadQueued())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    /** The open song "Open" changed and playing out on deck 0 after a change into "Next" on deck 1. */
+    private fun playingOut(dir: File, read: (String) -> Song, decks: FakeDecks): SongQueue {
+        val open = Fixtures.song().copy(name = "Open")
+        songFile(dir, open)
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val main = SongEditor(open) { _, _ -> }
+        main.markSaved(open)
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }
+        main.editSong { it.copy(tempo = 91f) }
+        queue.poll(main.song)
+        decks.state[1] = DeckHost.STARTED
+        decks.quiet[0] = false
+        queue.poll(main.song)
+        assertEquals(1, queue.playingDeck)
+        return queue
+    }
+
+    @Test
+    fun aSongQueuedWhileTheOldOnePlaysOutWaitsForIt() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Third"))
+        val decks = FakeDecks()
+        val queue = playingOut(dir, read, decks)
+        assertNull(runBlocking { queue.queue("Third") }.getOrThrow())
+        // Not loaded, and the old song isn't cut off.
+        assertEquals("Third", queue.waitingName)
+        assertNull(queue.queued)
+        assertFalse(decks.log.contains("clear 0"))
+        assertEquals("Third", queue.session()!!.name)
+        queue.poll(Fixtures.song())
+        assertEquals("Third", queue.waitingName)
+
+        // Once the old song is quiet it unloads, and the waiting song loads on its deck.
+        decks.quiet[0] = true
+        queue.poll(Fixtures.song())
+        assertNull(queue.waitingName)
+        assertEquals("Third", queue.queued!!.name)
+        assertEquals(0, queue.queued!!.deck)
+        assertEquals(listOf("clear 0", "sync 0 Third", "loaded 0 Third"), decks.log.takeLast(3))
+    }
+
+    @Test
+    fun aWaitingSongUnloadedOrReplacedNeverLoads() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Third"))
+        songFile(dir, Fixtures.song().copy(name = "Fourth"))
+        val decks = FakeDecks()
+        val queue = playingOut(dir, read, decks)
+        runBlocking { queue.queue("Third") }
+        queue.unload()
+        assertNull(queue.waitingName)
+        decks.quiet[0] = true
+        queue.poll(Fixtures.song())
+        assertNull(queue.queued)
+        assertEquals("clear 0", decks.log.last())
+
+        // Replaced while waiting: only the second one loads.
+        val decks2 = FakeDecks()
+        val again = playingOut(dir, read, decks2)
+        runBlocking { again.queue("Third") }
+        runBlocking { again.queue("Fourth") }
+        assertEquals("Fourth", again.waitingName)
+        decks2.quiet[0] = true
+        again.poll(Fixtures.song())
+        assertEquals("Fourth", again.queued!!.name)
+        assertFalse(decks2.log.any { it.endsWith("Third") })
+    }
+
+    @Test
+    fun aPendingSaveQuestionSurvivesAQuit() = withSongFile { dir, read ->
+        val root = Files.createTempDirectory("asking").toFile()
+        try {
+            com.rm.acidulous.engine.EngineAssets.install(File(root, "files"), File(root, "cache").apply { mkdirs() })
+            // Quit while the changed old song still plays out: its question is kept.
+            val queue = playingOut(dir, read, FakeDecks())
+            assertTrue(queue.asking.isEmpty())
+            assertEquals(listOf("Open"), queue.questions().map { it.name })
+            SongStore.saveQueued(queue.session(), queue.questions(), SongStore.nextQueuedSave())
+
+            // The next start asks it again, and saving writes the edits.
+            val decks = FakeDecks()
+            val again = queueWith(dir, read, decks, SongEditor(Fixtures.song()) { _, _ -> })
+            again.restoreQuestions(SongStore.loadQuestions())
+            assertEquals(listOf("Open"), again.asking.map { it.name })
+            again.answer(save = true)
+            assertEquals(91f, SongStore.decode(File(dir, "Open.json").readText()).tempo)
+
+            // Answered, nothing is kept.
+            SongStore.saveQueued(again.session(), again.questions(), SongStore.nextQueuedSave())
+            assertTrue(SongStore.loadQuestions().isEmpty())
         } finally {
             root.deleteRecursively()
         }

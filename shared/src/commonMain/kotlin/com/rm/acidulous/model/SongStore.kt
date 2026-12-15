@@ -155,12 +155,28 @@ object SongStore {
     /** The number for the next [saveQueued], counted up on each call so an older save never writes over a newer one. */
     fun nextQueuedSave(): Long = com.rm.acidulous.util.locked(queuedLock) { ++queuedCounted }
 
-    /** [saveQueued] as save number [number], skipped if a newer one is already written. Any thread. */
-    fun saveQueued(queued: QueuedSession?, number: Long) = com.rm.acidulous.util.locked(queuedLock) {
+    /**
+     * [saveQueued] and [saveQuestions] as save number [number], skipped if a
+     * newer one is already written. Any thread.
+     */
+    fun saveQueued(queued: QueuedSession?, questions: List<Song>, number: Long) = com.rm.acidulous.util.locked(queuedLock) {
         if (number > queuedWritten) {
-            runCatching { saveQueued(queued) }.onSuccess { queuedWritten = number }
+            runCatching { saveQueued(queued); saveQuestions(questions) }.onSuccess { queuedWritten = number }
         }
     }
+
+    /** Songs still waiting for "save changes?", kept so the question is asked again after a quit. */
+    fun questionsFile(): File = File(EngineAssets.userRoot(), "asking.json")
+
+    /** Writes [songs], or removes the file with none. */
+    fun saveQuestions(songs: List<Song>) {
+        if (songs.isEmpty()) questionsFile().delete()
+        else questionsFile().writeTextSafely(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Song.serializer()), songs))
+    }
+
+    fun loadQuestions(): List<Song> = questionsFile().takeIf { it.isFile }?.let { f ->
+        runCatching { json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Song.serializer()), f.readText()).map(::normalise) }.getOrNull()
+    }.orEmpty()
 
     fun loadQueued(): QueuedSession? = queuedFile().takeIf { it.isFile }?.let { f ->
         runCatching { json.decodeFromString(QueuedSession.serializer(), f.readText()).let { it.copy(song = normalise(it.song)) } }.getOrNull()
