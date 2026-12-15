@@ -9,6 +9,7 @@
   English, or French as written in Canada or in France (the same words; France
   puts a narrow space before ; ! and ?). Not in a browser, which uses its own.
 - **size** - makes everything bigger, in four steps.
+- **two songs** - with a second song queued: auto, side by side or stacked. Auto stacks them with the screen upright.
 - **second screen size** - the same for the second screen. Only there while the device has a second screen.
 <!-- desktop: - **screen scale** - how big the whole window is drawn. **system** takes the computer's own setting. -->
 - **stay awake** - on keeps the screen on while the song plays.

@@ -27,6 +27,13 @@
         <item>dark</item>
         <item>high contrast</item>
     </string-array>
+    <string name="settings_two_songs">two songs</string>
+    <!-- In the order of TwoSongs: auto is stacked upright, side by side otherwise. -->
+    <string-array name="settings_two_songs_choices">
+        <item>auto</item>
+        <item>side by side</item>
+        <item>stacked</item>
+    </string-array>
     <string name="settings_size_second">second screen size</string>
     <string name="settings_size">size</string>
     <!-- The desktop build's output choice; the phone has none. -->

@@ -101,6 +101,7 @@ object Manual {
         ManualBlock(ManualKind.Bullet, "An arp played from held chords, a riser drawn as a bend and bleeps on the modular."),
         ManualBlock(ManualKind.Bullet, "A pad ducked under the kick, a drum group with its own compressor and effects on the master."),
         ManualBlock(ManualKind.Para, "You can open it again any time from **file · Songs…**."),
+        ManualBlock(ManualKind.Para, "A second demo, **Smoulder**, is in the songs too: deep house at 122 bpm in D minor, with the same notes as Squelch. It starts with drums alone and ends with drums and bass, so it's made for trying a live set. Open one and queue the other with **Queue song…** in **file**."),
     ))
 
     private fun en1() = ManualSection("The song grid", "", listOf(
@@ -143,7 +144,7 @@ object Manual {
         ManualBlock(ManualKind.Bullet, "To have loops close at a set length, pick one under **loops record for** in the **q:** window."),
         ManualBlock(ManualKind.Para, "What you end up with is a normal clip. Double tap it to edit it.", "What you end up with is a normal clip. Double-click it to edit it."),
         ManualBlock(ManualKind.Subheading, "Two songs"),
-        ManualBlock(ManualKind.Para, "Queue a song with **Queue song…** in **file**, or **+ queue** past the last scene, and the launcher shows it to the right of the open song with a divider between them. On a phone each song takes most of the screen, so drag across to the other one.", "Queue a song with **Queue song…** in **file**, or **+ queue** past the last scene, and the launcher shows it to the right of the open song with a divider between them. On a computer each song takes most of the screen, so drag across to the other one."),
+        ManualBlock(ManualKind.Para, "Queue a song with **Queue song…** in **file**, or **+ queue** past the last scene, and the launcher shows it with a divider between the two songs. With the screen upright the second song goes below the open one and each scrolls on its own; sideways it goes to the right. **two songs** in Settings picks one way for good."),
         ManualBlock(ManualKind.Bullet, "Each song has its own track names, scene headers and clips, and they launch on their own song. A scene header only stops its own song's other tracks."),
         ManualBlock(ManualKind.Bullet, "Launching anything on the second song starts it in time with the first, without ending the open song."),
         ManualBlock(ManualKind.Bullet, "**q:** is the same for both, so their launches land on the same line. Stop stops both."),
@@ -2531,6 +2532,7 @@ object Manual {
         ManualBlock(ManualKind.Bullet, "**theme** - dark, light, high contrast or follow the phone. High contrast is white on black, with brighter colours and outlines round every control.", "**theme** - dark, light, high contrast or follow the system. High contrast is white on black, with brighter colours and outlines round every control."),
         ManualBlock(ManualKind.Bullet, "**language** - the app's language, chosen from a list: the phone's own, English, or French as written in Canada or in France (the same words; France puts a narrow space before ; ! and ?). Not in a browser, which uses its own.", "**language** - the app's language, chosen from a list: the computer's own, English, or French as written in Canada or in France (the same words; France puts a narrow space before ; ! and ?). Not in a browser, which uses its own."),
         ManualBlock(ManualKind.Bullet, "**size** - makes everything bigger, in four steps."),
+        ManualBlock(ManualKind.Bullet, "**two songs** - with a second song queued: auto, side by side or stacked. Auto stacks them with the screen upright."),
         ManualBlock(ManualKind.Bullet, "**second screen size** - the same for the second screen. Only there while the device has a second screen."),
         ManualBlock(ManualKind.Bullet, "", "**screen scale** - how big the whole window is drawn. **system** takes the computer's own setting."),
         ManualBlock(ManualKind.Bullet, "**stay awake** - on keeps the screen on while the song plays.", ""),
@@ -2690,6 +2692,7 @@ object Manual {
         ManualBlock(ManualKind.Bullet, "Un arpège joué à partir d’accords tenus, une montée dessinée en bend et des bips sur le modulaire."),
         ManualBlock(ManualKind.Bullet, "Un pad atténué sous la grosse caisse, un groupe de batterie avec son propre compresseur et des effets sur la sortie principale."),
         ManualBlock(ManualKind.Para, "Vous pouvez le rouvrir n’importe quand avec **fichier · Morceaux…**."),
+        ManualBlock(ManualKind.Para, "Un deuxième morceau de démo, **Smoulder**, est aussi dans les morceaux : de la deep house à 122 bpm en ré mineur, avec les mêmes notes que Squelch. Il commence par la batterie seule et finit par la batterie et la basse, pour essayer un set en direct. Ouvrez-en un et mettez l’autre ensuite avec **Morceau suivant…** dans **fichier**."),
     ))
 
     private fun fr1() = ManualSection("La grille du morceau", "", listOf(
@@ -2732,7 +2735,7 @@ object Manual {
         ManualBlock(ManualKind.Bullet, "Pour que les boucles se ferment à une longueur fixe, choisissez-en une sous **durée des boucles enregistrées** dans la fenêtre **q :**."),
         ManualBlock(ManualKind.Para, "Le résultat est un clip normal. Touchez-le deux fois pour le modifier.", "Le résultat est un clip normal. Cliquez-le deux fois pour le modifier."),
         ManualBlock(ManualKind.Subheading, "Deux morceaux"),
-        ManualBlock(ManualKind.Para, "Mettez un morceau en suivant avec **Morceau suivant…** dans **fichier**, ou **+ suivant** après la dernière scène, et le lanceur le montre à droite du morceau ouvert, avec un séparateur entre les deux. Sur un téléphone, chaque morceau prend presque tout l’écran, alors glissez vers l’autre."),
+        ManualBlock(ManualKind.Para, "Mettez un morceau en suivant avec **Morceau suivant…** dans **fichier**, ou **+ suivant** après la dernière scène, et le lanceur le montre avec un séparateur entre les deux morceaux. Écran en hauteur, le deuxième morceau va sous le morceau ouvert et chacun défile seul; en largeur, il va à droite. **deux morceaux** dans les réglages choisit une seule façon."),
         ManualBlock(ManualKind.Bullet, "Chaque morceau a ses noms de pistes, ses en-têtes de scènes et ses clips, qui se lancent sur leur propre morceau. Un en-tête de scène n’arrête que les autres pistes de son morceau."),
         ManualBlock(ManualKind.Bullet, "Lancer quoi que ce soit sur le deuxième morceau le démarre en mesure avec le premier, sans arrêter le morceau ouvert."),
         ManualBlock(ManualKind.Bullet, "**q :** est le même pour les deux, alors leurs lancements tombent sur la même ligne. Stop arrête les deux."),
@@ -5120,6 +5123,7 @@ object Manual {
         ManualBlock(ManualKind.Bullet, "**thème** - sombre, clair, contraste élevé ou comme le téléphone. Le contraste élevé, c’est du blanc sur noir, avec des couleurs plus vives et un contour autour de chaque commande.", "**thème** - sombre, clair, contraste élevé ou comme le système. Le contraste élevé, c’est du blanc sur noir, avec des couleurs plus vives et un contour autour de chaque commande."),
         ManualBlock(ManualKind.Bullet, "**langue** - la langue de l’appli, choisie dans une liste : celle du téléphone, l’anglais, ou le français du Canada ou de France (les mêmes mots; la France met une espace fine avant ; ! et ?). Pas dans un navigateur, qui utilise la sienne."),
         ManualBlock(ManualKind.Bullet, "**taille** - agrandit tout, en quatre crans."),
+        ManualBlock(ManualKind.Bullet, "**deux morceaux** - avec un deuxième morceau en suivant : auto, côte à côte ou empilés. Auto les empile écran en hauteur."),
         ManualBlock(ManualKind.Bullet, "**taille du second écran** - la même chose pour le second écran. Seulement là quand l’appareil a un second écran."),
         ManualBlock(ManualKind.Bullet, "", "**échelle d’écran** - la taille à laquelle toute la fenêtre est dessinée. **système** prend le réglage de l’ordinateur."),
         ManualBlock(ManualKind.Bullet, "**rester allumé** - activé, l’écran reste allumé pendant la lecture.", ""),

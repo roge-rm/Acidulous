@@ -666,8 +666,10 @@ fun MainScreen(
         // Saveable, so a rotation keeps the scroll position and zoom.
         val vScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
         val hScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
-        // The other song's scenes, when the two songs sit side by side.
+        // The other song's scenes, when the two songs sit side by side or
+        // stacked, and its tracks when stacked.
         val otherScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+        val otherVScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
         // Grid zoom, 0 for the default size. Like the roll's zoom it survives
         // rotation but isn't stored in UiPrefs.
         var gridZoom by rememberSaveable { mutableStateOf(0f) }
@@ -684,10 +686,15 @@ fun MainScreen(
         val large = largeScreen()
         val cellMax = if (large) CellMaxWLarge else CellMaxW
         val talkBack = rememberTalkBack()
+        // Upright, one song above the other (UiPrefs.twoSongs). Worked out
+        // without the other song, so the grid's shape stays the same when it
+        // comes and goes and the open song's cells aren't built again.
+        val stack = stackDecks(UiPrefs.twoSongs, shape)
+        val stacked = stack && other != null
         // Two songs on a tablet too narrow for the open song's block and the
         // start of the other: each block takes half the width and scrolls
         // its own scenes, so both songs' tracks stay on screen.
-        val split = other != null && large && !talkBack && gridW > 0 &&
+        val split = other != null && !stack && large && !talkBack && gridW > 0 &&
             with(LocalDensity.current) { deckSplit(gridW.toDp().value, song.scenes.size) }
         val fit: Pair<Float, Float>? = if (!large || gridZoom > 0f || gridW <= 0 || gridH <= 0) null else {
             with(LocalDensity.current) {
@@ -695,7 +702,7 @@ fun MainScreen(
                 val longSide = maxOf(window.width, window.height).toDp()
                 val top = if (com.rm.acidulous.AppHost.current.onDesktop && longSide > DesktopTabletMax) DesktopFitMax else cellMax / CELL_W
                 val rows = maxOf(song.tracks.size, other?.tracks?.size ?: 0)
-                gridFit(gridW.toDp().value, gridH.toDp().value, top, song.scenes.size, other?.scenes?.size, rows, split)
+                gridFit(gridW.toDp().value, gridH.toDp().value, top, song.scenes.size, other?.scenes?.size, rows, split, stacked)
             }
         }
         val cellW = if (fit != null) CELL_W * fit.first
@@ -724,7 +731,10 @@ fun MainScreen(
         // page with it. A full last page leaves it out, each scene's menu can
         // add one too.
         val showAddScene = !talkBack || (page == pages - 1 && shownScenes.count() < perPage)
-        val minGridPx = with(androidx.compose.ui.platform.LocalDensity.current) { (cell.sceneH + cell.cellH).roundToPx() }
+        // Stacked, both songs keep a row and the band between them.
+        val minGridPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+            if (stacked) ((cell.sceneH + cell.cellH) * 2 + DECK_BAND_H).roundToPx() else (cell.sceneH + cell.cellH).roundToPx()
+        }
         // The grid and panel's room, measured with or without the panel. When the
         // mixer would leave less grid than minGridPx, the panel takes it all.
         var areaPx by remember { mutableIntStateOf(0) }
@@ -753,6 +763,9 @@ fun MainScreen(
                 HeaderButton("▶", description = stringResource(Res.string.a11y_next_scenes)) { scenePage = (page + 1) % pages }
             }
         }
+        // Read by the gestures below, which are set up once: stacked, a scroll
+        // or pan moves the focused song's block.
+        val stackedNow = rememberUpdatedState(stacked)
         GridOverPanel(minGridPx, fillPanel, Acid.colors.panelAlt, Modifier.fillMaxWidth().weight(1f).onSizeChanged { areaPx = it.height }, grid = {
         Row(
             Modifier.fillMaxSize()
@@ -769,7 +782,10 @@ fun MainScreen(
                             gridZoom = (was / w.zoomFactor).coerceIn(CellMinW / CELL_W, cellMax / CELL_W)
                             true
                         }
-                        w.across != 0f -> { hScroll.dispatchRawDelta(w.across * cellW.toPx()); true }
+                        w.across != 0f -> {
+                            (if (stackedNow.value && queue.focusQueued) otherScroll else hScroll).dispatchRawDelta(w.across * cellW.toPx())
+                            true
+                        }
                         else -> false
                     }
                 }
@@ -814,8 +830,9 @@ fun MainScreen(
                                     // Both axes at once, unlike the editors,
                                     // since both scroll directions are real
                                     // here.
-                                    hScroll.dispatchRawDelta(last.centre.x - now.centre.x)
-                                    vScroll.dispatchRawDelta(last.centre.y - now.centre.y)
+                                    val b = stackedNow.value && queue.focusQueued
+                                    (if (b) otherScroll else hScroll).dispatchRawDelta(last.centre.x - now.centre.x)
+                                    (if (b) otherVScroll else vScroll).dispatchRawDelta(last.centre.y - now.centre.y)
                                 }
                                 // Either direction drives the one zoom factor
                                 // (see SongCell), so both are handled the same.
@@ -836,7 +853,8 @@ fun MainScreen(
                         }
                     }
                 }
-                .verticalScrollWithBar(vScroll),
+                // Stacked, each song's block scrolls its own tracks.
+                .then(if (stack) Modifier else Modifier.verticalScrollWithBar(vScroll)),
         ) {
         CompositionLocalProvider(LocalSongCell provides cell) {
             // Track headers, fixed on the left. Beside a second song they
@@ -1066,59 +1084,124 @@ fun MainScreen(
                 }
             }
             }
-            if (other == null) {
-                trackColumn()
-                sceneColumn(if (talkBack) Modifier else Modifier.horizontalScrollWithBar(hScroll))
+            // The other song's block and the divider or band before it. Its
+            // block's children go in the Row around it. While a second song is
+            // loaded they stay built in song mode too, only hidden (KeepBuilt),
+            // so turning clip mode on doesn't build a whole grid at once.
+            val kept = queue.otherSong
+            val otherBlock: @Composable (Modifier) -> Unit = { scenesModifier ->
+                if (kept != null) OtherBlock(
+                    song = kept, editable = otherEditor != null,
+                    scenesModifier = scenesModifier,
+                    launchStates = otherLaunched, launchTicks = otherNow,
+                    onFocus = { queue.focus(true) },
+                    onDialog = { dialog = it },
+                    onEdit = { edit -> otherEditor?.editSong(edit) },
+                    onDeleteTrack = { index ->
+                        otherEditor?.let { ed ->
+                            ed.editSong { it.deleteTrack(index) }
+                            note = Note(deletedTrack, ed.song, by = ed)
+                        }
+                    },
+                    onDeleteScene = { index ->
+                        otherEditor?.let { ed ->
+                            ed.editSong { it.deleteScene(index) }
+                            note = Note(deletedScene, ed.song, by = ed)
+                        }
+                    },
+                    onLaunchClip = { track, sceneId -> queue.launchClip(track, sceneId) },
+                    onLaunchScene = { sceneId -> queue.launchScene(sceneId) },
+                    onCancelLaunch = { track -> queue.cancelLaunch(track) },
+                    onOpenClip = { track, sceneId -> queue.queued?.let { onOpenClip(track, sceneId, it.id) } },
+                    looper = otherLooper,
+                    onFreeze = { targets -> queue.queuedDeck?.let { onFreeze(it, targets) } },
+                    onThaw = { targets -> queue.queuedDeck?.let { onThaw(it, targets) } },
+                )
+            }
+            val divider: @Composable (band: Boolean, size: Dp) -> Unit = { band, size ->
+                if (kept != null) DeckDivider(
+                    song = kept, dirty = otherEditor?.dirty == true, height = size, band = band,
+                    focusLeft = !queue.focusQueued, focusRight = queue.focusQueued,
+                    queued = queue.queued != null, handedOver = queue.handedOver,
+                    onHandOver = { bars -> queue.handOver(bars) },
+                    onSave = { queue.saveQueued(); note = Note(savedWord, null, 2000L) },
+                    onUnload = { queue.unload() },
+                    openName = song.name.ifEmpty { untitled },
+                    onDrop = { queuedSong -> dialog = Dialog.Drop(queuedSong, if (queuedSong) kept.name else song.name.ifEmpty { untitled }) },
+                )
+            }
+            // The open song's block is first in the same place whether or not
+            // the other song is shown, so turning clip mode on and off only
+            // adds or removes the other song's block.
+            if (stack) {
+                // One above the other, each song's block scrolling both ways
+                // on its own, the band with the other song's name between.
+                val addH = cell.cellH.coerceAtMost(CELL_H * AddButtonMax)
+                val heights = if (other == null || gridH <= 0) null else with(LocalDensity.current) {
+                    val needA = cell.sceneH + cell.cellH * song.tracks.size + addH
+                    val needB = cell.sceneH + cell.cellH * other.tracks.size + (if (otherEditor != null) addH else 0.dp)
+                    stackHeights(gridH.toDp().value, DECK_BAND_H.value, needA.value, needB.value)
+                }
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .then(if (heights != null) Modifier.height(heights.first.dp) else Modifier.weight(1f))
+                            .verticalScrollWithBar(vScroll)
+                            .onTouch { if (UiPrefs.clipMode) queue.focus(false) },
+                    ) {
+                        trackColumn()
+                        sceneColumn(
+                            when {
+                                talkBack -> Modifier
+                                stacked -> Modifier.fadeEnd(hScroll).horizontalScrollWithBar(hScroll)
+                                else -> Modifier.horizontalScrollWithBar(hScroll)
+                            },
+                        )
+                    }
+                    if (kept != null) {
+                        KeepBuilt(other != null) { divider(true, DECK_BAND_H) }
+                        KeepBuilt(other != null) {
+                            Row(
+                                Modifier.fillMaxWidth().height((heights?.second ?: 0f).dp)
+                                    .verticalScrollWithBar(otherVScroll)
+                                    .onTouch { queue.focus(true) },
+                            ) {
+                                otherBlock(Modifier.fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll))
+                            }
+                        }
+                    }
+                }
             } else {
                 // Two songs: the open one's block, the divider, the other's
                 // block, all scrolling together. On a phone a block fills
                 // most of the width, so the next one peeks in.
                 val blockMin = if (large || gridW <= 0) 0.dp else with(LocalDensity.current) { (gridW * PhoneBlockShare).toDp() }
-                val tall = cell.sceneH + cell.cellH * (maxOf(song.tracks.size, other.tracks.size) + 1)
+                val tall = cell.sceneH + cell.cellH * (maxOf(song.tracks.size, kept?.tracks?.size ?: 0) + 1)
                 // Side by side (see deckSplit), each block in half the width scrolling its own scenes.
-                Row(if (split) Modifier.fillMaxWidth() else Modifier.horizontalScrollWithBar(hScroll)) {
-                    Row((if (split) Modifier.weight(1f) else Modifier.widthIn(min = blockMin)).onTouch { queue.focus(false) }) {
+                Row(if (other == null || split) Modifier.fillMaxWidth() else Modifier.horizontalScrollWithBar(hScroll)) {
+                    Row(
+                        when {
+                            other == null -> Modifier
+                            split -> Modifier.weight(1f)
+                            else -> Modifier.widthIn(min = blockMin)
+                        }.onTouch { if (UiPrefs.clipMode) queue.focus(false) },
+                    ) {
                         trackColumn()
-                        sceneColumn(if (split) Modifier.weight(1f).fadeEnd(hScroll).horizontalScrollWithBar(hScroll) else Modifier)
-                    }
-                    DeckDivider(
-                        song = other, dirty = otherEditor?.dirty == true, height = tall,
-                        focusLeft = !queue.focusQueued, focusRight = queue.focusQueued,
-                        queued = queue.queued != null, handedOver = queue.handedOver,
-                        onHandOver = { bars -> queue.handOver(bars) },
-                        onSave = { queue.saveQueued(); note = Note(savedWord, null, 2000L) },
-                        onUnload = { queue.unload() },
-                        openName = song.name.ifEmpty { untitled },
-                        onDrop = { queuedSong -> dialog = Dialog.Drop(queuedSong, if (queuedSong) other.name else song.name.ifEmpty { untitled }) },
-                    )
-                    Row((if (split) Modifier.weight(1f) else Modifier.widthIn(min = blockMin)).onTouch { queue.focus(true) }) {
-                        OtherBlock(
-                            song = other, editable = otherEditor != null,
-                            scenesModifier = if (split) Modifier.weight(1f).fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll) else Modifier,
-                            launchStates = otherLaunched, launchTicks = otherNow,
-                            onFocus = { queue.focus(true) },
-                            onDialog = { dialog = it },
-                            onEdit = { edit -> otherEditor?.editSong(edit) },
-                            onDeleteTrack = { index ->
-                                otherEditor?.let { ed ->
-                                    ed.editSong { it.deleteTrack(index) }
-                                    note = Note(deletedTrack, ed.song, by = ed)
-                                }
+                        sceneColumn(
+                            when {
+                                other == null -> if (talkBack) Modifier else Modifier.horizontalScrollWithBar(hScroll)
+                                split -> Modifier.weight(1f).fadeEnd(hScroll).horizontalScrollWithBar(hScroll)
+                                else -> Modifier
                             },
-                            onDeleteScene = { index ->
-                                otherEditor?.let { ed ->
-                                    ed.editSong { it.deleteScene(index) }
-                                    note = Note(deletedScene, ed.song, by = ed)
-                                }
-                            },
-                            onLaunchClip = { track, sceneId -> queue.launchClip(track, sceneId) },
-                            onLaunchScene = { sceneId -> queue.launchScene(sceneId) },
-                            onCancelLaunch = { track -> queue.cancelLaunch(track) },
-                            onOpenClip = { track, sceneId -> queue.queued?.let { onOpenClip(track, sceneId, it.id) } },
-                            looper = otherLooper,
-                            onFreeze = { targets -> queue.queuedDeck?.let { onFreeze(it, targets) } },
-                            onThaw = { targets -> queue.queuedDeck?.let { onThaw(it, targets) } },
                         )
+                    }
+                    if (kept != null) {
+                        KeepBuilt(other != null) { divider(false, tall) }
+                        KeepBuilt(other != null, if (split) Modifier.weight(1f) else Modifier) {
+                            Row(Modifier.widthIn(min = blockMin).onTouch { queue.focus(true) }) {
+                                otherBlock(if (split) Modifier.weight(1f).fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll) else Modifier)
+                            }
+                        }
                     }
                 }
             }
@@ -2099,12 +2182,24 @@ internal fun deckSplit(gridW: Float, scenes: Int): Boolean {
  * half the width less the divider, the width may grow to keep up with the
  * height, and never so far that a block's track names and first scene stop
  * fitting in its half. The + scene column and the divider keep their size.
+ * [stacked], each song gets the full width and half the height less the band.
  */
-internal fun gridFit(gridW: Float, gridH: Float, top: Float, scenes: Int, otherScenes: Int?, rows: Int, split: Boolean): Pair<Float, Float> {
+internal fun gridFit(
+    gridW: Float, gridH: Float, top: Float, scenes: Int, otherScenes: Int?, rows: Int, split: Boolean,
+    stacked: Boolean = false,
+): Pair<Float, Float> {
     val trackW = TRACK_W.value
     val cellW = CELL_W.value
     val add = ADD_SCENE_W.value
     val divider = DIVIDER_MAX.value
+    if (stacked && otherScenes != null) {
+        val half = (gridH - DECK_BAND_H.value) / 2
+        var zy = (half * FitSlack / (SCENE_H.value + CELL_H.value * (rows + 1))).coerceIn(1f, top)
+        var zx = ((gridW * FitSlack - add) / (trackW + cellW * maxOf(scenes, otherScenes))).coerceIn(1f, top)
+        zx = zx.coerceAtMost(zy * FitAspectMax)
+        zy = zy.coerceAtMost(zx * FitAspectMax)
+        return zx to zy
+    }
     var zy = (gridH * FitSlack / (SCENE_H.value + CELL_H.value * (rows + 1))).coerceIn(1f, top)
     if (split && otherScenes != null) {
         val half = (gridW - divider) / 2
@@ -2124,6 +2219,22 @@ internal fun gridFit(gridW: Float, gridH: Float, top: Float, scenes: Int, otherS
     zy = zy.coerceAtMost(zx * FitAspectMax)
     return zx to zy
 }
+
+/**
+ * The heights in dp of the two songs' blocks stacked in [gridH], with [band]
+ * between them, when they'd be [needA] and [needB] tall in full. Each gets
+ * half, or all it needs if that's less, and a short one leaves its spare room
+ * to the other.
+ */
+internal fun stackHeights(gridH: Float, band: Float, needA: Float, needB: Float): Pair<Float, Float> {
+    val room = (gridH - band).coerceAtLeast(0f)
+    val a = minOf(needA, maxOf(room / 2, room - needB))
+    val b = minOf(needB, room - a)
+    return a to b
+}
+
+/** The band between two stacked songs: name, tempo, key and the menu in one row. */
+internal val DECK_BAND_H = 40.dp
 
 /** The divider between two songs' blocks fits its text between these. */
 private val DIVIDER_MIN = 52.dp
@@ -2170,7 +2281,8 @@ private fun keyLabel(song: Song): String? = song.key?.let { k ->
 
 /**
  * Between the two songs' blocks: the other song's name, bpm and key, and its
- * menu. The edge beside the focused block is lit.
+ * menu. The edge beside the focused block is lit. As a [band] between stacked
+ * blocks it's one row [height] tall, lit above or below.
  */
 @Composable
 private fun DeckDivider(
@@ -2182,11 +2294,54 @@ private fun DeckDivider(
     openName: String,
     /** Drop the queued song (true) or the open one, after asking where its clips stop. */
     onDrop: (queuedSong: Boolean) -> Unit,
+    band: Boolean = false,
 ) {
-    val cell = LocalSongCell.current
     var menu by remember { mutableStateOf(false) }
     val accent = Acid.colors.accent
     val name = if (dirty) "${song.name} •" else song.name
+    val tempoColour = if (handedOver) Acid.colors.accent else Acid.colors.textMid
+    val menuItems: @Composable () -> Unit = {
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (!handedOver) {
+                DropdownMenuItem(text = { Text(stringResource(Res.string.deck_hand_over)) }, onClick = { menu = false; onHandOver(0) })
+                for (n in com.rm.acidulous.model.ChangeSettings.GLIDE_BARS.filter { it > 0 }) DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.deck_hand_over_glide, pluralStringResource(Res.plurals.bars, n, n))) },
+                    onClick = { menu = false; onHandOver(n) },
+                )
+            }
+            DropdownMenuItem(text = { Text(stringResource(Res.string.deck_drop, song.name)) }, onClick = { menu = false; onDrop(true) })
+            DropdownMenuItem(text = { Text(stringResource(Res.string.deck_drop, openName)) }, onClick = { menu = false; onDrop(false) })
+            if (dirty) DropdownMenuItem(text = { Text(stringResource(Res.string.deck_save)) }, onClick = { menu = false; onSave() })
+            DropdownMenuItem(text = { Text(stringResource(Res.string.queue_unload)) }, onClick = { menu = false; onUnload() })
+        }
+    }
+    if (band) {
+        Row(
+            Modifier.fillMaxWidth().height(height).background(Acid.colors.panelAlt).drawBehind {
+                val w = 2.dp.toPx()
+                if (focusLeft) drawRect(accent, size = Size(size.width, w))
+                if (focusRight) drawRect(accent, topLeft = Offset(0f, size.height - w), size = Size(size.width, w))
+            }
+                .then(if (queued) Modifier.clickable { menu = true } else Modifier)
+                .button(stringResource(Res.string.a11y_deck_menu, song.name), onClick = if (queued) ({ menu = true }) else null, keyFocus = false)
+                .padding(start = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(name, color = Acid.colors.text, fontSize = AcidText.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("%.1f".format(song.tempo), color = tempoColour, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace, maxLines = 1)
+            keyLabel(song)?.let { Text(it, color = Acid.colors.textMid, fontSize = AcidText.caption, maxLines = 1) }
+            if (queued) Box(
+                Modifier.width(44.dp).fillMaxHeight().padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(4.dp)).background(Acid.colors.raised),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("▾", color = Acid.colors.accent, fontSize = 20.sp)
+                menuItems()
+            }
+        }
+        return
+    }
     Box(
         Modifier.widthIn(min = DIVIDER_MIN, max = DIVIDER_MAX).width(IntrinsicSize.Max).height(height).background(Acid.colors.panelAlt).drawBehind {
             val w = 2.dp.toPx()
@@ -2203,7 +2358,7 @@ private fun DeckDivider(
             Text(name, color = Acid.colors.text, fontSize = AcidText.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 "%.1f".format(song.tempo),
-                color = if (handedOver) Acid.colors.accent else Acid.colors.textMid,
+                color = tempoColour,
                 fontSize = AcidText.caption, fontFamily = FontFamily.Monospace, maxLines = 1,
             )
             keyLabel(song)?.let { Text(it, color = Acid.colors.textMid, fontSize = AcidText.caption, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -2214,19 +2369,7 @@ private fun DeckDivider(
                 contentAlignment = Alignment.Center,
             ) { Text("▾", color = Acid.colors.accent, fontSize = 20.sp) }
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            if (!handedOver) {
-                DropdownMenuItem(text = { Text(stringResource(Res.string.deck_hand_over)) }, onClick = { menu = false; onHandOver(0) })
-                for (n in com.rm.acidulous.model.ChangeSettings.GLIDE_BARS.filter { it > 0 }) DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.deck_hand_over_glide, pluralStringResource(Res.plurals.bars, n, n))) },
-                    onClick = { menu = false; onHandOver(n) },
-                )
-            }
-            DropdownMenuItem(text = { Text(stringResource(Res.string.deck_drop, song.name)) }, onClick = { menu = false; onDrop(true) })
-            DropdownMenuItem(text = { Text(stringResource(Res.string.deck_drop, openName)) }, onClick = { menu = false; onDrop(false) })
-            if (dirty) DropdownMenuItem(text = { Text(stringResource(Res.string.deck_save)) }, onClick = { menu = false; onSave() })
-            DropdownMenuItem(text = { Text(stringResource(Res.string.queue_unload)) }, onClick = { menu = false; onUnload() })
-        }
+        menuItems()
     }
 }
 

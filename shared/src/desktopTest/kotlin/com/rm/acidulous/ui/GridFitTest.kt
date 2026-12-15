@@ -59,4 +59,71 @@ class GridFitTest {
         assertEquals(ex, zx, 1e-5f)
         assertEquals(ey, zy, 1e-5f)
     }
+
+    // Stacked: two songs one above the other.
+    private val sceneH = 54f
+    private val cellH = 56f
+    private val band = 40f
+
+    @Test fun autoStacksUprightOnly() {
+        assertTrue(stackDecks(TwoSongs.Auto, ScreenShape.Tall))
+        assertFalse(stackDecks(TwoSongs.Auto, ScreenShape.Wide))
+        assertFalse(stackDecks(TwoSongs.Auto, ScreenShape.Square))
+    }
+
+    @Test fun theChoiceOverridesTheShape() {
+        for (shape in ScreenShape.entries) {
+            assertTrue(stackDecks(TwoSongs.Stacked, shape))
+            assertFalse(stackDecks(TwoSongs.SideBySide, shape))
+        }
+    }
+
+    @Test fun twoLongSongsGetHalfEach() {
+        val (a, b) = stackHeights(640f, band, 900f, 700f)
+        assertEquals(300f, a, 1e-4f)
+        assertEquals(300f, b, 1e-4f)
+    }
+
+    @Test fun aShortSongLeavesItsRoomToTheOther() {
+        val (a, b) = stackHeights(640f, band, 200f, 900f)
+        assertEquals(200f, a, 1e-4f)
+        assertEquals(400f, b, 1e-4f)
+        val (a2, b2) = stackHeights(640f, band, 900f, 150f)
+        assertEquals(450f, a2, 1e-4f)
+        assertEquals(150f, b2, 1e-4f)
+    }
+
+    @Test fun twoShortSongsTakeWhatTheyNeed() {
+        val (a, b) = stackHeights(640f, band, 200f, 250f)
+        assertEquals(200f, a, 1e-4f)
+        assertEquals(250f, b, 1e-4f)
+    }
+
+    @Test fun stackedNeverOverflows() {
+        for (gridH in listOf(0f, 30f, 300f, 640f, 1200f)) for (needA in listOf(0f, 100f, 900f)) for (needB in listOf(0f, 100f, 900f)) {
+            val (a, b) = stackHeights(gridH, band, needA, needB)
+            assertTrue(a >= 0f && b >= 0f)
+            assertTrue(a + b + band <= maxOf(gridH, band) + 1e-3f)
+        }
+    }
+
+    @Test fun aPhoneShowsThreeRowsOfEachSong() {
+        // A Pixel 5 upright: 851 dp less the header, crossfader and bottom bar.
+        val gridH = 600f
+        val need = sceneH + cellH * 10
+        val (a, b) = stackHeights(gridH, band, need, need)
+        assertTrue("A shows ${(a - sceneH) / cellH} rows", (a - sceneH) / cellH >= 3f)
+        assertTrue("B shows ${(b - sceneH) / cellH} rows", (b - sceneH) / cellH >= 3f)
+    }
+
+    @Test fun stackedFitUsesHalfTheHeightAndTheFullWidth() {
+        // An upright tablet: 800 by 1100 dp, 6 tracks, 6 and 4 scenes.
+        val (zx, zy) = gridFit(800f, 1100f, 3f, 6, 4, 6, split = false, stacked = true)
+        val half = (1100f - band) / 2
+        assertTrue(zy > 1f)
+        assertTrue((sceneH + cellH * 7) * zy <= half + 1e-3f)
+        assertTrue((trackW + cellW * 6) * zx + addW <= 800f + 1e-3f)
+        assertTrue(zx >= 1f && zy >= 1f)
+        assertTrue(zy <= zx * 1.6f + 1e-4f && zx <= zy * 1.6f + 1e-4f)
+    }
 }

@@ -96,9 +96,10 @@ What you end up with is a normal clip. Double tap it to edit it.
 ### Two songs
 
 Queue a song with **Queue song…** in **file**, or **+ queue** past the last
-scene, and the launcher shows it to the right of the open song with a divider
-between them. On a phone each song takes most of the screen, so drag across to
-the other one.
+scene, and the launcher shows it with a divider between the two songs. With
+the screen upright the second song goes below the open one and each scrolls on
+its own; sideways it goes to the right. **two songs** in Settings picks one
+way for good.
 
 - Each song has its own track names, scene headers and clips, and they launch
   on their own song. A scene header only stops its own song's other tracks.

@@ -102,9 +102,10 @@ Le résultat est un clip normal. Touchez-le deux fois pour le modifier.
 ### Deux morceaux
 
 Mettez un morceau en suivant avec **Morceau suivant…** dans **fichier**, ou
-**+ suivant** après la dernière scène, et le lanceur le montre à droite du
-morceau ouvert, avec un séparateur entre les deux. Sur un téléphone, chaque
-morceau prend presque tout l’écran, alors glissez vers l’autre.
+**+ suivant** après la dernière scène, et le lanceur le montre avec un
+séparateur entre les deux morceaux. Écran en hauteur, le deuxième morceau va
+sous le morceau ouvert et chacun défile seul; en largeur, il va à droite.
+**deux morceaux** dans les réglages choisit une seule façon.
 
 - Chaque morceau a ses noms de pistes, ses en-têtes de scènes et ses clips,
   qui se lancent sur leur propre morceau. Un en-tête de scène n’arrête que

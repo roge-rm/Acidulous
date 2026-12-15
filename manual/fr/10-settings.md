@@ -11,6 +11,7 @@
   la France met une espace fine avant ; ! et ?). Pas dans un navigateur, qui
   utilise la sienne.
 - **taille** - agrandit tout, en quatre crans.
+- **deux morceaux** - avec un deuxième morceau en suivant : auto, côte à côte ou empilés. Auto les empile écran en hauteur.
 - **taille du second écran** - la même chose pour le second écran. Seulement là quand l’appareil a un second écran.
 <!-- desktop: - **échelle d’écran** - la taille à laquelle toute la fenêtre est dessinée. **système** prend le réglage de l’ordinateur. -->
 - **rester allumé** - activé, l’écran reste allumé pendant la lecture.
