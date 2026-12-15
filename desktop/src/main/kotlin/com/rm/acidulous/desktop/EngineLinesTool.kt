@@ -5,6 +5,7 @@ import com.rm.acidulous.engine.NativeEngine
 import com.rm.acidulous.model.BIAS_MACHINE
 import com.rm.acidulous.model.Clip
 import com.rm.acidulous.model.ClipAudio
+import com.rm.acidulous.model.DemoSmoulder
 import com.rm.acidulous.model.DemoSong
 import com.rm.acidulous.model.Freeze
 import com.rm.acidulous.model.Frozen
@@ -46,6 +47,11 @@ import kotlin.system.exitProcess
  * writes it (SongBundle with SongEngine's dry recording), and the render is
  * of the song synced for real. tools/engine_replay.sh renders the zip without
  * a JVM, to compare.
+ *
+ * For listening to the demos: smoulder is the second demo, and the
+ * environment can cut a song down first. ENGINE_LINES_SCENES=Outro,Intro keeps
+ * those scenes in that order, ENGINE_LINES_TEMPO=122 sets the tempo and
+ * ENGINE_LINES_SOLO=3 mutes every track but the third.
  */
 fun main(args: Array<String>) {
     val out = File(System.getProperty("engineLines.out") ?: "build/engine-lines").absoluteFile.apply { mkdirs() }
@@ -58,6 +64,7 @@ fun main(args: Array<String>) {
     EngineLinesTool.start(out, user)
     val song = when (which) {
         "squelch" -> DemoSong.build()
+        "smoulder" -> DemoSmoulder.build()
         "sampled" -> EngineLinesTool.sampledSong(user)
         "tape" -> EngineLinesTool.tapeSong(user)
         "comped" -> EngineLinesTool.compedSong(user)
@@ -76,7 +83,7 @@ fun main(args: Array<String>) {
             EngineLinesTool.freezeAll(live)
         }
         else -> { System.err.println("engine-lines: no song called $which"); exitProcess(2) }
-    }
+    }.let { EngineLinesTool.cut(it) }
     val frozenAudio = which == "frozen" || which == "tailover"
     val recording = EngineLinesTool.record(song, user, frozenAudio)
     val lines = recording.text
@@ -112,6 +119,20 @@ object EngineLinesTool {
         NativeEngine.prewarm()
         EngineSync.forgetEngine()
         check(NativeEngine.start()) { "the engine didn't start" }
+    }
+
+    /** [song] cut down by ENGINE_LINES_SCENES, ENGINE_LINES_TEMPO and ENGINE_LINES_SOLO, if set. */
+    fun cut(song: Song): Song {
+        var s = song
+        System.getenv("ENGINE_LINES_SCENES")?.takeIf { it.isNotBlank() }?.let { names ->
+            val scenes = names.split(",").map { n -> s.scenes.first { it.name.equals(n.trim(), ignoreCase = true) } }
+            s = s.copy(scenes = scenes, loopSong = false)
+        }
+        System.getenv("ENGINE_LINES_TEMPO")?.toFloatOrNull()?.let { s = s.copy(tempo = it) }
+        System.getenv("ENGINE_LINES_SOLO")?.toIntOrNull()?.let { solo ->
+            s = s.copy(tracks = s.tracks.mapIndexed { i, t -> t.copy(mixer = t.mixer.copy(mute = i + 1 != solo)) })
+        }
+        return s
     }
 
     /** The engine lines a song zip of [song] carries, recorded dry as the app does (SongEngine). */

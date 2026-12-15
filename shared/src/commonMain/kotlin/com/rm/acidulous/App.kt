@@ -50,6 +50,7 @@ import com.rm.acidulous.engine.Position
 import com.rm.acidulous.engine.Recorder
 import com.rm.acidulous.engine.uniqueIn
 import com.rm.acidulous.model.withImpulseChanged
+import com.rm.acidulous.model.DemoSmoulder
 import com.rm.acidulous.model.DemoSong
 import com.rm.acidulous.model.Patch
 import com.rm.acidulous.model.PatchStore
@@ -203,6 +204,8 @@ private const val QUIT_HOLD_MS = 2000L
 /** Remembers that the demo has been opened once: see the start of [App]. */
 private const val FIRST_RUN = "first_run"
 private const val DEMO_OPENED = "demo_opened"
+/** Remembers that the second demo has been put with the songs once. */
+private const val DEMO_SMOULDER_SAVED = "demo_smoulder_saved"
 
 /**
  * What the file picker offers when asked for audio.
@@ -1025,6 +1028,13 @@ fun App(modifier: Modifier = Modifier) {
                 else -> com.rm.acidulous.ui.UiPrefs.newSong(AppStrings.getString(Res.string.main_untitled))
             }
             firstRun.edit().putBoolean(DEMO_OPENED, true).apply()
+            // The second demo goes in with the songs once, on a new install or
+            // an update, so it can be opened or queued from the song list. One
+            // that's been deleted stays deleted.
+            if (!firstRun.getBoolean(DEMO_SMOULDER_SAVED, false)) {
+                runCatching { if (!SongStore.exists(DemoSmoulder.NAME)) SongStore.save(DemoSmoulder.build()) }
+                firstRun.edit().putBoolean(DEMO_SMOULDER_SAVED, true).apply()
+            }
             editor.replace(loaded)
             // What's on file under this name is what the open song is compared to; a song never saved has nothing to lose yet.
             SongStore.baseline(loaded)?.let { editor.markSaved(it) } ?: editor.markUnsaved()

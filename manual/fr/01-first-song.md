@@ -62,3 +62,9 @@ explorer et à démonter. Il utilise presque tout ce que l’appli sait faire :
   compresseur et des effets sur la sortie principale.
 
 Vous pouvez le rouvrir n’importe quand avec **fichier · Morceaux…**.
+
+Un deuxième morceau de démo, **Smoulder**, est aussi dans les morceaux : de la
+deep house à 122 bpm en ré mineur, avec les mêmes notes que Squelch. Il commence
+par la batterie seule et finit par la batterie et la basse, pour essayer un set
+en direct. Ouvrez-en un et mettez l’autre ensuite avec **Morceau suivant…**
+dans **fichier**.

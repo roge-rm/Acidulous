@@ -56,3 +56,8 @@ look around in and pull apart. It uses most of what the app can do:
   effects on the master.
 
 You can open it again any time from **file · Songs…**.
+
+A second demo, **Smoulder**, is in the songs too: deep house at 122 bpm in D
+minor, with the same notes as Squelch. It starts with drums alone and ends with
+drums and bass, so it's made for trying a live set. Open one and queue the
+other with **Queue song…** in **file**.
