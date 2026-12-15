@@ -37,6 +37,38 @@ void Engine::crossfadeGains(float x, float &gain0, float &gain1) {
     gain1 = x >= 0.5f ? 1.0f : 1.41421356f * std::sin(turn);
 }
 
+void Engine::mixDeck(int32_t d, const float *in, float *mix, float cross, bool first) {
+    Deck &deck = decks[d];
+    const float target = deck.faderMute.load(std::memory_order_relaxed) ? 0.0f : deck.faderGain.load(std::memory_order_relaxed);
+    const float from = deck.faderNow;
+    deck.faderNow = target;
+    float peak = 0.0f;
+    if (from == 1.0f && target == 1.0f) {
+        // At unity the samples pass as they are, so one song alone is untouched.
+        for (int32_t i = 0; i < kBlockFrames * 2; ++i) peak = std::fmax(peak, std::fabs(in[i]));
+        if (first) {
+            if (cross != 1.0f) {
+                for (int32_t i = 0; i < kBlockFrames * 2; ++i) mix[i] = in[i] * cross;
+            }
+        } else if (cross == 1.0f) {
+            for (int32_t i = 0; i < kBlockFrames * 2; ++i) mix[i] += in[i];
+        } else {
+            for (int32_t i = 0; i < kBlockFrames * 2; ++i) mix[i] += in[i] * cross;
+        }
+    } else {
+        // Ramped across the block so a fader move doesn't step.
+        const float step = (target - from) / static_cast<float>(kBlockFrames);
+        for (int32_t i = 0; i < kBlockFrames; ++i) {
+            const float g = from + step * static_cast<float>(i + 1);
+            const float l = in[i * 2] * g, r = in[i * 2 + 1] * g;
+            peak = std::fmax(peak, std::fmax(std::fabs(l), std::fabs(r)));
+            mix[i * 2] = (first ? 0.0f : mix[i * 2]) + l * cross;
+            mix[i * 2 + 1] = (first ? 0.0f : mix[i * 2 + 1]) + r * cross;
+        }
+    }
+    if (peak > deck.faderPeak.load(std::memory_order_relaxed)) deck.faderPeak.store(peak, std::memory_order_relaxed);
+}
+
 void Engine::updateTempoLead() {
     // The lead deck while it plays, else the first deck playing, else the lead deck.
     int32_t lead = leadDeck;
@@ -869,9 +901,16 @@ void Engine::renderBlock(const float *in, float *out) {
 
     const auto tRacks = std::chrono::steady_clock::now();
 
+    // The set's performance effects: one deck's master hands them to the set
+    // output while that deck renders.
+    const int32_t performDeck = setPerformDeck.load(std::memory_order_relaxed);
+    const bool performSet = performDeck >= 0 && performDeck < kDeckCount && decks[performDeck].live;
+    for (int32_t d = 0; d < kDeckCount; ++d) decks[d].master.setPerformElsewhere(performSet && d == performDeck);
+
     // Deck 0's master straight into the output, the others into their own
-    // buffers, then the set mix through the crossfader. At the centre both
-    // gains are exactly 1, so deck 0 alone is untouched.
+    // buffers, then the set mix through the song faders and the crossfader.
+    // At unity and the centre every gain is exactly 1, so deck 0 alone is
+    // untouched.
     renderMaster(0, out, fades[0]);
     // Kept as the other decks' are, for an export of deck 0's song alone.
     std::memcpy(decks[0].out, out, sizeof(decks[0].out));
@@ -883,9 +922,7 @@ void Engine::renderBlock(const float *in, float *out) {
     float gain0 = 1.0f, gain1 = 1.0f;
     crossfadeGains(crossfader.load(std::memory_order_relaxed), gain0, gain1);
     static_assert(kDeckCount == 2, "the crossfader mixes two decks");
-    if (gain0 != 1.0f) {
-        for (int32_t i = 0; i < kBlockFrames * 2; ++i) out[i] *= gain0;
-    }
+    mixDeck(0, out, out, gain0, true);
     for (int32_t d = 1; d < kDeckCount; ++d) {
         Deck &deck = decks[d];
         if (!deck.live) {
@@ -894,11 +931,7 @@ void Engine::renderBlock(const float *in, float *out) {
         }
         renderMaster(d, deck.out, fades[d]);
         float peak = 0.0f;
-        if (gain1 == 1.0f) {
-            for (int32_t i = 0; i < kBlockFrames * 2; ++i) out[i] += deck.out[i];
-        } else {
-            for (int32_t i = 0; i < kBlockFrames * 2; ++i) out[i] += deck.out[i] * gain1;
-        }
+        mixDeck(d, deck.out, out, gain1, false);
         for (int32_t i = 0; i < kBlockFrames * 2; ++i) peak = std::fmax(peak, std::fabs(deck.out[i]));
         trackSilence(d, peak);
         // With no machine left, it keeps rendering until a second of silence
@@ -907,7 +940,7 @@ void Engine::renderBlock(const float *in, float *out) {
         for (int32_t r = 0; r < kRackCount && !any; ++r) any = deck.racks[r].isActive();
         deck.quietBlocks = any || peak > 1e-5f ? 0 : deck.quietBlocks + 1;
     }
-    bool mixing = false;
+    bool mixing = performSet;
     for (int32_t d = 1; d < kDeckCount; ++d) mixing = mixing || decks[d].live;
     if (mixing) {
         if (!setLimiting) {
@@ -919,6 +952,7 @@ void Engine::renderBlock(const float *in, float *out) {
             setLimitL[i] = out[i * 2];
             setLimitR[i] = out[i * 2 + 1];
         }
+        if (performSet) decks[performDeck].master.perform.process(setLimitL, setLimitR, kBlockFrames, clock.bpm());
         setLimiter.processNow(setLimitL, setLimitR);
         for (int32_t i = 0; i < kBlockFrames; ++i) {
             out[i * 2] = setLimitL[i];

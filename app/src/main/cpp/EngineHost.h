@@ -331,6 +331,12 @@ class EngineHost {
     int64_t positionPacked(int deck = 0) const;
     /** The set's crossfader, 0 deck 0 to 1 deck 1; 0.5 has both at unity. */
     void setCrossfader(float x);
+    /** [deck]'s song fader on the set mix, before the crossfader: gain (1 unity) and mute. */
+    void setSongFader(int deck, float gain, bool mute);
+    /** [deck]'s peak after its song fader since the last read. */
+    float songFaderPeak(int deck) const;
+    /** The deck whose master's performance effects run on the set's output instead, or -1 for none. */
+    void setSetPerformDeck(int deck);
     /**
      * Song-end changes: deck [deck] starts when deck [leader]'s song ends,
      * [offset] ticks after (a gap) or before (an overlap) its end, and the

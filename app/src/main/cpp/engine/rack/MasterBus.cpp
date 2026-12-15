@@ -96,7 +96,9 @@ void MasterBus::process(Rack *racks, int32_t rackCount, float *out, int32_t fram
     // releases and starts clean, or a repeat caught on the drums would keep
     // playing over the whole song.
     const int32_t wanted = perform.wantedGroup();
-    const int32_t performOn = wanted >= 0 && wanted < kGroupSlots && groupUsed[wanted] ? wanted : -1;
+    const int32_t performOn = performElsewhere                                         ? -2
+                              : wanted >= 0 && wanted < kGroupSlots && groupUsed[wanted] ? wanted
+                                                                                         : -1;
     if (performOn != performWas) {
         perform.release();
         perform.reset();
@@ -162,8 +164,8 @@ void MasterBus::process(Rack *racks, int32_t rackCount, float *out, int32_t fram
     }
 
     // The performance effects on the whole mix, unless they're on a group
-    // this block.
-    if (performOn < 0) perform.process(sumL, sumR, frames, bpm);
+    // or the set's output this block.
+    if (performOn == -1) perform.process(sumL, sumR, frames, bpm);
 
     const float volume = params_.get(Volume);
     for (int32_t i = 0; i < frames; ++i) { sumL[i] *= volume; sumR[i] *= volume; }

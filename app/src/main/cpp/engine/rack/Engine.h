@@ -143,6 +143,13 @@ class Engine : public Rack::ModifiedNoteSink {
         bool live = false;
         /** The deck's master output this block, before the set mix. Deck 0's is a copy, for exports. */
         float out[kBlockFrames * 2] = {};
+        /** The song's fader on the set mix, before the crossfader: gain and mute. Any thread. */
+        std::atomic<float> faderGain{1.0f};
+        std::atomic<bool> faderMute{false};
+        /** Audio thread: the fader's gain at the end of the last block, ramped to the target over each block. */
+        float faderNow = 1.0f;
+        /** The deck's peak after its fader, since the last read. Any thread. */
+        std::atomic<float> faderPeak{0.0f};
         /** The song tempo the app asked for, for decks past 0 (deck 0's is the clock's request). Any thread. */
         std::atomic<float> songTempo{120.0f};
         /** What starts this deck when another's song ends, packed by packFollow. 0 is nothing. Any thread. */
@@ -240,6 +247,14 @@ class Engine : public Rack::ModifiedNoteSink {
     std::atomic<float> crossfader{0.5f};
     /** The two decks' gains for a crossfader position. */
     static void crossfadeGains(float x, float &gain0, float &gain1);
+    /**
+     * The deck whose master's performance effects run on the set's output,
+     * after the crossfader and before the set limiter, or -1 for each in its
+     * own master as usual. Any thread.
+     */
+    std::atomic<int32_t> setPerformDeck{-1};
+    /** Deck [d]'s output after its fader, scaled by [cross], added to [mix]. Audio thread. */
+    void mixDeck(int32_t d, const float *in, float *mix, float cross, bool first);
     /**
      * Keeps the decks' sum under full scale. Only while a deck past 0 is
      * rendering, so deck 0 alone is never touched. Audio thread.

@@ -1605,6 +1605,17 @@ void EngineHost::setSongTuning(const float *ratios, int deck) {
     if (deck >= 0 && deck < kDeckCount) sEngine.decks[deck].setSongTuning(ratios);
 }
 void EngineHost::setCrossfader(float x) { sEngine.crossfader.store(x, std::memory_order_relaxed); }
+void EngineHost::setSongFader(int deck, float gain, bool mute) {
+    if (deck < 0 || deck >= kDeckCount) return;
+    sEngine.decks[deck].faderGain.store(std::clamp(gain, 0.0f, 4.0f), std::memory_order_relaxed);
+    sEngine.decks[deck].faderMute.store(mute, std::memory_order_relaxed);
+}
+float EngineHost::songFaderPeak(int deck) const {
+    return deck >= 0 && deck < kDeckCount ? sEngine.decks[deck].faderPeak.exchange(0.0f, std::memory_order_relaxed) : 0.0f;
+}
+void EngineHost::setSetPerformDeck(int deck) {
+    sEngine.setPerformDeck.store(deck >= 0 && deck < kDeckCount ? deck : -1, std::memory_order_relaxed);
+}
 void EngineHost::setFollow(int deck, int leader, int64_t offset, int64_t glide) {
     sEngine.setFollow(deck, leader, offset, glide);
 }

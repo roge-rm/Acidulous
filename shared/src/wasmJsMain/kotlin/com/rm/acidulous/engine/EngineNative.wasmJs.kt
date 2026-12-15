@@ -682,6 +682,15 @@ private fun raw_nativeDeckSetSwingUnit(env: Int, deck: Int, unit: Int): Unit =
 private fun raw_nativeSetCrossfader(env: Int, x: Float): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetCrossfader(env, 0, x)")
 
+private fun raw_nativeSetSongFader(env: Int, deck: Int, gain: Float, mute: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetSongFader(env, 0, deck, gain, mute)")
+
+private fun raw_nativeSongFaderPeak(env: Int, deck: Int): Float =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSongFaderPeak(env, 0, deck)")
+
+private fun raw_nativeSetSetPerformDeck(env: Int, deck: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetSetPerformDeck(env, 0, deck)")
+
 private fun raw_nativeDeckSetFollow(env: Int, deck: Int, leader: Int, offset: Long, glide: Long): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetFollow(env, 0, deck, leader, offset, glide)")
 
@@ -2349,6 +2358,23 @@ internal actual object EngineNative {
 
     actual fun nativeSetCrossfader(x: Float) {
         raw_nativeSetCrossfader(Jni.env, x)
+        Jni.release()
+    }
+
+    actual fun nativeSetSongFader(deck: Int, gain: Float, mute: Boolean) {
+        raw_nativeSetSongFader(Jni.env, deck, gain, if (mute) 1 else 0)
+        Jni.release()
+    }
+
+    actual fun nativeSongFaderPeak(deck: Int): Float {
+        val raw_ = raw_nativeSongFaderPeak(Jni.env, deck)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeSetSetPerformDeck(deck: Int) {
+        raw_nativeSetSetPerformDeck(Jni.env, deck)
         Jni.release()
     }
 

@@ -139,7 +139,23 @@ void mountSnapshot(Engine &e, int32_t deck, std::vector<std::shared_ptr<const Cl
 }
 
 /** Renders [blocks] with the song loaded on deck 0, deck 1 or both, each playing from the top. */
-std::vector<float> render(bool deck0, bool deck1, int32_t blocks, bool *deck1Quiet = nullptr) {
+/** The set mix for a render: song faders, and the performance effects held on a deck's master. */
+struct Mix {
+    float gain[2] = {1.0f, 1.0f};
+    bool mute[2] = {false, false};
+    /** Engine::setPerformDeck. */
+    int32_t performDeck = -1;
+    /** The deck whose master's performance effects hold a low kill and the pad's filter, or -1. */
+    int32_t heldOn = -1;
+};
+
+/** Holds a low kill and the pad's filter on [p]. No echo, whose time follows the tempo. */
+void holdPerform(ParamSet &p) {
+    set(p, "killlow", 1.0f);
+    set(p, "x", 0.3f);
+}
+
+std::vector<float> render(bool deck0, bool deck1, int32_t blocks, bool *deck1Quiet = nullptr, const Mix &mix = Mix()) {
     auto engine = std::make_unique<Engine>();
     Engine &e = *engine;
     e.wakeFloorUs = 0;
@@ -148,8 +164,15 @@ std::vector<float> render(bool deck0, bool deck1, int32_t blocks, bool *deck1Qui
     if (deck1) { mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep); }
     e.landMounts();
     float scratch[kBlockFrames * 2];
+    for (int32_t d = 0; d < 2; ++d) {
+        e.decks[d].faderGain.store(mix.gain[d]);
+        e.decks[d].faderMute.store(mix.mute[d]);
+    }
+    e.setPerformDeck.store(mix.performDeck);
     e.panicFlag.store(true, std::memory_order_release);
     e.renderBlock(nullptr, scratch);
+    // After the panic, which lets go of anything held.
+    if (mix.heldOn >= 0) holdPerform(e.decks[mix.heldOn].master.perform.params());
     if (deck0) e.decks[0].transport.requestPlay(0);
     if (deck1) e.decks[1].transport.requestPlay(0);
     std::vector<float> out;
@@ -744,6 +767,72 @@ int main(int argc, char **argv) {
     Engine::crossfadeGains(0.75f, g0, g1);
     check(std::fabs(g0 - 1.41421356f * std::cos(0.75f * 1.5707963f)) < 1e-5f && g1 == 1.0f,
           "crossfader past the centre fades deck 0 by cos");
+
+    // Song faders: before the crossfader, and at unity the samples pass as they are.
+    {
+        Mix m;
+        m.mute[0] = true;
+        m.gain[1] = 0.5f;
+        const std::vector<float> faded = render(true, true, blocks, nullptr, m);
+        bool half = faded.size() == b.size();
+        for (size_t i = 0; half && i < b.size(); ++i) half = faded[i] == b[i] * 0.5f;
+        check(half, "song A muted and song B at half is B alone at half, to the bit");
+        Mix unity;
+        unity.gain[0] = unity.gain[1] = 1.0f;
+        const std::vector<float> same = render(true, true, blocks, nullptr, unity);
+        check(same == both, "song faders at unity leave the set mix as it was");
+    }
+
+    // The performance effects on the set's output: deck 0's held, run after
+    // the faders and crossfader. With deck 1 muted that's deck 0's song
+    // through the effects, as a Perform of its own on deck 0 alone hears it.
+    {
+        Mix m;
+        m.mute[1] = true;
+        m.performDeck = 0;
+        m.heldOn = 0;
+        const std::vector<float> set = render(true, true, blocks, nullptr, m);
+        Perform ref;
+        holdPerform(ref.params());
+        float l[kBlockFrames], r[kBlockFrames];
+        float worst = 0.0f, refPeak = 0.0f;
+        bool sizes = set.size() == a.size();
+        for (size_t at = 0; sizes && at < a.size(); at += blockSamples) {
+            for (int32_t i = 0; i < kBlockFrames; ++i) { l[i] = a[at + i * 2]; r[i] = a[at + i * 2 + 1]; }
+            ref.setTransport(true, 0.0);
+            ref.process(l, r, kBlockFrames, 120.0f);
+            for (int32_t i = 0; i < kBlockFrames; ++i) {
+                refPeak = std::fmax(refPeak, std::fmax(std::fabs(l[i]), std::fabs(r[i])));
+                worst = std::fmax(worst, std::fmax(std::fabs(set[at + i * 2] - l[i]), std::fabs(set[at + i * 2 + 1] - r[i])));
+            }
+        }
+        std::printf("  set perform: worst difference %g, peak %.4f\n", worst, refPeak);
+        check(sizes && refPeak < 1.0f && worst < 1e-6f, "the set's perform effects run on the set's output");
+        check(set != a, "and they change the sound");
+
+        // On one song only: deck 1's own master, the other song untouched.
+        Mix one;
+        one.heldOn = 1;
+        const std::vector<float> b1 = render(false, true, blocks, nullptr, one);
+        const std::vector<float> both1 = render(true, true, blocks, nullptr, one);
+        bool summed1 = both1.size() == a.size() && b1 != b;
+        for (size_t at = 0; summed1 && at < a.size(); at += blockSamples) {
+            float sumPeak = 0.0f;
+            for (size_t i = at; i < at + blockSamples; ++i) sumPeak = std::fmax(sumPeak, std::fabs(a[i] + b1[i]));
+            if (sumPeak > 1.0f) break;
+            for (size_t i = at; summed1 && i < at + blockSamples; ++i) summed1 = both1[i] == a[i] + b1[i];
+        }
+        check(summed1, "on one song they change only that song's part of the set");
+
+        // One song: setPerformDeck off, the effects in its master as before.
+        Mix alone;
+        alone.heldOn = 0;
+        const std::vector<float> a0 = render(true, false, blocks, nullptr, alone);
+        Mix aloneSet = alone;
+        aloneSet.performDeck = 1; // a deck with nothing on it: ignored
+        const std::vector<float> a1 = render(true, false, blocks, nullptr, aloneSet);
+        check(a0 != a && a0 == a1, "one song: the effects stay in its master, a set target on an empty deck does nothing");
+    }
 
     // Song-end changes. The song is two scenes of two bars, 4 bars from tick 0.
     const int64_t songEnd = 4 * kBar;

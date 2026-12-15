@@ -1545,6 +1545,21 @@ Java_com_rm_acidulous_engine_EngineNative_nativeSetCrossfader(JNIEnv *, jobject,
 }
 
 JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetSongFader(JNIEnv *, jobject, jint deck, jfloat gain, jboolean mute) {
+    host().setSongFader(deck, gain, mute);
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSongFaderPeak(JNIEnv *, jobject, jint deck) {
+    return host().songFaderPeak(deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetSetPerformDeck(JNIEnv *, jobject, jint deck) {
+    host().setSetPerformDeck(deck);
+}
+
+JNIEXPORT void JNICALL
 Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetFollow(JNIEnv *, jobject, jint deck, jint leader, jlong offset, jlong glide) {
     host().setFollow(deck, leader, offset, glide);
 }
