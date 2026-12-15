@@ -208,6 +208,10 @@ comme le ferait la machine en direct.
 Si une scène fait une rampe vers un nouveau tempo, ses clips figés sont étirés
 dans le temps le long de la rampe sans changer de hauteur.
 
+La transposition d’une liste déplace aussi les clips figés, jusqu’à une octave
+vers le haut ou le bas, sans changer leur rythme. Au-delà d’une octave, le clip
+joue sa machine.
+
 Changer la machine, un des effets, le tempo ou les notes et couloirs du clip
 rend un figé périmé : le clip reçoit une marque et joue sa machine. Défigez-le
 ou figez-le de nouveau, ou annulez la modification et le figé rejoue.

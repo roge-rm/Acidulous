@@ -1363,8 +1363,11 @@ object EngineSync {
     fun pushChannel(rack: Int, track: com.rm.acidulous.model.Track, swing: Float) {
         pushChannel(rack, track.mixer, swing)
         val set = deckTranspose.getOrElse(rack / RACKS) { 0 }
-        val shift = if (MachineUi.takesTranspose(track.machine.type)) (track.transpose + set).coerceIn(-48, 48) else 0
+        val pitched = MachineUi.takesTranspose(track.machine.type)
+        val shift = if (pitched) (track.transpose + set).coerceIn(-48, 48) else 0
         NativeEngine.setParam(rack, "channel", "transpose", (shift + 48) / 96f, record = false)
+        // Frozen audio has the track's own transpose in it, so only the set's moves it.
+        NativeEngine.setParam(rack, "channel", "frozenshift", ((if (pitched) set.coerceIn(-48, 48) else 0) + 48) / 96f, record = false)
         NativeEngine.setParam(rack, "channel", "velocity", (track.velocity ?: 0).coerceIn(0, 127) / 127f, record = false)
     }
 

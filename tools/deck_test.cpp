@@ -582,6 +582,8 @@ struct FreezeResult {
     std::string error;
     Engine::FreezeRender render;
     bool otherStillPlaying = false;
+    /** With [armed]: nothing started or moved, and the change is still armed after. */
+    bool untouched = false, armedAfter = false;
 };
 
 /**
@@ -590,7 +592,7 @@ struct FreezeResult {
  * deck the open one first, as after a change; [otherPlaying] has the other
  * deck playing, which the freeze must refuse.
  */
-FreezeResult freezeOn(int32_t deck, bool both, int32_t openDeck = 0, bool otherPlaying = false) {
+FreezeResult freezeOn(int32_t deck, bool both, int32_t openDeck = 0, bool otherPlaying = false, bool armed = false) {
     auto engine = std::make_unique<Engine>();
     Engine &e = *engine;
     e.wakeFloorUs = 0;
@@ -615,14 +617,103 @@ FreezeResult freezeOn(int32_t deck, bool both, int32_t openDeck = 0, bool otherP
         e.decks[other].transport.requestPlay(0);
         for (int32_t b = 0; b < 8; ++b) e.renderBlock(nullptr, scratch);
     }
+    // The other deck armed to follow this one's end, with a bar's glide, as a queued change waits.
+    if (armed) {
+        e.setFollow(other, deck, 0, kBar);
+        e.renderBlock(nullptr, scratch);
+    }
     FreezeResult r;
     r.error = e.freezeRender(deck * kRackCount + 2, 1, 2.0f, r.render);
     if (otherPlaying) {
         e.renderBlock(nullptr, scratch);
         r.otherStillPlaying = e.deckPlaying(other);
     }
+    if (armed) {
+        for (int32_t b = 0; b < 4; ++b) e.renderBlock(nullptr, scratch);
+        r.untouched = e.decks[other].followState.load() == 0 && e.openDeck == openDeck && e.leadDeck == openDeck &&
+                      !e.deckPlaying(other);
+        r.armedAfter = e.decks[other].follow.load() != 0;
+    }
     unmountAll(e);
     return r;
+}
+
+/**
+ * A freeze of deck 0's track 2 played back frozen, captured at the rack's
+ * dry tap, with the set's transpose at [shift] semitones (on both the
+ * channel's transpose and frozenshift, as the app pushes it). [fromShifted]
+ * freezes with the shift already set, which must render as without it.
+ */
+struct PitchRun {
+    std::string error;
+    Engine::FreezeRender render;
+    std::vector<float> heard;
+    int64_t firstFrozen = -1; // the frame the frozen audio starts at in [heard]
+    bool allFinite = true;
+};
+
+PitchRun frozenPitch(int32_t shift, bool fromShifted, int32_t blocks) {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    e.landMounts();
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    Rack &r = e.racks[2];
+    auto shiftTo = [&r](int32_t st) {
+        r.setParam(Unit::Channel, Rack::Transpose, static_cast<float>(st + 48) / 96.0f, true);
+        r.setParam(Unit::Channel, Rack::FrozenShift, static_cast<float>(st + 48) / 96.0f, true);
+    };
+    if (fromShifted) shiftTo(shift);
+    PitchRun out;
+    out.error = e.freezeRender(2, 1, 2.0f, out.render);
+    if (!out.error.empty()) { unmountAll(e); return out; }
+    shiftTo(shift);
+    auto clip = std::make_shared<FrozenClip>();
+    clip->left = out.render.left;
+    clip->right = out.render.right;
+    clip->frames = static_cast<int32_t>(out.render.clipFrames);
+    clip->bpm = out.render.bpm;
+    clip->ticks = static_cast<int32_t>(out.render.ticks);
+    clip->tail = static_cast<int32_t>(out.render.left.size()) - clip->frames;
+    auto *set = new FrozenSet();
+    set->entries.push_back({1, clip});
+    Mount m;
+    m.kind = Mount::Kind::Frozen;
+    m.rack = 2;
+    m.object = set;
+    push(e, m);
+    e.landMounts();
+    Transport &t = e.decks[0].transport;
+    t.setLoopScene(true);
+    t.requestPlay(0);
+    r.tapDry = true;
+    for (int32_t b = 0; b < blocks; ++b) {
+        e.renderBlock(nullptr, scratch);
+        if (out.firstFrozen < 0 && r.frozenActive()) out.firstFrozen = static_cast<int64_t>(out.heard.size());
+        if (out.firstFrozen >= 0) {
+            for (int32_t i = 0; i < kBlockFrames; ++i) {
+                out.heard.push_back(r.dryL[i]);
+                out.allFinite = out.allFinite && std::isfinite(r.dryL[i]) && std::isfinite(r.dryR[i]);
+            }
+        }
+    }
+    r.tapDry = false;
+    t.requestStop();
+    e.renderBlock(nullptr, scratch);
+    delete r.swapFrozen(nullptr);
+    unmountAll(e);
+    return out;
+}
+
+/** Sign changes per frame, a rough pitch measure. */
+double crossings(const std::vector<float> &x, size_t from, size_t to) {
+    int64_t n = 0;
+    for (size_t i = from + 1; i < to && i < x.size(); ++i) n += (x[i - 1] < 0.0f) != (x[i] < 0.0f);
+    return static_cast<double>(n) / static_cast<double>(std::max<size_t>(1, std::min(to, x.size()) - from));
 }
 
 bool sameRender(const Engine::FreezeRender &a, const Engine::FreezeRender &b) {
@@ -1262,6 +1353,31 @@ int main(int argc, char **argv) {
         const FreezeResult busy = freezeOn(1, true, 0, true);
         check(!busy.error.empty() && busy.render.left.empty() && busy.otherStillPlaying,
               "a freeze while the other song plays is refused and leaves it playing");
+        const FreezeResult armed = freezeOn(0, true, 0, false, true);
+        check(armed.error.empty() && sameRender(a.render, armed.render), "a freeze with a change armed renders as with none");
+        check(armed.untouched && armed.armedAfter, "and leaves the change armed and not started, the open and lead decks as they were");
+    }
+    {
+        // Two passes of the two-bar clip at 120 bpm, and some.
+        const int32_t pitchBlocks = 2 * 4 * kSampleRate / kBlockFrames + 400;
+        const PitchRun flat = frozenPitch(0, false, pitchBlocks);
+        const size_t frames = static_cast<size_t>(flat.render.clipFrames);
+        bool same = flat.error.empty() && flat.firstFrozen >= 0 && flat.heard.size() >= frames;
+        for (size_t i = 0; same && i < frames; ++i) same = flat.heard[i] == flat.render.left[i];
+        check(same, "a frozen clip at transpose 0 plays its freeze to the bit");
+        const PitchRun up = frozenPitch(12, false, pitchBlocks), down = frozenPitch(-12, false, pitchBlocks);
+        const PitchRun fromUp = frozenPitch(12, true, pitchBlocks);
+        check(fromUp.error.empty() && sameRender(flat.render, fromUp.render),
+              "freezing under a set's transpose renders without it");
+        const size_t from = 4096, to = std::min({flat.heard.size(), up.heard.size(), down.heard.size()});
+        const double z0 = crossings(flat.heard, from, to), zu = crossings(up.heard, from, to), zd = crossings(down.heard, from, to);
+        float peakUp = 0.0f;
+        for (float v : up.heard) peakUp = std::fmax(peakUp, std::fabs(v));
+        std::printf("  frozen pitch: crossings per frame %.4f flat, %.4f up an octave, %.4f down\n", z0, zu, zd);
+        check(up.allFinite && down.allFinite && peakUp > 0.001f && up.firstFrozen == flat.firstFrozen,
+              "a frozen clip under a set's transpose still plays frozen");
+        check(zu > 1.6 * z0 && zu < 2.5 * z0 && zd > 0.4 * z0 && zd < 0.65 * z0,
+              "an octave up or down moves the frozen audio's pitch by about an octave");
     }
     for (const int32_t mode : {Transport::kDropLine, Transport::kDropLoop}) {
         const DropResult r = drop(mode);

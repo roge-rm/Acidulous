@@ -192,6 +192,9 @@ would.
 If a scene ramps to a new tempo, frozen clips in it are time-stretched through
 the ramp without changing pitch.
 
+A set's transpose moves frozen clips too, up to an octave either way, without
+changing their timing. Past an octave the clip plays its machine.
+
 Changing the machine, either effect, the tempo or the clip's notes and lanes
 makes a freeze out of date: the clip gets a mark and plays its machine. Thaw it
 or freeze it again, or undo the edit and the freeze plays again.

@@ -77,6 +77,8 @@ class Recorder {
         val absTick: Long, val sceneId: Long, val tickInIteration: Long, val velocity: Int,
         /** Played on the open song's track rather than the other song's. */
         val onOpen: Boolean,
+        /** The other song's [com.rm.acidulous.model.QueuedSong.id] when played on it, to see it replaced. */
+        val otherId: Long = -1L,
     ) {
         val curves = listOf(
             CurveBuilder(neutral = 0.5f), // bend, centred
@@ -101,9 +103,11 @@ class Recorder {
         playhead: (Int) -> Pair<String, Long>? = { null },
         /** The song on the other deck, which notes played on its tracks go into, with its scene ids. */
         other: Song? = null, otherSceneIdOf: (Long) -> String? = { null },
+        /** [other]'s QueuedSong id. */
+        otherId: Long = -1L,
     ): Result {
         val n = NativeEngine.drainRecorded(buffer)
-        return take(buffer, n, NativeEngine.playingDeck, song, position, playing, sceneIdOf, cycleWrapped, playhead, other, otherSceneIdOf)
+        return take(buffer, n, NativeEngine.playingDeck, song, position, playing, sceneIdOf, cycleWrapped, playhead, other, otherSceneIdOf, otherId)
     }
 
     /**
@@ -116,6 +120,7 @@ class Recorder {
         song: Song, position: Position, playing: Boolean, sceneIdOf: (Long) -> String?, cycleWrapped: Boolean = false,
         playhead: (Int) -> Pair<String, Long>? = { null },
         other: Song? = null, otherSceneIdOf: (Long) -> String? = { null },
+        otherId: Long = -1L,
     ): Result {
         var doc = song
         var otherDoc = other
@@ -167,7 +172,7 @@ class Recorder {
             val isOff = cmd == 0x80 || (cmd == 0x90 && p2 == 0)
             when {
                 isOn -> {
-                    open[key] = OpenNote(absTick, sceneId, tickInIteration, p2, onOpen = !onOther)
+                    open[key] = OpenNote(absTick, sceneId, tickInIteration, p2, onOpen = !onOther, otherId = if (onOther) otherId else -1L)
                     if (replace && appRack !in replacing) {
                         if (onOther) startReplacing(otherDoc!!, appRack, otherSceneIdOf(sceneId), tickInIteration)
                         else startReplacing(doc, appRack, sceneIdOf(sceneId), tickInIteration)
@@ -176,6 +181,8 @@ class Recorder {
                 isOff -> open.remove(key)?.let { on ->
                     // Held through a change that took its song from open to playing out: it has nowhere to go.
                     if (on.onOpen && onOther) return@let
+                    // Held on a queued song that another has since replaced.
+                    if (!on.onOpen && onOther && on.otherId != otherId) return@let
                     if (onOther) otherDoc = commit(otherDoc!!, rack, p1, on, absTick, otherSceneIdOf) ?: otherDoc
                     else doc = commit(doc, rack, p1, on, absTick, sceneIdOf) ?: doc
                 }
@@ -203,6 +210,7 @@ class Recorder {
         song: Song, sceneIdOf: (Long) -> String?,
         other: Song? = null, otherSceneIdOf: (Long) -> String? = { null },
         openDeck: Int = NativeEngine.playingDeck,
+        otherId: Long = -1L,
     ): Result {
         var doc = song
         var otherDoc = other
@@ -211,7 +219,7 @@ class Recorder {
             val rack = appRack % SongDeck.DECK_RACKS
             val pitch = key and 0xff
             if (appRack >= SongDeck.DECK_RACKS) {
-                if (on.onOpen) continue
+                if (on.onOpen || on.otherId != otherId) continue
                 otherDoc = otherDoc?.let { commit(it, rack, pitch, on, on.absTick + 1, otherSceneIdOf) ?: it }
             } else {
                 doc = commit(doc, rack, pitch, on, on.absTick + 1, sceneIdOf) ?: doc
@@ -427,7 +435,7 @@ class Recorder {
          */
         val CHANNEL_PARAMS = listOf(
             "gain", "pan", "mute", "solo", "sendreverb", "senddelay", "midimode", "midichannel", "swing",
-            "output", "transpose", "velocity",
+            "output", "transpose", "velocity", "frozenshift",
         )
         const val EFFECT_BYPASS_INDEX = -2 // mirrors kEffectBypassIndex
     }

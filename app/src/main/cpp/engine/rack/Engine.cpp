@@ -2076,6 +2076,8 @@ std::string Engine::freezeRender(int32_t rack, int64_t sceneId, float tailSecond
     const int64_t tailFrames = static_cast<int64_t>(std::max(0.0f, tailSeconds) * kSampleRate);
     out.clipFrames = clipFrames;
 
+    // Changes armed while stopped are put aside for the render, as for an export.
+    const HeldChanges held = holdChanges();
     seq::Transport &t = deck.transport;
     const bool loopSongBefore = t.loopSong();
     const bool loopSceneBefore = t.loopScene();
@@ -2176,6 +2178,7 @@ std::string Engine::freezeRender(int32_t rack, int64_t sceneId, float tailSecond
     t.setLoopSong(loopSongBefore);
     t.setLoopScene(loopSceneBefore);
     t.setLauncher(launcherBefore);
+    restoreChanges(held);
     return "";
 }
 
