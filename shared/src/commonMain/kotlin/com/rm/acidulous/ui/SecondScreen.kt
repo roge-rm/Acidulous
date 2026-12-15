@@ -118,23 +118,23 @@ private fun SecondFocus() {
 /** The windows a bottom panel opened: the sample editor, the SoundFont's presets and Nexus's graph. */
 @Composable
 private fun BottomWindows() {
-    val song by AppState.song
-    val editor = AppState.editor
     var sample by AppState.sampleEdit
-    sample?.takeIf { it.third && it.first in song.tracks.indices }?.let { (track, pad) ->
-        SampleDialog(song.tracks[track], track, pad, editor) { sample = null }
+    sample?.takeIf { it.third }?.let { (rack, pad) ->
+        ForRack(rack) { song, track, editor -> SampleDialog(song.tracks[track], track, pad, editor) { sample = null } }
     }
     var preset by AppState.presetChoice
-    preset?.takeIf { it.bottom }?.let { PresetChoiceWindow(it, editor) { preset = null } }
+    preset?.takeIf { it.bottom }?.let { PresetChoiceWindow(it) { preset = null } }
     var patch by AppState.patchEdit
-    patch?.takeIf { it.first in song.tracks.indices }?.let { (track, _) ->
-        PatchScreen(song.tracks[track], track, editor, { patch = null }, Modifier.fillMaxSize().background(Acid.colors.bg))
+    patch?.let { (rack, _) ->
+        ForRack(rack) { song, track, editor ->
+            PatchScreen(song.tracks[track], track, editor, { patch = null }, Modifier.fillMaxSize().background(Acid.colors.bg))
+        }
     }
 }
 
 /** Which SoundFont preset to play, as a list. */
 @Composable
-fun PresetChoiceWindow(choice: PresetChoice, editor: SongEditor, onDone: () -> Unit) {
+fun PresetChoiceWindow(choice: PresetChoice, onDone: () -> Unit) {
     fun label(line: String): String {
         val f = line.split('|')
         return if (f.size >= 3) "%03d:%03d  %s".format(f[0].toIntOrNull() ?: 0, f[1].toIntOrNull() ?: 0, f[2]) else line
@@ -145,7 +145,8 @@ fun PresetChoiceWindow(choice: PresetChoice, editor: SongEditor, onDone: () -> U
         onDismiss = onDone,
     ) { chosen ->
         val index = choice.presets.indexOfFirst { label(it) == chosen }
-        if (index >= 0) editor.edit(choice.track) { t -> t.withSetting("sf2preset", index.toString()) }
+        val (deck, track) = AppState.songTrackOf(choice.rack) ?: (null to -1)
+        if (index >= 0) deck?.editor?.edit(track) { t -> t.withSetting("sf2preset", index.toString()) }
         onDone()
     }
 }
@@ -158,7 +159,6 @@ fun PresetChoiceWindow(choice: PresetChoice, editor: SongEditor, onDone: () -> U
  */
 @Composable
 private fun SecondScreen() {
-    val song by AppState.song
     val hooks by AppState.hooks
     val top by AppState.screen
     val rack by AppState.midiTrack
@@ -168,6 +168,29 @@ private fun SecondScreen() {
         is Screen.Patch -> s.track to s.sceneId
         Screen.Main -> rack to ""
     }
+    // The song the track pages act on: the top's track's, or under the grid the
+    // one notes are played on. The mixer and fx under the grid show the focused song.
+    val trackDeck = when (val s = top) {
+        is Screen.Edit -> AppState.queue.deckOf(s.song)
+        is Screen.Patch -> AppState.queue.deckOf(s.song)
+        Screen.Main -> AppState.playedDeck
+    }
+    val mixDeck = if (UiPrefs.clipMode) AppState.queue.focusedDeck else AppState.queue.openDeck
+    val song = trackDeck.shownSong() ?: AppState.song.value
+    val editor = trackDeck.editor ?: AppState.editor
+    val mixSong = mixDeck.shownSong() ?: AppState.song.value
+    val mixEditor = mixDeck.editor ?: AppState.editor
+    CompositionLocalProvider(LocalSongDeck provides trackDeck) {
+        SecondScreenPages(hooks, top, rack, trackIndex, sceneId, song, editor, mixDeck, mixSong, mixEditor)
+    }
+}
+
+@Composable
+private fun SecondScreenPages(
+    hooks: com.rm.acidulous.TopHooks?, top: Screen, rack: Int, trackIndex: Int, sceneId: String,
+    song: com.rm.acidulous.model.Song, editor: com.rm.acidulous.model.SongEditor,
+    mixDeck: com.rm.acidulous.model.SongDeck, mixSong: com.rm.acidulous.model.Song, mixEditor: com.rm.acidulous.model.SongEditor,
+) {
     val home = top is Screen.Main
     // Without App's hooks there's nothing but the keys to show.
     val page = if (hooks == null) 0 else if (home) UiPrefs.secondPageHome else UiPrefs.secondPageTrack
@@ -181,7 +204,7 @@ private fun SecondScreen() {
     var fxChip by remember { mutableStateOf(0) }
     var fxTrack by remember { mutableStateOf("") }
     var fxSlot by remember { mutableStateOf(0) }
-    val fxIndex = song.tracks.indexOfFirst { it.id == fxTrack }.takeIf { it >= 0 } ?: index
+    val fxIndex = mixSong.tracks.indexOfFirst { it.id == fxTrack }.takeIf { it >= 0 } ?: index.coerceAtMost(mixSong.tracks.lastIndex.coerceAtLeast(0))
     val c = Acid.colors
     Column(Modifier.fillMaxSize().padding(8.dp)) {
         Row(
@@ -194,11 +217,11 @@ private fun SecondScreen() {
             val topHooks = hooks
             if (!home && track != null && topHooks != null) Box(Modifier.weight(1f)) {
                 TrackMachinePanel(
-                    track, index, AppState.editor, remember(topHooks.panel) { topHooks.panel.forSecondScreen() }, selectedPad, sceneId,
+                    track, index, editor, remember(topHooks.panel) { topHooks.panel.forSecondScreen() }, selectedPad, sceneId,
                     body = false, barInRow = true, barOnSecond = true, foldable = page == 0,
                 )
             } else Text(
-                if (home && page !in 2..3 || track == null) song.name else track.name,
+                if (home && page !in 2..3 || track == null) mixSong.name else track.name,
                 color = c.textHi, fontSize = 15.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
@@ -223,13 +246,15 @@ private fun SecondScreen() {
         // Its own state, so the position changing every poll doesn't rebuild the screen.
         val scene by remember(h) { androidx.compose.runtime.derivedStateOf { h?.scene?.invoke() ?: 0 } }
         when {
-            h != null && home && page == 2 -> HoldPage(song, AppState.editor, rack, h.perform, body, fill = true)
-            h != null && home && page == 3 -> PadPage(song, AppState.editor, rack, h.perform, body, fill = true)
-            h != null && home && page == 4 -> LivePage(song, AppState.editor, h.playing(), scene, body, fill = true)
-            track == null || h != null && home && page == 0 -> if (h != null) MixerPanel(
-                song, AppState.editor, h.rackPeaks, h.masterPeak, h.clickOn(), h.onClick, body, fill = true,
-            )
-            h != null && home -> BoxWithConstraints(body) {
+            h != null && home && page == 2 -> HoldPage(song, editor, rack, h.perform, body, fill = true)
+            h != null && home && page == 3 -> PadPage(song, editor, rack, h.perform, body, fill = true)
+            h != null && home && page == 4 -> CompositionLocalProvider(LocalSongDeck provides mixDeck) {
+                LivePage(mixSong, mixEditor, h.playing(), scene, body, fill = true)
+            }
+            track == null || h != null && home && page == 0 -> if (h != null) CompositionLocalProvider(LocalSongDeck provides mixDeck) {
+                MixerPanel(mixSong, mixEditor, h.rackPeaks, h.masterPeak, h.clickOn(), h.onClick, body, fill = true)
+            }
+            h != null && home -> CompositionLocalProvider(LocalSongDeck provides mixDeck) { BoxWithConstraints(body) {
                 // Too narrow for two slots side by side, one slot shows at a time, picked by number.
                 val slots = when (fxChip) {
                     0 -> com.rm.acidulous.model.SEND_SLOTS
@@ -240,31 +265,31 @@ private fun SecondScreen() {
                 val shown = fxSlot.coerceIn(0, slots - 1)
                 Column(Modifier.fillMaxSize()) {
                     FxChips(
-                        fxChip, song.tracks.getOrNull(fxIndex)?.name.orEmpty(),
+                        fxChip, mixSong.tracks.getOrNull(fxIndex)?.name.orEmpty(),
                         onChip = { fxChip = it; fxSlot = 0 },
                         onTrack = {
-                            if (fxChip == 2 && song.tracks.size > 1) fxTrack = song.tracks[(fxIndex + 1) % song.tracks.size].id
+                            if (fxChip == 2 && mixSong.tracks.size > 1) fxTrack = mixSong.tracks[(fxIndex + 1) % mixSong.tracks.size].id
                             fxChip = 2
                             fxSlot = 0
                         },
                         slots = if (single) slots else 0, slot = shown, onSlot = { fxSlot = it },
                     )
                     SecondFxPage(
-                        fxChip, song, song.tracks.getOrNull(fxIndex), fxIndex, AppState.editor,
+                        fxChip, mixSong, mixSong.tracks.getOrNull(fxIndex), fxIndex, mixEditor,
                         Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp),
                         only = if (single) shown else -1,
                     )
                 }
-            }
+            } }
             h != null && page == 1 -> Box(body) {
                 CompositionLocalProvider(LocalPanelGrid provides true) {
                     TrackMachinePanel(
-                        track, index, AppState.editor, remember(h.panel) { h.panel.forSecondScreen() }, selectedPad, sceneId,
+                        track, index, editor, remember(h.panel) { h.panel.forSecondScreen() }, selectedPad, sceneId,
                         bar = false, foldable = false, modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
-            else -> PlayArea(song, track, index, selectedPad, { selectedPad = it }, body)
+            else -> PlayArea(song, editor, track, index, selectedPad, { selectedPad = it }, body)
         }
     }
 }
@@ -272,14 +297,14 @@ private fun SecondScreen() {
 /** The editor's playing strip with the keys or pads filling the room. */
 @Composable
 private fun PlayArea(
-    song: com.rm.acidulous.model.Song, track: com.rm.acidulous.model.Track, rack: Int,
+    song: com.rm.acidulous.model.Song, editor: com.rm.acidulous.model.SongEditor, track: com.rm.acidulous.model.Track, rack: Int,
     selectedPad: Int, onSelectPad: (Int) -> Unit, modifier: Modifier,
 ) {
     var modifierSlot by remember(rack) { mutableStateOf(-1) }
     var scaleDialog by remember(rack) { mutableStateOf(false) }
     BoxWithConstraints(modifier) {
         PlayStrip(
-            song, track, rack, AppState.editor, maxHeight,
+            song, track, rack, editor, maxHeight,
             selectedPad, onSelectPad,
             onOpenModifier = { modifierSlot = it },
             onOpenScale = { scaleDialog = true },
@@ -289,7 +314,7 @@ private fun PlayArea(
     }
     if (modifierSlot >= 0) {
         SlotDialog(
-            SlotKind.Modifiers, track, rack, modifierSlot, AppState.editor,
+            SlotKind.Modifiers, track, rack, modifierSlot, editor,
             fixedType = if (modifierSlot == EV_CHORD) "Chord" else "Arp",
         ) { modifierSlot = -1 }
     }
@@ -297,7 +322,7 @@ private fun PlayArea(
         ScaleDialog(
             current = scaleSettingOf(track),
             onDismiss = { scaleDialog = false },
-            onApply = { applyScaleTo(AppState.editor, rack, it); scaleDialog = false },
+            onApply = { applyScaleTo(editor, rack, it); scaleDialog = false },
         )
     }
 }

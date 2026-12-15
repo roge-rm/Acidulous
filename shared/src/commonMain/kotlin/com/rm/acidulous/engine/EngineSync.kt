@@ -348,6 +348,12 @@ object EngineSync {
      * Mounts new effects in [slots] of [rack] at the next sync, even where the
      * type is the same, so a patch's inserts start with nothing ringing on.
      */
+    /** [remountEffects] for app rack [appRack]: a track of the open song (0-15) or the queued one (16-31). */
+    fun remountEffectsAt(appRack: Int, slots: Collection<Int>) {
+        if (appRack !in 0 until 2 * RACKS) return
+        remountEffects(appRack % RACKS, slots, memoryOf(appRack / RACKS))
+    }
+
     fun remountEffects(rack: Int, slots: Collection<Int>, m: Memory = live) {
         if (rack !in 0 until RACKS) return
         for (slot in slots) {

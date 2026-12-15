@@ -10,6 +10,7 @@ import com.rm.acidulous.model.MachineUi
 import com.rm.acidulous.model.Note
 import com.rm.acidulous.model.trimmedTo
 import com.rm.acidulous.model.Song
+import com.rm.acidulous.model.SongDeck
 import com.rm.acidulous.model.Swing
 import com.rm.acidulous.model.swingOf
 import com.rm.acidulous.model.swingPair
@@ -90,25 +91,46 @@ class Recorder {
         song: Song, position: Position, playing: Boolean, sceneIdOf: (Long) -> String?, cycleWrapped: Boolean = false,
         /** Where a track's playhead is: its clip's scene id and how far in, as heard. For [replace]. */
         playhead: (Int) -> Pair<String, Long>? = { null },
+        /** The song on the other deck, which notes played on its tracks go into, with its scene ids. */
+        other: Song? = null, otherSceneIdOf: (Long) -> String? = { null },
+    ): Result {
+        val n = NativeEngine.drainRecorded(buffer)
+        return take(buffer, n, NativeEngine.playingDeck, song, position, playing, sceneIdOf, cycleWrapped, playhead, other, otherSceneIdOf)
+    }
+
+    /**
+     * [poll] on [n] drained [events]. Each names an engine rack, which with
+     * the open song on engine deck [openDeck] is a track of [song] or of
+     * [other] (see SongDeck): a take goes into the song it was played on.
+     */
+    internal fun take(
+        events: LongArray, n: Int, openDeck: Int,
+        song: Song, position: Position, playing: Boolean, sceneIdOf: (Long) -> String?, cycleWrapped: Boolean = false,
+        playhead: (Int) -> Pair<String, Long>? = { null },
+        other: Song? = null, otherSceneIdOf: (Long) -> String? = { null },
     ): Result {
         var doc = song
-        val n = NativeEngine.drainRecorded(buffer)
+        var otherDoc = other
         for (i in 0 until n) {
-            val absTick = buffer[i * 5]
-            val sceneId = buffer[i * 5 + 1]
-            val tickInIteration = buffer[i * 5 + 2]
-            val packed = buffer[i * 5 + 3]
-            val extra = buffer[i * 5 + 4]
-            val rack = ((packed shr 24) and 0xff).toInt()
+            val absTick = events[i * 5]
+            val sceneId = events[i * 5 + 1]
+            val tickInIteration = events[i * 5 + 2]
+            val packed = events[i * 5 + 3]
+            val extra = events[i * 5 + 4]
+            // The app's rack: 0-15 the open song's tracks, 16-31 the other's.
+            val appRack = SongDeck.appRack(((packed shr 24) and 0xff).toInt(), openDeck)
+            val onOther = appRack >= SongDeck.DECK_RACKS
+            val rack = appRack % SongDeck.DECK_RACKS
             val cmd = ((packed shr 16) and 0xff).toInt()
             val p1 = ((packed shr 8) and 0xff).toInt()
             val p2 = (packed and 0xff).toInt()
+            if (onOther && otherDoc == null) continue
 
             if (cmd == CMD_EXPRESSION) {
                 // A curve point for a note that's held. Points with no held
                 // note (after its note-off, or during the count-in) are
                 // dropped.
-                val on = open[(rack shl 8) or p1] ?: continue
+                val on = open[(appRack shl 8) or p1] ?: continue
                 val kind = p2
                 if (kind in on.curves.indices) {
                     val value = Float.fromBits((extra and 0xffffffffL).toInt())
@@ -120,19 +142,22 @@ class Recorder {
             if (cmd == CMD_PARAM) {
                 val index = (extra shr 32).toInt()
                 val value = Float.fromBits((extra and 0xffffffffL).toInt())
-                doc = commitParam(doc, rack, p1, index, value, sceneId, tickInIteration, sceneIdOf) ?: doc
+                if (onOther) otherDoc = commitParam(otherDoc!!, rack, p1, index, value, sceneId, tickInIteration, otherSceneIdOf) ?: otherDoc
+                else doc = commitParam(doc, rack, p1, index, value, sceneId, tickInIteration, sceneIdOf) ?: doc
                 continue
             }
-            val key = (rack shl 8) or p1
+            val key = (appRack shl 8) or p1
             val isOn = cmd == 0x90 && p2 > 0
             val isOff = cmd == 0x80 || (cmd == 0x90 && p2 == 0)
             when {
                 isOn -> {
                     open[key] = OpenNote(absTick, sceneId, tickInIteration, p2)
-                    if (replace && rack !in replacing) startReplacing(doc, rack, sceneIdOf(sceneId), tickInIteration)
+                    // Replacing is the open song's only.
+                    if (replace && !onOther && rack !in replacing) startReplacing(doc, rack, sceneIdOf(sceneId), tickInIteration)
                 }
                 isOff -> open.remove(key)?.let { on ->
-                    doc = commit(doc, rack, p1, on, absTick, sceneIdOf) ?: doc
+                    if (onOther) otherDoc = commit(otherDoc!!, rack, p1, on, absTick, otherSceneIdOf) ?: otherDoc
+                    else doc = commit(doc, rack, p1, on, absTick, sceneIdOf) ?: doc
                 }
             }
         }
@@ -147,22 +172,31 @@ class Recorder {
 
         val pushNow = dirty && (wrapped || cycleWrapped || !playing)
         if (pushNow) dirty = false
-        return Result(doc, pushNow)
+        return Result(doc, pushNow, otherDoc)
     }
 
     /** Stop or disarm: close anything still held and hand everything over. */
-    fun flush(song: Song, sceneIdOf: (Long) -> String?): Result {
+    fun flush(
+        song: Song, sceneIdOf: (Long) -> String?,
+        other: Song? = null, otherSceneIdOf: (Long) -> String? = { null },
+    ): Result {
         var doc = song
+        var otherDoc = other
         for ((key, on) in open) {
-            val rack = key shr 8
+            val appRack = key shr 8
+            val rack = appRack % SongDeck.DECK_RACKS
             val pitch = key and 0xff
-            doc = commit(doc, rack, pitch, on, on.absTick + 1, sceneIdOf) ?: doc
+            if (appRack >= SongDeck.DECK_RACKS) {
+                otherDoc = otherDoc?.let { commit(it, rack, pitch, on, on.absTick + 1, otherSceneIdOf) ?: it }
+            } else {
+                doc = commit(doc, rack, pitch, on, on.absTick + 1, sceneIdOf) ?: doc
+            }
         }
         open.clear()
         replacing.clear()
         val push = dirty
         dirty = false
-        return Result(doc, push)
+        return Result(doc, push, otherDoc)
     }
 
     /** Where in [sceneId]'s clip on [rack] a heard tick is, in straight ticks, and the clip's length; null if it has none. */
@@ -336,7 +370,8 @@ class Recorder {
         return Lane(points = start, linear = !stepped)
     }
 
-    data class Result(val song: Song, val push: Boolean)
+    /** The open song and [other] as recorded into, and whether to push them now. */
+    data class Result(val song: Song, val push: Boolean, val other: Song? = null)
 
     private companion object {
         const val TAG = "Acidulous.Rec"

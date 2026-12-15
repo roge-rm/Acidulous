@@ -1598,8 +1598,8 @@ void EngineHost::setFollow(int deck, int leader, int64_t offset, int64_t glide) 
     sEngine.setFollow(deck, leader, offset, glide);
 }
 void EngineHost::cancelFollows() { sEngine.cancelFollows(); }
-void EngineHost::setLeadDeck(int deck) {
-    if (deck >= 0 && deck < kDeckCount) sEngine.setLeadDeck(deck);
+void EngineHost::setLeadDeck(int deck, int64_t glide) {
+    if (deck >= 0 && deck < kDeckCount) sEngine.setLeadDeck(deck, glide);
 }
 int EngineHost::followState(int deck) const {
     return deck >= 0 && deck < kDeckCount ? sEngine.decks[deck].followState.load(std::memory_order_relaxed) : 0;
@@ -2753,8 +2753,9 @@ std::string EngineHost::loadImpulse(int rack, const std::string &unit, const std
 std::string EngineHost::compCell(int rack, int64_t sceneId, int32_t frames, float bpm,
                                  const std::string &path, float &peakOut) {
     if (!running) return "engine not running";
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
-    if (sEngine.transport.isPlaying()) return "stop the transport first";
+    // Any deck's Bias: the comp plays the tape alone, without a scheduler.
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
+    for (int d = 0; d < kDeckCount; ++d) if (isPlaying(d)) return "stop the transport first";
     if (frames <= 0) return "that cell has no length";
     if (awaitMachine(sEngine, rack, "Bias") == nullptr) return "that rack is not a Bias";
     if (rendering.exchange(true)) return "already rendering";

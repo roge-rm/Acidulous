@@ -126,6 +126,7 @@ fun EditScreen(
     onClick: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val deck = songDeck()
     val track = song.tracks.getOrNull(trackIndex) ?: return
     val scene = song.scenes.firstOrNull { it.id == sceneId } ?: return
     val clip = track.clips[sceneId] ?: song.emptyClipFor(sceneId)
@@ -438,8 +439,8 @@ fun EditScreen(
     }
 
     fun preview(pitch: Int) {
-        NativeEngine.noteOn(trackIndex, pitch, 100)
-        scope.launch { delay(120); NativeEngine.noteOff(trackIndex, pitch) }
+        NativeEngine.noteOn(deck.rack(trackIndex), pitch, 100)
+        scope.launch { delay(120); NativeEngine.noteOff(deck.rack(trackIndex), pitch) }
     }
 
     // The editor's keyboard shortcuts, each the same as its button here. Undo
@@ -1127,7 +1128,7 @@ fun EditScreen(
         // wheel is per track in AppState, shared with the second screen.
         val mod by AppState.modWheel(track.id)
         // Not a gesture, so opening a track doesn't write a lane point.
-        LaunchedEffect(trackIndex) { NativeEngine.controlChange(trackIndex, 1, (mod * 127f).toInt(), record = false) }
+        LaunchedEffect(trackIndex) { NativeEngine.controlChange(deck.rack(trackIndex), 1, (mod * 127f).toInt(), record = false) }
 
         // [grip] is the drag that moves the divider above the keys. Empty in
         // landscape, where there's no divider.
@@ -1143,7 +1144,7 @@ fun EditScreen(
                 onOpenScale = { scaleDialog = true },
                 grip = grip,
                 bar = if (barInStrip) ({ panelSlot(true, false, FX_PANEL_MAX_H) }) else null,
-                onEmptyPad = { pad -> if (MachineUi.acceptsSamples(track.machine.type)) actions.importSample(trackIndex, pad) },
+                onEmptyPad = { pad -> if (MachineUi.acceptsSamples(track.machine.type)) actions.importSample(deck.rack(trackIndex), pad) },
             )
         }
         val pad = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp)

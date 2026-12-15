@@ -3,6 +3,7 @@ package com.rm.acidulous.model
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -57,6 +58,12 @@ class QueuedSong internal constructor(
     /** The song file's name, which a rename moves. */
     var name by mutableStateOf(name)
         internal set
+    /** Tells this load from any other, for a [SongDeck] made for it. */
+    val id: Long = ++loads
+
+    private companion object {
+        var loads = 0L
+    }
 }
 
 /** The queued song as kept in the session: the file it came from, its change and its working copy. */
@@ -81,8 +88,8 @@ interface DeckHost {
     fun followState(deck: Int): Int
     /** [deck] is stopped and its tails are done. */
     fun quiet(deck: Int): Boolean
-    /** [deck] sets the tempo while it plays. */
-    fun lead(deck: Int)
+    /** [deck] sets the tempo while it plays, the tempo gliding to its over [glideTicks], 0 to jump. */
+    fun lead(deck: Int, glideTicks: Long = 0)
     /** The open song is now on [deck]: the engine's side of the swap, before the open song changes. */
     fun swap(deck: Int)
     /** The set's crossfader, 0 the open song to 1 the queued one. */
@@ -161,6 +168,34 @@ class SongQueue(
 
     /** The editor of the focused song: the queued one's, or [main]. */
     val focusedEditor: SongEditor? get() = if (focusQueued) queued?.editor ?: main else main
+
+    /** The [QueuedSong.id] of the last queued song that became the open one, till another song is opened. */
+    var openedId by mutableLongStateOf(-1L)
+        private set
+
+    /** The open song, as screens and played notes see it. */
+    val openDeck: SongDeck get() = SongDeck(this, main, SongDeck.OPEN)
+
+    /** The queued song, or null with none. */
+    val queuedDeck: SongDeck? get() = queued?.let { SongDeck(this, main, it.id) }
+
+    /** The focused song: the queued one's block was touched last, else the open song. */
+    val focusedDeck: SongDeck get() = (if (focusQueued) queuedDeck else null) ?: openDeck
+
+    /** The song app rack [rack] is a track of: 0-15 the open song's, 16-31 the queued one's, else null. */
+    fun deckOfRack(rack: Int): SongDeck? = when (rack) {
+        in 0 until SongDeck.DECK_RACKS -> openDeck
+        in SongDeck.DECK_RACKS until SongDeck.DECKS * SongDeck.DECK_RACKS -> queuedDeck
+        else -> null
+    }
+
+    /** [SongDeck.song] back to its deck, for a screen that kept the number. */
+    fun deckOf(song: Long): SongDeck = SongDeck(this, main, song)
+
+    /** Another song was opened in [main]: a screen made for a queued song that became the open one is gone. */
+    fun openReplaced() {
+        openedId = -1L
+    }
 
     /** The free deck sets the tempo, from [handOver], until it's unloaded or becomes the open song. */
     var handedOver by mutableStateOf(false)
@@ -353,11 +388,11 @@ class SongQueue(
         if (otherSong != null) host.cancelLaunch(freeDeck, track)
     }
 
-    /** The queued song's deck sets the tempo from now on, a jump to its own. */
-    fun handOver() {
-        if (queued == null) return
+    /** The queued song's deck sets the tempo from now on: a jump to its own, or a glide over [glideBars] of its bars. */
+    fun handOver(glideBars: Int = 0) {
+        val q = queued ?: return
         handedOver = true
-        host.lead(freeDeck)
+        host.lead(freeDeck, glideTicks(q.song, ChangeSettings(glideBars = glideBars)))
     }
 
     /** Writes the queued song to its file. */
@@ -425,6 +460,7 @@ class SongQueue(
         playingDeck = q.deck
         host.lead(q.deck)
         main?.adopt(q.editor)
+        openedId = q.id
         outgoing = Outgoing(oldDeck, old, oldDirty, q.deck)
         crossfader = 1f - crossfader
         host.crossfader(crossfader)

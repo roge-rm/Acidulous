@@ -1547,8 +1547,8 @@ Java_com_rm_acidulous_engine_EngineNative_nativeCancelFollows(JNIEnv *, jobject)
 }
 
 JNIEXPORT void JNICALL
-Java_com_rm_acidulous_engine_EngineNative_nativeSetLeadDeck(JNIEnv *, jobject, jint deck) {
-    host().setLeadDeck(deck);
+Java_com_rm_acidulous_engine_EngineNative_nativeSetLeadDeck(JNIEnv *, jobject, jint deck, jint glide) {
+    host().setLeadDeck(deck, glide);
 }
 
 JNIEXPORT jint JNICALL

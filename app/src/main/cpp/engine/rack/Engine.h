@@ -3,6 +3,7 @@
 #include "MasterBus.h"
 #include "Rack.h"
 #include "TrackPool.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <engine/core/Audition.h>
@@ -174,10 +175,18 @@ class Engine : public Rack::ModifiedNoteSink {
         for (Deck &deck : decks) deck.follow.store(0, std::memory_order_relaxed);
         followCancel.store(true, std::memory_order_release);
     }
-    /** The deck whose scheduler leads the tempo while it plays. Any thread; applied at the next block. */
-    void setLeadDeck(int32_t d) { leadWanted.store(d, std::memory_order_relaxed); }
+    /**
+     * The deck whose scheduler leads the tempo while it plays. Any thread;
+     * applied at the next block. With [glide] ticks the tempo glides from
+     * where it is to that deck's over them, 0 jumps.
+     */
+    void setLeadDeck(int32_t d, int64_t glide = 0) {
+        if (d < 0 || d >= kDeckCount) return;
+        leadWanted.store(d | (std::clamp<int64_t>(glide, 0, int64_t{1} << 40) << 2), std::memory_order_relaxed);
+    }
     std::atomic<bool> followCancel{false};
-    std::atomic<int32_t> leadWanted{-1};
+    /** The deck in the low two bits and the glide's ticks above them, -1 for none. */
+    std::atomic<int64_t> leadWanted{-1};
     /** Audio thread: the deck that leads the tempo while it plays. */
     int32_t leadDeck = 0;
     /**
@@ -482,6 +491,10 @@ class Engine : public Rack::ModifiedNoteSink {
      * recorded at the wrong position.
      */
     bool recordingNow() const { return setRecording() && countInFrames <= 0.0; }
+    /** Played notes on deck [d]'s racks are recorded: the open deck's while recording, another's while it plays and record is armed. */
+    bool recordsDeck(int32_t d) const {
+        return d == openDeck ? recordingNow() : transport.isRecordArmed() && decks[d].playing && countInFrames <= 0.0;
+    }
     /** The open deck's transport is playing (counting in too) and record is armed. */
     bool setRecording() const {
         return decks[openDeck].transport.isPlaying() && transport.isRecordArmed();
@@ -526,6 +539,8 @@ class Engine : public Rack::ModifiedNoteSink {
     /** The input chain, on the block about to be published. */
     void runInputChain();
     void onModifiedNote(int32_t rack, uint8_t status, uint8_t d1, uint8_t d2) override;
+    /** Audio thread: a played note on deck [d]'s engine rack, into the recording. */
+    void recordNote(int32_t d, int32_t engineRack, uint8_t status, uint8_t d1, uint8_t d2);
 
   private:
     void applyMounts();

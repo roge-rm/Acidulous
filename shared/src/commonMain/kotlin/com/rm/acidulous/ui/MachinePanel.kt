@@ -181,6 +181,7 @@ fun MachinePanel(
     val minimized = foldable && UiPrefs.panelFolded
     val info = remember(type) { NativeEngine.machineParamInfo(type) }
     val binding = rememberParamBinding(trackIndex, type, info, editor)
+    val deck = songDeck()
 
     androidx.compose.runtime.CompositionLocalProvider(LocalPanelStacked provides vertical) {
     Column(if (barInRow) modifier else modifier.background(Acid.colors.panel).padding(6.dp)) {
@@ -201,7 +202,7 @@ fun MachinePanel(
                     skipped = chained.skipped
                     unknown = chained.unknown
                     // Fresh effects in the patch's slots, even of the same type, so no tail rings on.
-                    com.rm.acidulous.engine.EngineSync.remountEffects(trackIndex, chained.placed)
+                    com.rm.acidulous.engine.EngineSync.remountEffectsAt(deck.rack(trackIndex), chained.placed)
                     var next = chained.track.withPatch(params)
                     // Macro names belong to the patch, so the last one's go.
                     if (type in MACRO_MACHINES) for (i in 1..8) next = next.withSetting("macro$i", null)
@@ -317,7 +318,12 @@ class ParamBinding(
     val unit: String = "machine",
     /** How a value lands in the document. */
     private val apply: (Track, String, Float) -> Track = { t, n, v -> t.withParam(n, v) },
+    /** The song [trackIndex] is in, which gives its engine rack. */
+    private val deck: com.rm.acidulous.model.SongDeck = com.rm.acidulous.AppState.queue.openDeck,
 ) {
+    /** The engine's rack for the track, as the app numbers them. */
+    val rack: Int get() = deck.rack(trackIndex)
+
     fun value(name: String): Float {
         val knob = values.value[name] ?: info.firstOrNull { it.name == name }?.defaultNormalized ?: 0f
         if (!LockEdit.on(trackIndex)) return knob
@@ -357,7 +363,7 @@ class ParamBinding(
     fun change(name: String, v: Float) {
         if (lock(name, v, gesture = true)) return
         values.value = values.value + (name to v)
-        NativeEngine.setParam(trackIndex, unit, name, v, record = true)
+        NativeEngine.setParam(rack, unit, name, v, record = true)
         editor.updateGesture { t -> apply(t, name, v) }
     }
     fun end() { dragging.value = null; editor.endGesture() }
@@ -366,7 +372,7 @@ class ParamBinding(
     fun set(name: String, v: Float) {
         if (lock(name, v, gesture = false)) return
         values.value = values.value + (name to v)
-        NativeEngine.setParam(trackIndex, unit, name, v, record = true)
+        NativeEngine.setParam(rack, unit, name, v, record = true)
         editor.edit(trackIndex) { t -> apply(t, name, v) }
     }
 
@@ -379,7 +385,7 @@ class ParamBinding(
     fun setMany(batch: Map<String, Float>) {
         if (batch.isEmpty()) return
         values.value = values.value + batch
-        for ((n, v) in batch) NativeEngine.setParam(trackIndex, unit, n, v, record = true)
+        for ((n, v) in batch) NativeEngine.setParam(rack, unit, n, v, record = true)
         editor.edit(trackIndex) { t ->
             var next = t
             for ((n, v) in batch) next = apply(next, n, v)
@@ -390,7 +396,7 @@ class ParamBinding(
     fun applyAll(params: Map<String, Float>) {
         val full = info.associate { it.name to (params[it.name] ?: it.defaultNormalized) }
         values.value = full
-        for ((n, v) in full) NativeEngine.setParam(trackIndex, unit, n, v, record = false)
+        for ((n, v) in full) NativeEngine.setParam(rack, unit, n, v, record = false)
     }
 
     /**
@@ -437,12 +443,14 @@ fun rememberParamBinding(
     unit: String = "machine",
     apply: (Track, String, Float) -> Track = { t, n, v -> t.withParam(n, v) },
 ): ParamBinding {
+    // The song's own racks, so a track of the queued song reads and moves its own.
+    val deck = songDeck()
     // Read from the engine now, not left at the defaults for the poll below.
     // The first frame showed every knob at its default and they jumped to
     // their real values a few frames later.
-    val values = remember(trackIndex, type, unit) {
+    val values = remember(deck, editor, trackIndex, type, unit) {
         mutableStateOf(info.associate { p ->
-            p.name to (NativeEngine.paramNormalized(trackIndex, unit, p.name).takeIf { it >= 0f } ?: p.defaultNormalized)
+            p.name to (NativeEngine.paramNormalized(deck.rack(trackIndex), unit, p.name).takeIf { it >= 0f } ?: p.defaultNormalized)
         })
     }
     val dragging = remember { mutableStateOf<String?>(null) }
@@ -450,16 +458,16 @@ fun rememberParamBinding(
      * Every value when this panel opened, for Cancel to go back to. Keyed
      * on the binding so reopening a panel takes a fresh reading.
      */
-    val opened = remember(trackIndex, type, unit) { mutableStateOf<Map<String, Float>?>(values.value) }
-    val binding = remember(trackIndex, type, unit) {
-        ParamBinding(trackIndex, info, editor, values, dragging, opened, unit, apply)
+    val opened = remember(deck, editor, trackIndex, type, unit) { mutableStateOf<Map<String, Float>?>(values.value) }
+    val binding = remember(deck, editor, trackIndex, type, unit) {
+        ParamBinding(trackIndex, info, editor, values, dragging, opened, unit, apply, deck)
     }
-    LaunchedEffect(trackIndex, type, unit) {
+    LaunchedEffect(deck, editor, trackIndex, type, unit) {
         while (true) {
             val d = dragging.value
             values.value = info.associate { p ->
                 p.name to (if (p.name == d) values.value[p.name] ?: p.defaultNormalized
-                else NativeEngine.paramNormalized(trackIndex, unit, p.name).takeIf { it >= 0f } ?: values.value[p.name] ?: p.defaultNormalized)
+                else NativeEngine.paramNormalized(deck.rack(trackIndex), unit, p.name).takeIf { it >= 0f } ?: values.value[p.name] ?: p.defaultNormalized)
             }
             if (opened.value == null) opened.value = values.value
             delay(100)
@@ -1885,7 +1893,7 @@ private fun ForagePanel(b: ParamBinding, track: Track, pad: Int, onImport: (Int)
     val rel = track.machine.settings[n("sample")]
     var info by remember(p, rel) { mutableStateOf("") }
     LaunchedEffect(p, rel) {
-        while (true) { info = NativeEngine.sampleInfo(b.trackIndex, p); delay(400) }
+        while (true) { info = NativeEngine.sampleInfo(b.rack, p); delay(400) }
     }
     // The loudest sample in this pad's file. Files from different sources
     // arrive at different levels, which is what match is for.
@@ -1905,7 +1913,7 @@ private fun ForagePanel(b: ParamBinding, track: Track, pad: Int, onImport: (Int)
      */
     fun matchLevels() {
         val peaks = (0 until 13).map { i ->
-            NativeEngine.sampleInfo(b.trackIndex, i).split('|').getOrNull(3)?.toFloatOrNull() ?: 0f
+            NativeEngine.sampleInfo(b.rack, i).split('|').getOrNull(3)?.toFloatOrNull() ?: 0f
         }
         val loaded = peaks.filter { it > 1e-5f }.sorted()
         if (loaded.isEmpty()) return
@@ -6756,6 +6764,7 @@ private fun MosaicPanel(
     b: ParamBinding, track: Track, trackIndex: Int, editor: SongEditor,
     onImportSoundFont: () -> Unit, onPickPreset: () -> Unit, onImportZoneSamples: () -> Unit,
 ) {
+    val deck = songDeck()
     var section by rememberSaveable { mutableStateOf(0) }
     var selectedZone by rememberSaveable(trackIndex) { mutableStateOf(0) }
     var editing by remember { mutableStateOf(false) }
@@ -6766,7 +6775,7 @@ private fun MosaicPanel(
     val sf2 = track.machine.settings["sf2"].orEmpty()
     var info by remember(trackIndex) { mutableStateOf("") }
     LaunchedEffect(trackIndex, sf2, zones.size) {
-        while (true) { info = NativeEngine.sampleMapInfo(trackIndex); delay(500) }
+        while (true) { info = NativeEngine.sampleMapInfo(deck.rack(trackIndex)); delay(500) }
     }
     // A sample recorded in the app is added as a zone like an imported one. A
     // SoundFont owns the whole map, so it's not offered then.

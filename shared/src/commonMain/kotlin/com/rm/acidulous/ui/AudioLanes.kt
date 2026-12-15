@@ -183,6 +183,9 @@ fun AudioLanes(
     modifier: Modifier = Modifier,
 ) {
     val c = Acid.colors
+    val deck = songDeck()
+    // Listening goes by app rack, so a lane of the queued song is its own.
+    val listenRack = deck.rack(trackIndex)
     val total = cycleTicks.coerceAtLeast(1)
     val root = EngineSync.sampleRoot
     var drag by remember { mutableStateOf<LaneDrag?>(null) }
@@ -221,7 +224,7 @@ fun AudioLanes(
     // Listening through the picked phrase (see Listening). It stops when it
     // no longer matches what's shown: another phrase or lane, an edit, a
     // drag, or leaving the editor.
-    val listen = Listening.session?.takeIf { it.on(trackIndex, sceneId) }
+    val listen = Listening.session?.takeIf { it.on(listenRack, sceneId) }
     // A blend plays every take at once, so there's nothing to listen through.
     val plan = if (openTake != null && !openTake.blend && cuts != null && phrase in 0 until cuts.size - 1) {
         openTake.listenPlan(open, cuts[phrase], cuts[phrase + 1])
@@ -236,7 +239,7 @@ fun AudioLanes(
         }
     }
     DisposableEffect(trackIndex, sceneId) {
-        onDispose { if (Listening.session?.on(trackIndex, sceneId) == true) Listening.stop() }
+        onDispose { if (Listening.session?.on(listenRack, sceneId) == true) Listening.stop() }
     }
     var played by remember { mutableStateOf(-1L) }
     LaunchedEffect(listen) {
@@ -245,7 +248,7 @@ fun AudioLanes(
         var started = false
         while (true) {
             withFrameNanos { }
-            val now = Listening.played(trackIndex)
+            val now = Listening.played(listenRack)
             // The engine stops listening by itself for a render or a freeze.
             if (now >= 0) started = true else if (started) { Listening.stop(); break }
             played = now
@@ -300,7 +303,7 @@ fun AudioLanes(
             else -> {
                 if (!enter) return false
                 if (l != null) {
-                    val k = l.plan.takeAt(Listening.played(trackIndex))
+                    val k = l.plan.takeAt(Listening.played(listenRack))
                     if (k >= 0) keep(l, k)
                 } else if (phrase in 0 until count) {
                     val k = keyTake
@@ -323,7 +326,7 @@ fun AudioLanes(
             if (listen != null || (plan != null && openTake != null)) {
                 ListenButton(listening = listen != null) {
                     if (listen != null) Listening.stop()
-                    else if (plan != null && openTake != null) Listening.start(trackIndex, sceneId, phrase, openTake, plan)
+                    else if (plan != null && openTake != null) Listening.start(listenRack, sceneId, phrase, openTake, plan)
                 }
             } else {
                 Box(Modifier.width(GutterW))
@@ -377,7 +380,7 @@ fun AudioLanes(
                         Modifier.fillMaxWidth().weight(1f).padding(top = 1.dp)
                             .clip(RoundedCornerShape(3.dp))
                             .background(if (isArmed) c.red.copy(alpha = 0.35f) else c.card)
-                            .clickable { BiasArm.arm(trackIndex, lane) }
+                            .clickable(enabled = !deck.queued) { BiasArm.arm(trackIndex, lane) }
                             .button(stringResource(Res.string.a11y_lane_arm, lane + 1), stringResource(if (isArmed) Res.string.a11y_armed else Res.string.a11y_not_armed)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -606,6 +609,7 @@ fun CompButton(
     /** A string resource and its arguments, as `EngineSync.onProblem` takes them. */
     onProblem: (StringResource, Array<out Any>) -> Unit,
 ) {
+    val deck = songDeck()
     val c = Acid.colors
     val song = editor.song
     val clip = song.tracks.getOrNull(trackIndex)?.clips?.get(sceneId)
@@ -626,7 +630,7 @@ fun CompButton(
             scope.launch {
                 val peak = FloatArray(1)
                 val error = withContext(Dispatchers.Default) {
-                    NativeEngine.compCell(trackIndex, scene.engineId, frames, bpm,
+                    NativeEngine.compCell(deck.rack(trackIndex), scene.engineId, frames, bpm,
                                           file.absolutePath, peak)
                 }
                 if (error.isNotEmpty()) {
@@ -649,7 +653,8 @@ fun CompButton(
                             .copy(peaks = survey.peaks),
                     )
                 }
-                EngineSync.sync(editor.song)
+                // The editor pushes the queued song itself; this is the open song's push at once.
+                if (!deck.queued) EngineSync.sync(editor.song)
             }
         },
     ) {

@@ -24,6 +24,7 @@
     <string name="app_export_unmeasured">impossible de mesurer le morceau</string>
     <string name="app_export_midi_failed">impossible d’écrire le fichier MIDI</string>
     <string name="app_export_bundle_failed">impossible d’écrire le paquet</string>
+    <string name="app_export_open_first">Ouvrez le morceau pour exporter son audio</string>
     <string name="app_export_no_tracks">aucune piste à exporter</string>
     <string name="app_export_copy_failed">la copie a échoué</string>
     <string name="app_export_create_failed">impossible de créer %s</string>

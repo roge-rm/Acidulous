@@ -20,6 +20,7 @@ class SongQueueTest {
         val quiet = BooleanArray(2) { true }
         val follows = HashMap<Int, List<Long>>()
         var lead = 0
+        var leadGlide = 0L
         var playingDeck = 0
         /** The engine's crossfader, 0 engine deck 0 to 1 engine deck 1. */
         var engineFader = 0.5f
@@ -32,7 +33,7 @@ class SongQueueTest {
         }
         override fun followState(deck: Int): Int = state[deck]
         override fun quiet(deck: Int): Boolean = quiet[deck]
-        override fun lead(deck: Int) { lead = deck }
+        override fun lead(deck: Int, glideTicks: Long) { lead = deck; leadGlide = glideTicks }
         override fun swap(deck: Int) { playingDeck = deck; log += "swap $deck" }
         override fun crossfader(x: Float) { engineFader = if (playingDeck == 0) x else 1f - x }
         override fun stopClips(deck: Int) { log += "stop clips $deck" }

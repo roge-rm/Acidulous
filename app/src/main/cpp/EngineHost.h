@@ -341,7 +341,7 @@ class EngineHost {
     /** Disarms every change; one under way is called off unless the song it left has ended. */
     void cancelFollows();
     /** The deck that sets the tempo while it plays. */
-    void setLeadDeck(int deck);
+    void setLeadDeck(int deck, int64_t glide = 0);
     /** Engine::kFollowStarted and kLeaderEnded for the change into [deck]. */
     int followState(int deck) const;
     /** [deck] is stopped and has been silent for a second. */

@@ -52,6 +52,21 @@ object AppState {
      */
     val midiTrack: MutableState<Int> = mutableStateOf(0)
 
+    /** The song [midiTrack] is in: [com.rm.acidulous.model.SongDeck.OPEN] or a queued song's id. */
+    val midiSong: MutableState<Long> = mutableStateOf(com.rm.acidulous.model.SongDeck.OPEN)
+
+    /** The song played notes go to, from [midiSong]. */
+    val playedDeck: com.rm.acidulous.model.SongDeck get() = queue.deckOf(midiSong.value)
+
+    /** The app rack played notes go to: [midiTrack] of [playedDeck]. */
+    fun playedRack(): Int = playedDeck.rack(midiTrack.value)
+
+    /** The song and track app rack [rack] plays, or null if no song is there. */
+    fun songTrackOf(rack: Int): Pair<com.rm.acidulous.model.SongDeck, Int>? {
+        val deck = queue.deckOfRack(rack) ?: return null
+        return deck to deck.trackOf(rack)
+    }
+
     /** What the main screen shows. [App] saves and restores it; the second screen follows it. */
     internal val screen: MutableState<Screen> = mutableStateOf(Screen.Main)
 
@@ -74,13 +89,13 @@ object AppState {
     /** A panel action is running that the second screen asked for, so what it opens goes there. */
     var fromBottom: Boolean = false
 
-    /** Track, pad and whether the sample editor is on the second screen. */
+    /** App rack (see SongDeck), pad and whether the sample editor is on the second screen. */
     val sampleEdit: MutableState<Triple<Int, Int, Boolean>?> = mutableStateOf(null)
 
-    /** Track, scene and whether the SoundFont's preset list is for the second screen. */
+    /** App rack, scene and whether the SoundFont's preset list is for the second screen. */
     val presetChoice: MutableState<PresetChoice?> = mutableStateOf(null)
 
-    /** The track whose Nexus graph the second screen shows, with its scene. */
+    /** The app rack whose Nexus graph the second screen shows, with its scene. */
     val patchEdit: MutableState<Pair<Int, String>?> = mutableStateOf(null)
 
     /** The second screen's own file pickers, so a system picker opens on its display. Set while it is composed. */
@@ -126,7 +141,7 @@ object EngineDecks : com.rm.acidulous.model.DeckHost {
         com.rm.acidulous.engine.NativeEngine.setFollow(deck, leader, offsetTicks, glideTicks)
     override fun followState(deck: Int): Int = com.rm.acidulous.engine.NativeEngine.followState(deck)
     override fun quiet(deck: Int): Boolean = com.rm.acidulous.engine.NativeEngine.deckQuiet(deck)
-    override fun lead(deck: Int) = com.rm.acidulous.engine.NativeEngine.setLeadDeck(deck)
+    override fun lead(deck: Int, glideTicks: Long) = com.rm.acidulous.engine.NativeEngine.setLeadDeck(deck, glideTicks)
     override fun swap(deck: Int) {
         EngineSync.swapDecks()
         com.rm.acidulous.engine.NativeEngine.playingDeck = deck
@@ -166,7 +181,8 @@ class TopHooks(
     val scene: () -> Int,
 )
 
-class PresetChoice(val track: Int, val presets: List<String>, val bottom: Boolean)
+/** [rack] is the app rack (see SongDeck), so the choice goes to the song it was asked for. */
+class PresetChoice(val rack: Int, val presets: List<String>, val bottom: Boolean)
 
 class BottomPickers(
     val sample: (Array<String>) -> Unit,

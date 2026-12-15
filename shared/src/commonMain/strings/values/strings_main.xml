@@ -160,5 +160,6 @@
     <string name="queue_glide">glide %s</string>
     <string name="queue_add_cell">+ queue</string>
     <string name="deck_hand_over">Hand over tempo</string>
+    <string name="deck_hand_over_glide">Hand over, glide %s</string>
     <string name="deck_save">Save changes</string>
 </resources>

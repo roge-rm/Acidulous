@@ -682,8 +682,8 @@ private fun raw_nativeDeckSetFollow(env: Int, deck: Int, leader: Int, offset: Lo
 private fun raw_nativeCancelFollows(env: Int): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeCancelFollows(env, 0)")
 
-private fun raw_nativeSetLeadDeck(env: Int, deck: Int): Unit =
-    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetLeadDeck(env, 0, deck)")
+private fun raw_nativeSetLeadDeck(env: Int, deck: Int, glideTicks: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetLeadDeck(env, 0, deck, glideTicks)")
 
 private fun raw_nativeDeckFollowState(env: Int, deck: Int): Int =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckFollowState(env, 0, deck)")
@@ -2346,8 +2346,8 @@ internal actual object EngineNative {
         Jni.release()
     }
 
-    actual fun nativeSetLeadDeck(deck: Int) {
-        raw_nativeSetLeadDeck(Jni.env, deck)
+    actual fun nativeSetLeadDeck(deck: Int, glideTicks: Int) {
+        raw_nativeSetLeadDeck(Jni.env, deck, glideTicks)
         Jni.release()
     }
 

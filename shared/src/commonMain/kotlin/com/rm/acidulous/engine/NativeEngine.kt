@@ -193,7 +193,8 @@ object NativeEngine {
     val inputModTypes: List<String> get() = EngineNative.nativeInputModTypes().toList()
     fun inputModParamInfo(type: String): List<ParamInfo> = EngineNative.nativeInputModParamInfo(type).map { ParamInfo.parse(it) }
     /** Normalised 0..1 value of a mounted unit's parameter, or -1. */
-    fun paramNormalized(rackId: Int, unit: String, name: String): Float = EngineNative.nativeParamNormalized(rk(rackId), unit, name)
+    fun paramNormalized(rackId: Int, unit: String, name: String): Float =
+        if (rackId == com.rm.acidulous.model.SongDeck.NO_RACK) -1f else EngineNative.nativeParamNormalized(rk(rackId), unit, name)
 
     /**
      * Told of every key played into a rack, from the screen or a MIDI port,
@@ -264,7 +265,9 @@ object NativeEngine {
      * what's mounted.
      */
     fun setParam(rackId: Int, unit: String, name: String, value: Float, record: Boolean = true, quantise: Int = 0): Boolean =
-        EngineNative.nativeSetParam(rk(rackId), unit, name, value, record, quantise)
+        // A song that's gone has no rack, and a master unit mustn't fall to deck 0's.
+        rackId != com.rm.acidulous.model.SongDeck.NO_RACK &&
+            EngineNative.nativeSetParam(rk(rackId), unit, name, value, record, quantise)
 
     // --- Transport -----------------------------------------------------------
     /** Play from the top of [sceneIdx]; -1 restarts the current scene. */
@@ -934,8 +937,7 @@ object NativeEngine {
     @kotlin.concurrent.Volatile var playingDeck = 0
 
     /** The engine rack for the app's [rack]. */
-    fun rk(rack: Int): Int =
-        if (playingDeck == 0 || rack < 0 || rack >= DECKS * DECK_RACKS) rack else (rack + playingDeck * DECK_RACKS) % (DECKS * DECK_RACKS)
+    fun rk(rack: Int): Int = com.rm.acidulous.model.SongDeck.engineRack(rack, playingDeck)
 
     /** The engine deck for the app's [deck]. */
     fun dk(deck: Int): Int = if (playingDeck == 0 || deck !in 0 until DECKS) deck else (deck + playingDeck) % DECKS
@@ -957,6 +959,9 @@ object NativeEngine {
     fun deckMountMasterInsert(deck: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeDeckMountMasterInsert(dk(deck), slot, typeName)
     fun deckMountGroupInsert(deck: Int, group: Int, slot: Int, typeName: String): Boolean =
         EngineNative.nativeDeckMountGroupInsert(dk(deck), group, slot, typeName)
+    fun deckGroupPeak(deck: Int, group: Int): Float = EngineNative.nativeDeckGroupPeak(dk(deck), group)
+    fun deckLoudness(deck: Int): FloatArray = EngineNative.nativeDeckLoudness(dk(deck))
+    fun deckResetLoudness(deck: Int) = EngineNative.nativeDeckResetLoudness(dk(deck))
     fun deckSetSongTuning(deck: Int, ratios: FloatArray?) = EngineNative.nativeDeckSetSongTuning(dk(deck), ratios)
     fun deckSetSwingUnit(deck: Int, unit: Int) = EngineNative.nativeDeckSetSwingUnit(dk(deck), unit)
     /** The song tempo of [deck]'s song. The deck that leads plays at it. */
@@ -984,8 +989,9 @@ object NativeEngine {
     const val LEADER_ENDED = 2
     /** Engine deck [deck] is stopped and has been silent for a second, so its tails are done. */
     fun deckQuiet(deck: Int): Boolean = EngineNative.nativeDeckQuiet(deck)
-    /** Engine deck [deck] sets the tempo while it plays. */
-    fun setLeadDeck(deck: Int) = EngineNative.nativeSetLeadDeck(deck)
+    /** Engine deck [deck] sets the tempo while it plays, gliding to it over [glideTicks] from the tempo now, 0 to jump. */
+    fun setLeadDeck(deck: Int, glideTicks: Long = 0) =
+        EngineNative.nativeSetLeadDeck(deck, glideTicks.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())
     /** Whether engine deck [deck] is playing. */
     fun engineDeckPlaying(deck: Int): Boolean = EngineNative.nativeDeckIsPlaying(deck)
 

@@ -173,7 +173,8 @@ fun MainScreen(
     onClick: (Boolean) -> Unit,
     onArm: (Boolean) -> Unit,
     onLoopScene: (Boolean) -> Unit,
-    onOpenClip: (track: Int, sceneId: String) -> Unit,
+    /** [song] is the SongDeck.song the clip is in: the open song's or the queued one's. */
+    onOpenClip: (track: Int, sceneId: String, song: Long) -> Unit,
     onSave: () -> Unit,
     /** Renames the song and its file. */
     onRename: (String) -> Unit,
@@ -990,7 +991,7 @@ fun MainScreen(
                                 } else {
                                     null
                                 },
-                                onOpen = { onOpenClip(trackIndex, scene.id) },
+                                onOpen = { onOpenClip(trackIndex, scene.id, com.rm.acidulous.model.SongDeck.OPEN) },
                                 onSettings = { dialog = Dialog.ClipSettings(trackIndex, scene.id) },
                                 focusKey = "cell $trackIndex ${scene.id}",
                                 frozen = clip?.frozen != null,
@@ -1046,7 +1047,7 @@ fun MainScreen(
                         song = other, dirty = otherEditor?.dirty == true, height = tall,
                         focusLeft = !focusOther, focusRight = focusOther,
                         queued = queue.queued != null, handedOver = queue.handedOver,
-                        onHandOver = { queue.handOver() },
+                        onHandOver = { bars -> queue.handOver(bars) },
                         onSave = { queue.saveQueued(); note = Note(savedWord, null, 2000L) },
                         onUnload = { queue.unload() },
                     )
@@ -1072,6 +1073,7 @@ fun MainScreen(
                             onLaunchClip = { track, sceneId -> queue.launchClip(track, sceneId) },
                             onLaunchScene = { sceneId -> queue.launchScene(sceneId) },
                             onCancelLaunch = { track -> queue.cancelLaunch(track) },
+                            onOpenClip = { track, sceneId -> queue.queued?.let { onOpenClip(track, sceneId, it.id) } },
                         )
                     }
                 }
@@ -1130,17 +1132,24 @@ fun MainScreen(
                 val pageModifier = Modifier.fillMaxWidth()
                     .then(if (stretch) Modifier.weight(1f) else Modifier.height(if (panelH == Dp.Unspecified) PERFORM_H else panelH))
                     .together()
+                // The mixer and live page show the focused song; hold and pad the song notes are played on.
+                val focusedDeck = if (focusOther) queue.queuedDeck ?: queue.openDeck else queue.openDeck
+                val played = com.rm.acidulous.AppState.playedDeck
+                val playedSong = played.shownSong() ?: song
+                val playedEditor = played.editor ?: editor
                 when (panelPage) {
-                    1 -> HoldPage(song, editor, performTrack, performState, pageModifier)
-                    2 -> PadPage(song, editor, performTrack, performState, pageModifier)
-                    3 -> LivePage(song, editor, playing, atScene, pageModifier)
-                    else -> MixerPanel(
-                        song, editor, rackPeaks, masterPeak, clickOn, onClick,
-                        Modifier.fillMaxWidth().then(if (stretch) Modifier.weight(1f) else Modifier)
-                            .onSizeChanged { if (!stretch) panelH = with(density) { it.height.toDp() } }.together(),
-                        rows = false,
-                        tall = stretch,
-                    )
+                    1 -> CompositionLocalProvider(LocalSongDeck provides played) { HoldPage(playedSong, playedEditor, performTrack, performState, pageModifier) }
+                    2 -> CompositionLocalProvider(LocalSongDeck provides played) { PadPage(playedSong, playedEditor, performTrack, performState, pageModifier) }
+                    3 -> CompositionLocalProvider(LocalSongDeck provides focusedDeck) { LivePage(fSong, fEditor, playing, atScene, pageModifier) }
+                    else -> CompositionLocalProvider(LocalSongDeck provides focusedDeck) {
+                        MixerPanel(
+                            fSong, fEditor, rackPeaks, masterPeak, clickOn, onClick,
+                            Modifier.fillMaxWidth().then(if (stretch) Modifier.weight(1f) else Modifier)
+                                .onSizeChanged { if (!stretch) panelH = with(density) { it.height.toDp() } }.together(),
+                            rows = false,
+                            tall = stretch,
+                        )
+                    }
                 }
             }
         }
@@ -1994,7 +2003,7 @@ private fun DeckDivider(
     song: Song, dirty: Boolean, height: Dp, focusLeft: Boolean, focusRight: Boolean,
     /** A queued song rather than one playing out, which can only be listened to. */
     queued: Boolean, handedOver: Boolean,
-    onHandOver: () -> Unit, onSave: () -> Unit, onUnload: () -> Unit,
+    onHandOver: (glideBars: Int) -> Unit, onSave: () -> Unit, onUnload: () -> Unit,
 ) {
     val cell = LocalSongCell.current
     var menu by remember { mutableStateOf(false) }
@@ -2023,7 +2032,13 @@ private fun DeckDivider(
             if (queued) Text("▾", color = Acid.colors.accent, fontSize = AcidText.body)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            if (!handedOver) DropdownMenuItem(text = { Text(stringResource(Res.string.deck_hand_over)) }, onClick = { menu = false; onHandOver() })
+            if (!handedOver) {
+                DropdownMenuItem(text = { Text(stringResource(Res.string.deck_hand_over)) }, onClick = { menu = false; onHandOver(0) })
+                for (n in com.rm.acidulous.model.ChangeSettings.GLIDE_BARS.filter { it > 0 }) DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.deck_hand_over_glide, org.jetbrains.compose.resources.pluralStringResource(Res.plurals.bars, n, n))) },
+                    onClick = { menu = false; onHandOver(n) },
+                )
+            }
             if (dirty) DropdownMenuItem(text = { Text(stringResource(Res.string.deck_save)) }, onClick = { menu = false; onSave() })
             DropdownMenuItem(text = { Text(stringResource(Res.string.queue_unload)) }, onClick = { menu = false; onUnload() })
         }
@@ -2048,6 +2063,7 @@ private fun OtherBlock(
     onLaunchClip: (track: Int, sceneId: Long) -> Unit,
     onLaunchScene: (Long) -> Unit,
     onCancelLaunch: (Int) -> Unit,
+    onOpenClip: (track: Int, sceneId: String) -> Unit,
 ) {
     val cell = LocalSongCell.current
     fun open(d: Dialog) { if (editable) { onFocus(); onDialog(d) } }
@@ -2128,8 +2144,7 @@ private fun OtherBlock(
                         } else {
                             null
                         },
-                        // The editor is the open song's.
-                        onOpen = {},
+                        onOpen = { if (editable) { onFocus(); onOpenClip(trackIndex, scene.id) } },
                         onSettings = { open(Dialog.ClipSettings(trackIndex, scene.id, other = true)) },
                         focusKey = "other $trackIndex ${scene.id}",
                         frozen = clip?.frozen != null,

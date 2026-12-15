@@ -162,6 +162,7 @@ fun PatchScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val deck = songDeck()
     val c = Acid.colors
     val patch = remember(track.machine.settings["nexus"]) {
         NexusPatch.decode(track.machine.settings["nexus"])
@@ -242,9 +243,9 @@ fun PatchScreen(
         val buffer = FloatArray(512)
         val levels = FloatArray(NEXUS_SLOTS + NEXUS_CABLES)
         while (true) {
-            val n = NativeEngine.nexusScope(trackIndex, buffer)
+            val n = NativeEngine.nexusScope(deck.rack(trackIndex), buffer)
             if (n > 0) scope = buffer.copyOf(n)
-            if (NativeEngine.nexusActivity(trackIndex, levels) > 0) activity = levels.copyOf()
+            if (NativeEngine.nexusActivity(deck.rack(trackIndex), levels) > 0) activity = levels.copyOf()
             delay(33)
         }
     }
@@ -554,7 +555,7 @@ fun PatchScreen(
                 // Placing a module writes its defaults into the slot, so the knobs
                 // don't keep whatever the last module in that slot left behind.
                 meta?.defaults?.forEachIndexed { i, d ->
-                    if (i < NEXUS_KNOBS) NativeEngine.setParam(trackIndex, "machine", nexusKnob(slot, i), d)
+                    if (i < NEXUS_KNOBS) NativeEngine.setParam(deck.rack(trackIndex), "machine", nexusKnob(slot, i), d)
                 }
                 editor.edit(trackIndex) { t ->
                     val p = NexusPatch.decode(t.machine.settings["nexus"])

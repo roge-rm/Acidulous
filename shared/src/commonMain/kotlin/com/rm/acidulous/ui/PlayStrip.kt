@@ -113,6 +113,7 @@ fun PlayStrip(
     onEmptyPad: (Int) -> Unit = {},
     roomy: Boolean = false,
 ) {
+    val deck = songDeck()
     val kind = MachineUi.kindOf(track.machine)
     val barInStrip = bar != null
     var octave by AppState.octave(track.id)
@@ -152,7 +153,7 @@ fun PlayStrip(
             } else FoldMark(keysFolded, Modifier.fillMaxHeight()) { UiPrefs.foldKeys(!keysFolded) }
         }
         if (!keysFolded) DrumPads(
-            trackIndex, MachineUi.voicesOf(track.machine), selectedPad, onSelectPad,
+            deck.rack(trackIndex), MachineUi.voicesOf(track.machine), selectedPad, onSelectPad,
             Modifier.fillMaxWidth().weight(1f),
             track.machine.type,
             onEmpty = onEmptyPad,
@@ -201,7 +202,7 @@ fun PlayStrip(
                     // what it is.
                     springBackTo = 0f, label = null, said = stringResource(Res.string.a11y_pressure),
                     modifier = Modifier.widthIn(max = PressureW).fillMaxHeight(),
-                ) { v -> pressure = v; NativeEngine.channelPressure(trackIndex, (v * 127f).toInt()) }
+                ) { v -> pressure = v; NativeEngine.channelPressure(deck.rack(trackIndex), (v * 127f).toInt()) }
             }
             // The modifiers sit either side of the scale chip since they
             // all change notes between playing and hearing them. A tap
@@ -280,18 +281,18 @@ fun PlayStrip(
                 value = mod, accent = Acid.colors.accent, vertical = true, label = null,
                 said = stringResource(Res.string.a11y_mod_wheel),
                 modifier = Modifier.width(26.dp).fillMaxHeight(),
-            ) { v -> mod = v; NativeEngine.controlChange(trackIndex, 1, (v * 127f).toInt()) }
+            ) { v -> mod = v; NativeEngine.controlChange(deck.rack(trackIndex), 1, (v * 127f).toInt()) }
             val scale = Scales.activeFor(song, track)
             val root = Scales.rootFor(song, track)
             val spelling = Scales.spellingFor(song, track)
             val allNotes = UiPrefs.gridAllNotes
             if (!roomy) PianoKeys(
-                trackIndex, scale, root, octave,
+                deck.rack(trackIndex), scale, root, octave,
                 Modifier.weight(1f).fillMaxHeight(),
                 noteSpelling = spelling, allNotes = allNotes,
             )
             else if (UiPrefs.usesGrid(track.id)) NoteGrid(
-                trackIndex, scale, root, octave,
+                deck.rack(trackIndex), scale, root, octave,
                 Modifier.weight(1f).fillMaxHeight().padding(horizontal = 3.dp),
                 noteSpelling = spelling, allNotes = UiPrefs.gridAllNotes,
             )
@@ -300,7 +301,7 @@ fun PlayStrip(
                 // stepper's octave.
                 for (row in UiPrefs.pianoRows - 1 downTo 0) {
                     PianoKeys(
-                        trackIndex, scale, root, pianoRowOctave(octave, UiPrefs.pianoOffsets, row),
+                        deck.rack(trackIndex), scale, root, pianoRowOctave(octave, UiPrefs.pianoOffsets, row),
                         Modifier.fillMaxWidth().weight(1f), noteSpelling = spelling, keyWidth = RoomyKeyW,
                         allNotes = allNotes, hold = hold, onShift = { UiPrefs.movePianoRow(row, it, octave) },
                     )
@@ -323,7 +324,7 @@ fun PlayStrip(
             ) { v ->
                 bend = v
                 val value14 = ((v * 2f - 1f) * 8192f + 8192f).toInt().coerceIn(0, 16383)
-                NativeEngine.midiEvent(trackIndex, 0xE0, value14 and 0x7f, (value14 shr 7) and 0x7f)
+                NativeEngine.midiEvent(deck.rack(trackIndex), 0xE0, value14 and 0x7f, (value14 shr 7) and 0x7f)
             }
         }
     }
@@ -460,6 +461,7 @@ private fun ModifierChip(
     icon: String? = null,
     onOpen: () -> Unit,
 ) {
+    val deck = songDeck()
     val ev = track.modifierAt(slot)
     val loaded = ev.type == type
     SlotChip(
@@ -470,11 +472,11 @@ private fun ModifierChip(
             if (!loaded) {
                 // Nothing there yet, so the first tap adds it, switched on.
                 editor.edit(trackIndex) { t -> t.withModifier(slot, type).withModifierBypass(slot, false) }
-                NativeEngine.setParam(trackIndex, modifierUnit(slot), "bypass", 0f, record = true)
+                NativeEngine.setParam(deck.rack(trackIndex), modifierUnit(slot), "bypass", 0f, record = true)
             } else {
                 val bypass = !ev.bypass
                 editor.edit(trackIndex) { t -> t.withModifierBypass(slot, bypass) }
-                NativeEngine.setParam(trackIndex, modifierUnit(slot), "bypass", if (bypass) 1f else 0f, record = true)
+                NativeEngine.setParam(deck.rack(trackIndex), modifierUnit(slot), "bypass", if (bypass) 1f else 0f, record = true)
             }
         },
         onOpen = {

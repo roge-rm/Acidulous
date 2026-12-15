@@ -252,7 +252,7 @@ internal expect object EngineNative {
     fun nativeSetCrossfader(x: Float)
     fun nativeDeckSetFollow(deck: Int, leader: Int, offset: Long, glide: Long)
     fun nativeCancelFollows()
-    fun nativeSetLeadDeck(deck: Int)
+    fun nativeSetLeadDeck(deck: Int, glideTicks: Int)
     fun nativeDeckFollowState(deck: Int): Int
     fun nativeDeckQuiet(deck: Int): Boolean
     fun nativeDeckSetTempo(deck: Int, bpm: Float)

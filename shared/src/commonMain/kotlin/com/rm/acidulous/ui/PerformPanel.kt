@@ -91,9 +91,9 @@ class PerformState {
     }
 }
 
-/** Sends the held controls, recorded into [track]'s clip while recording. */
-private class PerformSender(private val track: Int) {
-    fun send(name: String, v: Float) = NativeEngine.setParam(track, "perform", name, v, record = true)
+/** Sends the held controls to app rack [rack], recorded into its clip while recording. */
+private class PerformSender(private val rack: Int) {
+    fun send(name: String, v: Float) = NativeEngine.setParam(rack, "perform", name, v, record = true)
     fun repeat(k: Int) = send("repeat", k / REPEAT_LENGTHS.size.toFloat())
     fun gate(k: Int) = send("gate", k / GATE_LENGTHS.size.toFloat())
     fun reverse(on: Boolean) = send("reverse", if (on) 1f else 0f)
@@ -141,8 +141,9 @@ fun HoldPage(song: Song, editor: SongEditor, track: Int, state: PerformState, mo
 
 @Composable
 private fun HoldPageIn(song: Song, editor: SongEditor, track: Int, state: PerformState, modifier: Modifier) {
+    val deck = songDeck()
     val c = Acid.colors
-    val out = remember(track) { PerformSender(track) }
+    val out = remember(deck, track) { PerformSender(deck.rack(track)) }
     val settings = song.master.perform
     Column(modifier.background(c.panelAlt).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
@@ -208,8 +209,9 @@ fun PadPage(song: Song, editor: SongEditor, track: Int, state: PerformState, mod
 
 @Composable
 private fun PadPageIn(song: Song, editor: SongEditor, track: Int, state: PerformState, modifier: Modifier, fill: Boolean) {
+    val deck = songDeck()
     val c = Acid.colors
-    val out = remember(track) { PerformSender(track) }
+    val out = remember(deck, track) { PerformSender(deck.rack(track)) }
     val settings = song.master.perform
     Column(modifier.background(c.panelAlt).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -240,7 +242,7 @@ private fun PadPageIn(song: Song, editor: SongEditor, track: Int, state: Perform
                     name = stringResource(Res.string.perform_feedback),
                     onStart = { editor.beginSongGesture() },
                     onChange = { v ->
-                        NativeEngine.setParam(track, "perform", "feedback", v, record = false)
+                        NativeEngine.setParam(deck.rack(track), "perform", "feedback", v, record = false)
                         editor.updateSongGesture { s ->
                             s.copy(master = s.master.copy(perform = s.master.perform.copy(feedback = v * 0.9f)))
                         }
@@ -248,7 +250,7 @@ private fun PadPageIn(song: Song, editor: SongEditor, track: Int, state: Perform
                     onEnd = { editor.endSongGesture() },
                     onReset = {
                         val was = PerformSettings().feedback
-                        NativeEngine.setParam(track, "perform", "feedback", was / 0.9f, record = false)
+                        NativeEngine.setParam(deck.rack(track), "perform", "feedback", was / 0.9f, record = false)
                         editor.editSong { s -> s.copy(master = s.master.copy(perform = s.master.perform.copy(feedback = was))) }
                     },
                     // The echo's feedback itself, 0..90%, not the slider's 0..1.
@@ -303,6 +305,7 @@ fun LivePage(song: Song, editor: SongEditor, playing: Boolean, scene: Int, modif
 
 @Composable
 private fun LivePageIn(song: Song, editor: SongEditor, playing: Boolean, scene: Int, modifier: Modifier) {
+    val deck = songDeck()
     val c = Acid.colors
     val settings = song.master.perform
     // The state each waiting mute is heading to.
@@ -311,7 +314,7 @@ private fun LivePageIn(song: Song, editor: SongEditor, playing: Boolean, scene: 
         while (true) {
             delay(30)
             for ((i, want) in waiting.toMap()) {
-                if ((NativeEngine.paramNormalized(i, "channel", "mute") >= 0.5f) == want) {
+                if ((NativeEngine.paramNormalized(deck.rack(i), "channel", "mute") >= 0.5f) == want) {
                     waiting.remove(i)
                     editor.edit(i, push = false) { t -> t.copy(mixer = t.mixer.copy(mute = want)) }
                 }
@@ -332,7 +335,7 @@ private fun LivePageIn(song: Song, editor: SongEditor, playing: Boolean, scene: 
         val bar = song.scenes.getOrNull(scene)?.let { song.signatureOf(it) } ?: song.signature
         val quantise = if (on == MUTE_ON_BAR) bar.ticksPerBar else PPQN
         waiting[i] = want
-        NativeEngine.setParam(i, "channel", "mute", if (want) 1f else 0f, record = true, quantise = quantise)
+        NativeEngine.setParam(deck.rack(i), "channel", "mute", if (want) 1f else 0f, record = true, quantise = quantise)
     }
     Row(modifier.background(c.panelAlt).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Column(Modifier.weight(3f).fillMaxHeight().together(), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -271,6 +271,65 @@ bool stopCancels() {
     return ok;
 }
 
+struct HandGlide {
+    float before = 0.0f, halfWay = 0.0f, atEnd = 0.0f, afterJump = 0.0f;
+    bool lead1 = false;
+    bool recorded1 = false;
+};
+
+/**
+ * Both decks playing, deck 0 leading at its song tempo and deck 1's song at
+ * 100 bpm. A hand over by hand to deck 1 glides over [glide] ticks, 0 jumps.
+ */
+HandGlide handGlide(int64_t glide) {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    e.clock.requestSongTempo(120.0f);
+    e.decks[1].songTempo.store(100.0f);
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    e.decks[0].transport.requestPlay(0);
+    for (int32_t b = 0; b < 4; ++b) e.renderBlock(nullptr, scratch);
+    e.decks[1].transport.requestPlay(0);
+    for (int32_t b = 0; b < 4; ++b) e.renderBlock(nullptr, scratch);
+    HandGlide r;
+    r.before = e.clock.bpm();
+    // Both playing and armed: a note played on deck 1's third track is recorded against its engine rack.
+    e.transport.setRecordArmed(true);
+    seq::RecordedEvent ev;
+    while (e.recordQueue.pop(ev)) {}
+    e.onModifiedNote(kRackCount + 2, 0x90, 126, 3);
+    while (e.recordQueue.pop(ev)) {
+        if (ev.p1 == 126 && ev.p2 == 3) r.recorded1 = ev.rack == kRackCount + 2 && ev.tickInIteration == e.decks[1].scheduler.rackTick(2);
+    }
+    e.transport.setRecordArmed(false);
+    e.setLeadDeck(1, glide);
+    e.renderBlock(nullptr, scratch);
+    const int64_t from = e.clock.blockStart();
+    if (glide == 0) r.afterJump = e.clock.bpm();
+    for (int32_t b = 0; b < 20000 && glide > 0; ++b) {
+        e.renderBlock(nullptr, scratch);
+        if (r.halfWay == 0.0f && e.clock.blockStart() >= from + glide / 2) r.halfWay = e.clock.bpm();
+        if (e.clock.blockStart() >= from + glide + kPPQN / 4) { r.atEnd = e.clock.bpm(); break; }
+    }
+    r.lead1 = e.decks[1].scheduler.leadsTempo() && !e.decks[0].scheduler.leadsTempo();
+    for (Rack &rack : e.racks) {
+        for (int32_t s = 0; s < kEffectSlots; ++s) delete rack.swapEffect(s, nullptr);
+        delete rack.swapMachine(nullptr);
+    }
+    for (Engine::Deck &deck : e.decks) {
+        for (int32_t s = 0; s < kMasterInsertSlots; ++s) delete deck.master.swapInsert(s, nullptr);
+        delete deck.scheduler.swapSnapshot(nullptr);
+    }
+    return r;
+}
+
 /** MIDI out from the transport, drained each block: start, continue and stop counts and the widest gap between clock pulses. */
 struct MidiSeen {
     int32_t starts = 0, continues = 0, stops = 0;
@@ -386,9 +445,9 @@ bool setTransport(int64_t songEnd) {
     while (e.recordQueue.pop(ev)) {
         if (ev.p1 != 127 || ev.p2 != 1) continue;
         ++found;
-        right = right && ev.rack == 0 && ev.tickInIteration == e.decks[1].scheduler.rackTick(0);
+        right = right && ev.rack == kRackCount && ev.tickInIteration == e.decks[1].scheduler.rackTick(0);
     }
-    check(found == 1 && right, "recording takes the open deck's tracks");
+    check(found == 1 && right, "recording takes the open deck's tracks, by engine rack");
 
     for (Rack &rack : e.racks) {
         for (int32_t s = 0; s < kEffectSlots; ++s) delete rack.swapEffect(s, nullptr);
@@ -545,6 +604,17 @@ int main(int argc, char **argv) {
     }
 
     check(stopCancels(), "a stop during an overlap calls the change off and gives the tempo back");
+    {
+        // A bar, so deck 1 is still in its first scene (its second sets 132 bpm).
+        const HandGlide g = handGlide(kBar);
+        std::printf("  hand glide: %.2f bpm, half way %.2f, after a bar %.2f\n", g.before, g.halfWay, g.atEnd);
+        check(std::fabs(g.before - 120.0f) < 1e-3f, "both playing, deck 0 sets the tempo");
+        check(g.halfWay > 100.5f && g.halfWay < 119.5f, "a hand over by hand glides through the tempos between");
+        check(std::fabs(g.atEnd - 100.0f) < 1e-3f && g.lead1, "it reaches deck 1's tempo after a bar and deck 1 leads");
+        check(g.recorded1, "a note played on the other deck while both play is recorded on its engine rack");
+        const HandGlide jump = handGlide(0);
+        check(std::fabs(jump.afterJump - 100.0f) < 1e-3f && jump.lead1, "a hand over by hand without a glide jumps");
+    }
 
     setTransport(songEnd);
     check(gapClicks(songEnd), "the click keeps the bars going through a gap, then counts deck 1's");

@@ -1,0 +1,185 @@
+package com.rm.acidulous.model
+
+import com.rm.acidulous.engine.Position
+import com.rm.acidulous.engine.Recorder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * The song context panels act through: what's opened from the queued song's
+ * block reaches its engine racks and its editor, never the open song's, with
+ * the open song on either engine deck.
+ */
+class SongDeckTest {
+    private class Decks : DeckHost {
+        val last = HashMap<Int, Song>()
+        var lead = 0
+        var leadGlide = 0L
+        override fun sync(song: Song, deck: Int) { last[deck] = song }
+        override fun loaded(song: Song, deck: Int) {}
+        override fun clear(deck: Int) { last.remove(deck) }
+        override fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long) {}
+        override fun followState(deck: Int): Int = DeckHost.STARTED
+        override fun quiet(deck: Int): Boolean = true
+        override fun lead(deck: Int, glideTicks: Long) { lead = deck; leadGlide = glideTicks }
+        override fun swap(deck: Int) {}
+        override fun crossfader(x: Float) {}
+        override fun stopClips(deck: Int) {}
+        override fun stop(deck: Int) {}
+        override fun launchClip(deck: Int, track: Int, sceneId: Long) {}
+        override fun launchScene(deck: Int, sceneId: Long) {}
+        override fun cancelLaunch(deck: Int, track: Int) {}
+        override fun start(deck: Int) {}
+    }
+
+    private class Setup(val queue: SongQueue, val main: SongEditor, val q: QueuedSong, val decks: Decks)
+
+    /** A queued song focused, with the open song on engine deck [openDeck]. */
+    private fun withQueued(openDeck: Int, block: (Setup) -> Unit) {
+        val dir = Files.createTempDirectory("songdeck").toFile()
+        try {
+            for (name in listOf("Next", "Third")) {
+                File(dir, "$name.json").writeText(SongStore.encode(Fixtures.song().copy(name = name)))
+            }
+            val decks = Decks()
+            val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+            main.markSaved()
+            val queue = SongQueue(decks, { SongStore.decode(File(dir, "$it.json").readText()) }, Dispatchers.IO, main) { }
+            if (openDeck == 1) {
+                // A change: the queued song opens on deck 1 and the old one is unloaded.
+                runBlocking { queue.queue("Next") }
+                queue.complete()
+                queue.poll(main.song)
+            }
+            val q = runBlocking { queue.queue(if (openDeck == 1) "Third" else "Next") }.getOrThrow()!!
+            queue.focus(true)
+            assertEquals(openDeck, queue.playingDeck)
+            assertEquals(1 - openDeck, q.deck)
+            block(Setup(queue, main, q, decks))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    private fun bothWays(block: (Setup) -> Unit) {
+        withQueued(0, block)
+        withQueued(1, block)
+    }
+
+    @Test
+    fun theFocusedQueuedSongsRacksAreItsOwnDeck() = bothWays { s ->
+        val open = s.queue.playingDeck
+        val f = s.queue.focusedDeck
+        assertTrue(f.queued)
+        assertSame(s.q.editor, f.editor)
+        for (t in 0 until SongDeck.DECK_RACKS) {
+            val engine = SongDeck.engineRack(f.rack(t), open)
+            assertEquals(s.q.deck * SongDeck.DECK_RACKS + t, engine)
+            assertNotEquals(open * SongDeck.DECK_RACKS + t, engine)
+            assertEquals(open * SongDeck.DECK_RACKS + t, SongDeck.engineRack(s.queue.openDeck.rack(t), open))
+            // And back, for what the engine reports.
+            assertEquals(f.rack(t), SongDeck.appRack(engine, open))
+            assertEquals(f, s.queue.deckOfRack(f.rack(t)))
+            assertEquals(t, f.trackOf(f.rack(t)))
+            assertEquals(-1, s.queue.openDeck.trackOf(f.rack(t)))
+        }
+        // Master, sends and groups go to the base rack, so the queued deck's master.
+        assertEquals(s.q.deck * SongDeck.DECK_RACKS, SongDeck.engineRack(f.base, open))
+        assertEquals(SongDeck.NO_RACK, f.rack(SongDeck.DECK_RACKS))
+    }
+
+    @Test
+    fun aParamChangeLandsInTheQueuedSongAndItsDeck() = bothWays { s ->
+        val f = s.queue.focusedDeck
+        val before = s.main.song
+        f.editor!!.edit(1) { it.withParam("cutoff", 0.25f) }
+        assertEquals(0.25f, s.q.song.tracks[1].machine.params["cutoff"])
+        assertEquals(0.25f, s.decks.last[s.q.deck]!!.tracks[1].machine.params["cutoff"])
+        assertSame(before, s.main.song)
+    }
+
+    @Test
+    fun aPlayedNoteGoesToTheQueuedSongsRack() = bothWays { s ->
+        // A clip opened from the queued block sets the played song to it.
+        val played = s.queue.deckOf(s.q.id)
+        assertEquals(s.q.deck * SongDeck.DECK_RACKS + 2, SongDeck.engineRack(played.rack(2), s.queue.playingDeck))
+        assertEquals(s.queue.playingDeck * SongDeck.DECK_RACKS + 2, SongDeck.engineRack(s.queue.deckOf(SongDeck.OPEN).rack(2), s.queue.playingDeck))
+    }
+
+    @Test
+    fun aRecordingOnTheQueuedDeckGoesIntoItsSong() = bothWays { s ->
+        val open = s.queue.playingDeck
+        val scene = s.q.song.scenes.first()
+        val track = 1
+        val engineRack = s.q.deck * SongDeck.DECK_RACKS + track
+        fun ev(abs: Long, cmd: Int, pitch: Int, vel: Int) =
+            longArrayOf(abs, scene.engineId, abs, (engineRack.toLong() shl 24) or (cmd.toLong() shl 16) or (pitch.toLong() shl 8) or vel.toLong(), 0L)
+        val events = ev(0, 0x90, 77, 100) + ev(120, 0x80, 77, 0)
+        val r = Recorder().apply { quantise = false }
+        val sceneIds: (Long) -> String? = { id -> s.q.song.scenes.firstOrNull { it.engineId == id }?.id }
+        val result = r.take(
+            events, 2, open, s.main.song, Position(0, 0, 0), true, { null },
+            other = s.q.song, otherSceneIdOf = sceneIds,
+        )
+        assertSame(s.main.song, result.song)
+        val other = result.other!!
+        assertTrue(other.tracks[track].clips[scene.id]!!.notes.any { it.pitch == 77 })
+        // As App applies it: into the queued editor, which pushes its own deck.
+        other.tracks.forEachIndexed { i, t -> if (t !== s.q.song.tracks[i]) s.q.editor.recorded(i, t, push = true) }
+        assertTrue(s.decks.last[s.q.deck]!!.tracks[track].clips[scene.id]!!.notes.any { it.pitch == 77 })
+        assertFalse(s.main.song.tracks[track].clips[scene.id]?.notes.orEmpty().any { it.pitch == 77 })
+    }
+
+    @Test
+    fun aRecordingOnTheOpenDeckStaysInTheOpenSong() = bothWays { s ->
+        val open = s.queue.playingDeck
+        val scene = s.main.song.scenes.first()
+        val rack = open * SongDeck.DECK_RACKS + 1
+        fun ev(abs: Long, cmd: Int, vel: Int) =
+            longArrayOf(abs, scene.engineId, abs, (rack.toLong() shl 24) or (cmd.toLong() shl 16) or (78L shl 8) or vel.toLong(), 0L)
+        val r = Recorder().apply { quantise = false }
+        val result = r.take(
+            ev(0, 0x90, 100) + ev(120, 0x80, 0), 2, open, s.main.song, Position(0, 0, 0), true,
+            { id -> s.main.song.scenes.firstOrNull { it.engineId == id }?.id },
+            other = s.q.song, otherSceneIdOf = { null },
+        )
+        assertSame(s.q.song, result.other)
+        assertTrue(result.song.tracks[1].clips[scene.id]!!.notes.any { it.pitch == 78 })
+    }
+
+    @Test
+    fun aContextForASongThatsGoneReachesNothing() = withQueued(0) { s ->
+        val ctx = s.queue.deckOf(s.q.id)
+        // At the change it becomes the open song, at its new deck.
+        s.queue.complete()
+        assertEquals(0, ctx.deck)
+        assertSame(s.main, ctx.editor)
+        assertEquals(1, s.queue.playingDeck)
+        assertEquals(SongDeck.DECK_RACKS + 3, SongDeck.engineRack(ctx.rack(3), s.queue.playingDeck))
+        // Another song opened in its place: the context is gone.
+        s.queue.openReplaced()
+        assertTrue(ctx.gone)
+        assertNull(ctx.editor)
+        assertEquals(SongDeck.NO_RACK, ctx.rack(3))
+        assertEquals(SongDeck.NO_RACK, ctx.base)
+    }
+
+    @Test
+    fun aHandOverGlidesOverTheChosenBars() = withQueued(0) { s ->
+        s.queue.handOver(2)
+        assertEquals(s.q.deck, s.decks.lead)
+        val bar = s.q.song.signatureOf(s.q.song.scenes.first()).ticksPerBar.toLong()
+        assertEquals(2 * bar, s.decks.leadGlide)
+        s.queue.handOver()
+        assertEquals(0L, s.decks.leadGlide)
+    }
+}

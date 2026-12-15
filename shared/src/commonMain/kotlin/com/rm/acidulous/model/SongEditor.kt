@@ -114,8 +114,9 @@ class SongEditor(
      * CC messages, and a controller has no begin and end like an on-screen
      * knob does, so there's no good place to close an undo step.
      */
-    fun applyMapped(trackIndex: Int, unit: String, name: String, v01: Float) {
-        com.rm.acidulous.engine.NativeEngine.setParam(trackIndex, unit, name, v01, record = true)
+    fun applyMapped(trackIndex: Int, unit: String, name: String, v01: Float, appRack: Int = trackIndex) {
+        // [appRack] is where this song's track sounds: the queued song's are 16 on.
+        com.rm.acidulous.engine.NativeEngine.setParam(appRack, unit, name, v01, record = true)
         // The master is shared by all tracks, so it's a song edit, same as
         // the mixer's own faders.
         if (unit == "master") {
