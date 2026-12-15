@@ -20,7 +20,7 @@ Engine::Engine() {
         // Deck 0 leads the tempo until another deck plays alone.
         deck.scheduler.setTempoLead(d == 0);
         deck.live = d == 0;
-        deck.quietBlocks = d == 0 ? 0 : kQuietBlocks;
+        deck.quietBlocks = kQuietBlocks;
         for (int32_t r = 0; r < kRackCount; ++r) deck.racks[r].performSink = &deck.master.perform.params();
     }
     // Every rack reports what leaves its modifier chain, so a recording keeps
@@ -49,6 +49,8 @@ void Engine::mixDeck(int32_t d, const float *in, float *mix, float cross, bool f
         if (first) {
             if (cross != 1.0f) {
                 for (int32_t i = 0; i < kBlockFrames * 2; ++i) mix[i] = in[i] * cross;
+            } else if (in != mix) {
+                std::memcpy(mix, in, sizeof(float) * kBlockFrames * 2);
             }
         } else if (cross == 1.0f) {
             for (int32_t i = 0; i < kBlockFrames * 2; ++i) mix[i] += in[i];
@@ -129,9 +131,9 @@ void Engine::stopDeck(int32_t d) {
 }
 
 void Engine::moveOpenDeck() {
-    if (leadDeck == openDeck || countInFrames > 0.0 || linkWaiting || startPending || noteStart) return;
+    if (openTarget == openDeck || countInFrames > 0.0 || linkWaiting || startPending || noteStart) return;
     Deck &from = decks[openDeck];
-    Deck &to = decks[leadDeck];
+    Deck &to = decks[openTarget];
     from.playing = playing;
     playing = to.playing;
     from.master.setCountingIn(false);
@@ -140,7 +142,55 @@ void Engine::moveOpenDeck() {
                       MasterBus::ClickWhen}) {
         to.master.params().jump(i, from.master.params().normalized(i));
     }
-    openDeck = leadDeck;
+    openDeck = openTarget;
+    openDeckNow.store(openDeck, std::memory_order_relaxed);
+}
+
+void Engine::setSongTempo(int32_t d, float bpm) {
+    if (d < 0 || d >= kDeckCount) return;
+    if (d == 0) clock.requestSongTempo(bpm);
+    else decks[d].songTempo.store(std::clamp(bpm, 20.0f, 999.0f), std::memory_order_relaxed);
+    // Only a tempo the user sets or a song push is offered to Link, never a scene's or a ramp's.
+    if (d == openDeckNow.load(std::memory_order_relaxed) && transport.followingLink()) {
+        if (Timebase *tb = timebase.load(std::memory_order_acquire)) tb->tempoFromApp(static_cast<double>(bpm));
+    }
+}
+
+Engine::HeldChanges Engine::holdChanges() {
+    HeldChanges h;
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        Deck &deck = decks[d];
+        h.follow[d] = deck.follow.exchange(0, std::memory_order_relaxed);
+        h.followState[d] = deck.followState.load(std::memory_order_relaxed);
+        h.followLeader[d] = deck.followLeader;
+        deck.followAt = -1;
+    }
+    h.leadWanted = leadWanted.exchange(-1, std::memory_order_relaxed);
+    h.openWanted = openWanted.exchange(-1, std::memory_order_relaxed);
+    h.cancel = followCancel.exchange(false, std::memory_order_acquire);
+    h.openTarget = openTarget;
+    openTarget = openDeck;
+    return h;
+}
+
+void Engine::restoreChanges(const HeldChanges &h) {
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        Deck &deck = decks[d];
+        // An arming made during the render wins over the one put aside.
+        int64_t none = 0;
+        deck.follow.compare_exchange_strong(none, h.follow[d], std::memory_order_relaxed);
+        // The render stopped the set, so a change waiting out its gap starts over as after a stop.
+        const int32_t state = h.followState[d];
+        deck.followState.store((state & kFollowStarted) != 0 ? state : 0, std::memory_order_relaxed);
+        deck.followLeader = h.followLeader[d];
+        deck.followAt = -1;
+    }
+    int64_t noLead = -1;
+    leadWanted.compare_exchange_strong(noLead, h.leadWanted, std::memory_order_relaxed);
+    int32_t noOpen = -1;
+    openWanted.compare_exchange_strong(noOpen, h.openWanted, std::memory_order_relaxed);
+    if (h.cancel) followCancel.store(true, std::memory_order_release);
+    if (openTarget == openDeck) openTarget = h.openTarget;
 }
 
 bool Engine::setRunning() const {
@@ -189,7 +239,9 @@ void Engine::followDecks() {
             clock.rampTempo(lead.scheduler.sceneTempo(), glide);
         }
     }
-    // A stop: a change that hasn't finished is off, and the tempo goes back to the deck it came from.
+    if (const int32_t wanted = openWanted.exchange(-1, std::memory_order_relaxed); wanted >= 0) openTarget = wanted;
+    // A stop: a change that hasn't started its deck is off. One that has is
+    // done, its deck open and leading, and the app completes it at its next poll.
     if (followCancel.exchange(false, std::memory_order_acquire)) {
         // Stopped in a change's gap, where no deck plays but the set runs on.
         if (!stopSent && setRunning()) {
@@ -199,12 +251,9 @@ void Engine::followDecks() {
         }
         for (Deck &deck : decks) {
             deck.followAt = -1;
-            const int32_t state = deck.followState.load(std::memory_order_relaxed);
-            if (state == (kFollowStarted | kLeaderEnded)) continue;
-            if ((state & kFollowStarted) != 0 && deck.followLeader >= 0) leadDeck = deck.followLeader;
+            if ((deck.followState.load(std::memory_order_relaxed) & kFollowStarted) != 0) continue;
             deck.followState.store(0, std::memory_order_relaxed);
         }
-        updateTempoLead();
     }
     moveOpenDeck();
     for (Deck &deck : decks) deck.scheduler.setEndForFollow(false);
@@ -255,9 +304,10 @@ void Engine::followStart(int32_t d, int64_t at, int64_t glide) {
     else deck.playing = true;
     deck.transport.startFromAudioThread();
     deck.modTransport.started = true;
-    // It becomes the open deck now, so the metronome and recording go with
-    // it from its first tick. The elapsed time runs on through the change.
+    // It becomes the open deck and leads now, so the metronome and recording
+    // go with it from its first tick. The elapsed time runs on through the change.
     leadDeck = d;
+    openTarget = d;
     moveOpenDeck();
     updateTempoLead();
     // The first scene sets its tempo, which is the jump. A glide starts back
@@ -304,7 +354,7 @@ void Engine::runInputChain() {
     for (int32_t s = 0; s < kInputSlots; ++s) {
         if (inputFx[s] == nullptr) continue;
         inputFx[s]->setTransport(inputMod);
-        if (inputFx[s]->modActive()) inputFx[s]->setModKey(modKeyFor(0, inputFx[s]->modKeyTrack(), true), 240u + s, inputMod);
+        if (inputFx[s]->modActive()) inputFx[s]->setModKey(modKeyFor(openDeck, inputFx[s]->modKeyTrack(), true), 240u + s, inputMod);
         inputFx[s]->block(clock.blockStart(), clock.blockEnd(), clock.bpm());
         inputFx[s]->setTuning(songTuning());
         stereo = inputFx[s]->run(L, R, kBlockFrames, stereo);
@@ -575,19 +625,17 @@ void Engine::renderBlock(const float *in, float *out) {
     drainParams();
     followDecks();
 
-    // Which decks take part this block. Deck 0 always does. Another is
-    // rendered while a machine is on it or its tails ring, and sequenced
-    // while it plays too, so an empty deck costs nothing. The open deck is
-    // sequenced for its count-in.
+    // Which decks take part this block. The open deck is always rendered,
+    // for its click and count-in. Another is rendered while a machine is on
+    // it or its tails ring, and sequenced while it plays too, so an empty
+    // deck costs nothing. Deck 0 is always sequenced, for the set's transport.
     bool sequenced[kDeckCount];
     for (int32_t d = 0; d < kDeckCount; ++d) {
         Deck &deck = decks[d];
-        if (d > 0) {
-            bool any = false;
-            for (int32_t r = 0; r < kRackCount && !any; ++r) any = deck.racks[r].isActive();
-            if (any) deck.quietBlocks = 0;
-            deck.live = any || deck.quietBlocks < kQuietBlocks;
-        }
+        bool any = false;
+        for (int32_t r = 0; r < kRackCount && !any; ++r) any = deck.racks[r].isActive();
+        if (any) deck.quietBlocks = 0;
+        deck.live = any || deck.quietBlocks < kQuietBlocks || d == openDeck;
         sequenced[d] = deck.live || deckPlaying(d) || d == 0 || d == openDeck;
     }
 
@@ -907,41 +955,34 @@ void Engine::renderBlock(const float *in, float *out) {
     const bool performSet = performDeck >= 0 && performDeck < kDeckCount && decks[performDeck].live;
     for (int32_t d = 0; d < kDeckCount; ++d) decks[d].master.setPerformElsewhere(performSet && d == performDeck);
 
-    // Deck 0's master straight into the output, the others into their own
-    // buffers, then the set mix through the song faders and the crossfader.
-    // At unity and the centre every gain is exactly 1, so deck 0 alone is
-    // untouched.
-    renderMaster(0, out, fades[0]);
-    // Kept as the other decks' are, for an export of deck 0's song alone.
-    std::memcpy(decks[0].out, out, sizeof(decks[0].out));
-    {
-        float peak = 0.0f;
-        for (int32_t i = 0; i < kBlockFrames * 2; ++i) peak = std::fmax(peak, std::fabs(out[i]));
-        trackSilence(0, peak);
-    }
-    float gain0 = 1.0f, gain1 = 1.0f;
-    crossfadeGains(crossfader.load(std::memory_order_relaxed), gain0, gain1);
+    // Each live deck's master into its own buffer, then the set mix through
+    // the song faders and the crossfader. At unity and the centre every gain
+    // is exactly 1, so one song alone on either deck is untouched.
+    float gains[kDeckCount];
     static_assert(kDeckCount == 2, "the crossfader mixes two decks");
-    mixDeck(0, out, out, gain0, true);
-    for (int32_t d = 1; d < kDeckCount; ++d) {
+    crossfadeGains(crossfader.load(std::memory_order_relaxed), gains[0], gains[1]);
+    int32_t liveDecks = 0;
+    for (int32_t d = 0; d < kDeckCount; ++d) {
         Deck &deck = decks[d];
         if (!deck.live) {
+            std::memset(deck.out, 0, sizeof(deck.out));
             trackSilence(d, 0.0f);
             continue;
         }
         renderMaster(d, deck.out, fades[d]);
         float peak = 0.0f;
-        mixDeck(d, deck.out, out, gain1, false);
         for (int32_t i = 0; i < kBlockFrames * 2; ++i) peak = std::fmax(peak, std::fabs(deck.out[i]));
+        mixDeck(d, deck.out, out, gains[d], liveDecks == 0);
+        ++liveDecks;
         trackSilence(d, peak);
         // With no machine left, it keeps rendering until a second of silence
         // (about -100 dB) says its reverbs and delays are done.
         bool any = false;
         for (int32_t r = 0; r < kRackCount && !any; ++r) any = deck.racks[r].isActive();
-        deck.quietBlocks = any || peak > 1e-5f ? 0 : deck.quietBlocks + 1;
+        deck.quietBlocks = any || peak > 1e-5f ? 0 : std::min(deck.quietBlocks + 1, kQuietBlocks);
     }
-    bool mixing = performSet;
-    for (int32_t d = 1; d < kDeckCount; ++d) mixing = mixing || decks[d].live;
+    if (liveDecks == 0) std::memset(out, 0, sizeof(float) * kBlockFrames * 2);
+    const bool mixing = performSet || liveDecks > 1;
     if (mixing) {
         if (!setLimiting) {
             setLimiter.reset();

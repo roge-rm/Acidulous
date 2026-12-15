@@ -263,8 +263,29 @@ ChangeResult change(int64_t offset, int64_t glide, int32_t from = 0, int32_t to 
     return r;
 }
 
-/** An overlap under way, then the set stops: the change is off and deck 0 leads again. */
-bool stopCancels() {
+/** Frees what an engine of these tests mounted. */
+void unmountAll(Engine &e) {
+    for (Rack &rack : e.racks) {
+        for (int32_t s = 0; s < kEffectSlots; ++s) delete rack.swapEffect(s, nullptr);
+        delete rack.swapMachine(nullptr);
+    }
+    for (Engine::Deck &deck : e.decks) {
+        for (int32_t s = 0; s < kMasterInsertSlots; ++s) delete deck.master.swapInsert(s, nullptr);
+        delete deck.scheduler.swapSnapshot(nullptr);
+    }
+}
+
+struct StopResult {
+    bool started = false, stopped = false, kept = false, restarted = false;
+};
+
+/**
+ * An overlap under way, then the set stops: by the app ([midiClock] false)
+ * before its poll saw the change, or by MIDI clock in after the app's swap.
+ * A change that has started is done: deck 1 stays open and leading, and a
+ * start plays it.
+ */
+StopResult stopKeepsChange(bool midiClock) {
     auto engine = std::make_unique<Engine>();
     Engine &e = *engine;
     e.wakeFloorUs = 0;
@@ -277,31 +298,46 @@ bool stopCancels() {
     e.renderBlock(nullptr, scratch);
     e.setFollow(1, 0, -2 * kBar, 0);
     e.decks[0].transport.requestPlay(0);
-    bool started = false;
-    for (int32_t b = 0; b < 20000 && !started; ++b) {
+    StopResult r;
+    for (int32_t b = 0; b < 20000 && !r.started; ++b) {
         e.renderBlock(nullptr, scratch);
-        started = e.deckPlaying(1) && e.deckPlaying(0);
+        r.started = e.deckPlaying(1) && e.deckPlaying(0);
     }
-    e.cancelFollows();
-    e.decks[0].transport.requestStop();
-    e.decks[1].transport.requestStop();
-    e.renderBlock(nullptr, scratch);
-    const bool ok = started && !e.deckPlaying(0) && !e.deckPlaying(1) && e.decks[1].followState.load() == 0 &&
-                    e.leadDeck == 0 && e.decks[0].scheduler.leadsTempo();
-    for (Rack &rack : e.racks) {
-        for (int32_t s = 0; s < kEffectSlots; ++s) delete rack.swapEffect(s, nullptr);
-        delete rack.swapMachine(nullptr);
+    if (midiClock) {
+        // The app's swap, then the clock stops while deck 0 still plays out.
+        e.setOpenDeck(1);
+        e.setLeadDeck(1);
+        e.renderBlock(nullptr, scratch);
+        e.transport.setExternalSync(true);
+        e.pushClock({e.framesOut.load(), 0xfc, 0, 0});
+    } else {
+        e.cancelFollows();
+        e.decks[0].transport.requestStop();
+        e.decks[1].transport.requestStop();
     }
-    for (Engine::Deck &deck : e.decks) {
-        for (int32_t s = 0; s < kMasterInsertSlots; ++s) delete deck.master.swapInsert(s, nullptr);
-        delete deck.scheduler.swapSnapshot(nullptr);
+    for (int32_t b = 0; b < 3; ++b) e.renderBlock(nullptr, scratch);
+    r.stopped = !e.deckPlaying(0) && !e.deckPlaying(1);
+    r.kept = (e.decks[1].followState.load() & Engine::kFollowStarted) != 0 && e.openDeck == 1 &&
+             e.leadDeck == 1 && (midiClock || e.decks[1].scheduler.leadsTempo());
+    if (midiClock) {
+        e.pushClock({e.framesOut.load(), 0xfa, 0, 0});
+    } else {
+        // The app completes the change at its next poll, then plays.
+        e.setOpenDeck(1);
+        e.setLeadDeck(1);
+        e.renderBlock(nullptr, scratch);
+        e.decks[1].transport.requestPlay(0);
     }
-    return ok;
+    for (int32_t b = 0; b < 3; ++b) e.renderBlock(nullptr, scratch);
+    r.restarted = e.deckPlaying(1) && !e.deckPlaying(0) && e.openDeck == 1;
+    unmountAll(e);
+    return r;
 }
 
 struct HandGlide {
     float before = 0.0f, halfWay = 0.0f, atEnd = 0.0f, afterJump = 0.0f;
     bool lead1 = false;
+    bool open0 = false;
     bool recorded1 = false;
 };
 
@@ -347,6 +383,11 @@ HandGlide handGlide(int64_t glide) {
         if (e.clock.blockStart() >= from + glide + kPPQN / 4) { r.atEnd = e.clock.bpm(); break; }
     }
     r.lead1 = e.decks[1].scheduler.leadsTempo() && !e.decks[0].scheduler.leadsTempo();
+    // The tempo only: the set's transport stays with deck 0.
+    const int64_t clicks = e.clicksSounded;
+    e.decks[0].master.params().jump(MasterBus::ClickOn, 1.0f);
+    for (int32_t b = 0; b < 2000; ++b) e.renderBlock(nullptr, scratch);
+    r.open0 = e.openDeck == 0 && e.openDeckNow.load() == 0 && e.leadDeck == 1 && e.clicksSounded > clicks;
     for (Rack &rack : e.racks) {
         for (int32_t s = 0; s < kEffectSlots; ++s) delete rack.swapEffect(s, nullptr);
         delete rack.swapMachine(nullptr);
@@ -537,18 +578,6 @@ bool gapClicks(int64_t songEnd) {
 
 // deck_link_test.cpp includes this file for its helpers, without its main.
 
-/** Frees what an engine of these tests mounted. */
-void unmountAll(Engine &e) {
-    for (Rack &rack : e.racks) {
-        for (int32_t s = 0; s < kEffectSlots; ++s) delete rack.swapEffect(s, nullptr);
-        delete rack.swapMachine(nullptr);
-    }
-    for (Engine::Deck &deck : e.decks) {
-        for (int32_t s = 0; s < kMasterInsertSlots; ++s) delete deck.master.swapInsert(s, nullptr);
-        delete deck.scheduler.swapSnapshot(nullptr);
-    }
-}
-
 struct FreezeResult {
     std::string error;
     Engine::FreezeRender render;
@@ -575,6 +604,7 @@ FreezeResult freezeOn(int32_t deck, bool both, int32_t openDeck = 0, bool otherP
     e.panicFlag.store(true, std::memory_order_release);
     e.renderBlock(nullptr, scratch);
     if (openDeck != 0) {
+        e.setOpenDeck(openDeck);
         e.setLeadDeck(openDeck);
         e.renderBlock(nullptr, scratch);
         e.renderBlock(nullptr, scratch);
@@ -689,6 +719,8 @@ DropOpen dropOpen() {
 
     DropOpen r;
     e.decks[0].transport.requestDrop(Transport::kDropLine);
+    // The app's swap.
+    e.setOpenDeck(1);
     e.setLeadDeck(1);
     e.renderBlock(nullptr, scratch);
     r.openMoved = e.openDeck == 1;
@@ -900,6 +932,138 @@ LatchMove moveLatch(int32_t blocks) {
     return m;
 }
 
+/**
+ * An export of deck 0's song the way EngineHost::renderTargets drives it,
+ * with the set stopped: [armed] arms deck 1 to follow with a bar's glide,
+ * [hold] puts the changes aside for the render. Returns deck 0's own output.
+ * [untouched] says nothing started or moved, [armedAfter] that the change
+ * is still armed.
+ */
+std::vector<float> exportRender(bool armed, bool hold, bool &untouched, bool &armedAfter) {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    e.decks[1].songTempo.store(100.0f);
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    if (armed) e.setFollow(1, 0, 0, kBar);
+    for (int32_t b = 0; b < 4; ++b) e.renderBlock(nullptr, scratch);
+
+    Engine::HeldChanges held;
+    if (hold) held = e.holdChanges();
+    Transport &t = e.decks[0].transport;
+    t.setLoopSong(false);
+    t.requestStop();
+    e.renderBlock(nullptr, scratch);
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    t.requestPlay(0);
+    std::vector<float> out;
+    int32_t tail = 400;
+    for (int32_t b = 0; b < 40000 && tail > 0; ++b) {
+        e.renderBlock(nullptr, scratch);
+        out.insert(out.end(), e.decks[0].out, e.decks[0].out + kBlockFrames * 2);
+        if (!e.deckPlaying(0)) --tail;
+    }
+    t.requestStop();
+    e.renderBlock(nullptr, scratch);
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    if (hold) e.restoreChanges(held);
+    for (int32_t b = 0; b < 4; ++b) e.renderBlock(nullptr, scratch);
+    untouched = e.decks[1].followState.load() == 0 && e.openDeck == 0 && e.leadDeck == 0 && !e.deckPlaying(1);
+    armedAfter = e.decks[1].follow.load() != 0;
+    unmountAll(e);
+    return out;
+}
+
+struct Solo {
+    std::vector<float> out;
+    int64_t clicks = 0;
+    float peak = 0.0f;
+};
+
+/**
+ * One song alone on deck [d], made the open deck as the app does, with the
+ * click on and a bar's count-in. Without [machines] the deck has its song
+ * but no machine, so only the click sounds.
+ */
+Solo soloOn(int32_t d, bool machines, int32_t blocks) {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    if (machines) { mountSong(e, d); e.landMounts(); }
+    mountSnapshot(e, d, keep);
+    e.landMounts();
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    e.setOpenDeck(d);
+    e.setLeadDeck(d);
+    // Past the second the empty deck's tails would take to settle.
+    for (int32_t b = 0; b < Engine::kQuietBlocks + 4; ++b) e.renderBlock(nullptr, scratch);
+    e.decks[d].master.params().jump(MasterBus::ClickOn, 1.0f);
+    e.decks[d].master.params().jump(MasterBus::ClickDiv, 0.0f);
+    e.transport.setRecordArmed(true);
+    e.transport.setCountInBars(1);
+    e.decks[d].transport.requestPlay(0);
+    Solo r;
+    r.out.reserve(static_cast<size_t>(blocks) * kBlockFrames * 2);
+    for (int32_t b = 0; b < blocks; ++b) {
+        e.renderBlock(nullptr, scratch);
+        r.out.insert(r.out.end(), scratch, scratch + kBlockFrames * 2);
+    }
+    r.clicks = e.clicksSounded;
+    for (float v : r.out) r.peak = std::fmax(r.peak, std::fabs(v));
+    seq::RecordedEvent ev;
+    while (e.recordQueue.pop(ev)) {}
+    unmountAll(e);
+    return r;
+}
+
+/** An input effect that keeps the pitch of A4 in the tuning the engine gives it. */
+class TuningProbe : public Effect {
+  public:
+    TuningProbe() { initParams(); }
+    const char *typeName() const override { return "TuningProbe"; }
+    const ParamDef *paramDefs(int32_t &count) const override { count = 0; return nullptr; }
+    void prepare(int32_t) override {}
+    void reset() override {}
+    bool process(float *, float *, int32_t, bool stereoIn) override {
+        hz = noteHz(69);
+        return stereoIn;
+    }
+    float hz = 0.0f;
+};
+
+/** The input chain plays in the open song's tuning: deck 0's, then deck 1's once it's open. */
+bool inputTuningFollowsOpen() {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    float octave[128];
+    for (float &r : octave) r = 2.0f;
+    e.decks[1].setSongTuning(octave);
+    TuningProbe probe;
+    e.inputFx[0] = &probe;
+    float in[kBlockFrames * 2] = {}, scratch[kBlockFrames * 2];
+    e.renderBlock(in, scratch);
+    const float before = probe.hz;
+    e.setOpenDeck(1);
+    e.renderBlock(in, scratch);
+    e.renderBlock(in, scratch);
+    const float after = probe.hz;
+    e.inputFx[0] = nullptr;
+    std::printf("  input tuning: A4 %.1f Hz on deck 0, %.1f Hz with deck 1 open\n", before, after);
+    return std::fabs(before - 440.0f) < 1e-3f && std::fabs(after - 880.0f) < 1e-3f;
+}
+
 #ifndef DECK_TEST_NO_MAIN
 int main(int argc, char **argv) {
     _mm_setcsr(_mm_getcsr() | 0x8040);
@@ -1061,7 +1225,14 @@ int main(int argc, char **argv) {
         check(std::fabs(jump.bpmAfterStart - 100.0f) < 1e-3f, "a jump hand over is at the new tempo straight away");
     }
 
-    check(stopCancels(), "a stop during an overlap calls the change off and gives the tempo back");
+    {
+        const StopResult app = stopKeepsChange(false);
+        check(app.started && app.stopped && app.kept && app.restarted,
+              "a stop during an overlap keeps the change: deck 1 stays open and leading, and plays on the next start");
+        const StopResult clock = stopKeepsChange(true);
+        check(clock.started && clock.stopped && clock.kept && clock.restarted,
+              "a MIDI clock stop during an overlap after the swap keeps deck 1 open, and its start plays deck 1");
+    }
     {
         // A bar, so deck 1 is still in its first scene (its second sets 132 bpm).
         const HandGlide g = handGlide(kBar);
@@ -1072,6 +1243,7 @@ int main(int argc, char **argv) {
         check(g.recorded1, "a note played on the other deck while both play is recorded on its engine rack");
         const HandGlide jump = handGlide(0);
         check(std::fabs(jump.afterJump - 100.0f) < 1e-3f && jump.lead1, "a hand over by hand without a glide jumps");
+        check(g.open0 && jump.open0, "a hand over moves the tempo lead only: deck 0 stays open, its click with it");
     }
 
     setTransport(songEnd);
@@ -1128,6 +1300,29 @@ int main(int argc, char **argv) {
         check(m.movedParams && m.worstA < 1e-4f && m.worstB < 1e-4f && m.peakB > 0.01f,
               "latched effects moved to the other song sound there and leave the first");
     }
+
+    {
+        bool untouched = false, armedAfter = false, refUntouched = false, refArmed = false, bugUntouched = true, bugArmed = false;
+        const std::vector<float> ref = exportRender(false, false, refUntouched, refArmed);
+        const std::vector<float> held = exportRender(true, true, untouched, armedAfter);
+        const std::vector<float> loose = exportRender(true, false, bugUntouched, bugArmed);
+        std::printf("  export: %zu frames, without holding the change: %s\n", ref.size() / 2,
+                    loose == ref && bugUntouched ? "same" : "the change fires");
+        check(!ref.empty() && held == ref, "an export with a change armed renders as with none");
+        check(untouched && armedAfter, "and leaves the change armed and not started, the open and lead decks as they were");
+    }
+    {
+        const Solo s0 = soloOn(0, true, blocks), s1 = soloOn(1, true, blocks);
+        std::printf("  solo: deck 0 peak %.4f %lld clicks, deck 1 peak %.4f %lld clicks\n", s0.peak,
+                    static_cast<long long>(s0.clicks), s1.peak, static_cast<long long>(s1.clicks));
+        check(s0.clicks > 0 && s0.clicks == s1.clicks && s0.out.size() == s1.out.size() &&
+                  std::memcmp(s0.out.data(), s1.out.data(), s0.out.size() * sizeof(float)) == 0,
+              "one song alone on deck 1, open, is deck 0 to the bit, click and count-in too");
+        const Solo e0 = soloOn(0, false, blocks), e1 = soloOn(1, false, blocks);
+        check(e1.clicks > 0 && e1.peak > 0.01f && e0.clicks == e1.clicks && e0.out == e1.out,
+              "an open deck 1 with no machine still sounds its click, as deck 0 does");
+    }
+    check(inputTuningFollowsOpen(), "the input chain plays in the open song's tuning");
 
     std::printf("%s\n", failures == 0 ? "PASS deck" : "FAIL deck");
     return failures == 0 ? 0 : 1;

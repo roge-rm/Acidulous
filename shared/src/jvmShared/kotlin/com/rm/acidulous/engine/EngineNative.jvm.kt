@@ -643,6 +643,7 @@ internal actual object EngineNative {
     actual external fun nativeDeckSetFollow(deck: Int, leader: Int, offset: Long, glide: Long)
     actual external fun nativeCancelFollows()
     actual external fun nativeSetLeadDeck(deck: Int, glideTicks: Int)
+    actual external fun nativeSetOpenDeck(deck: Int)
     actual external fun nativeDeckFollowState(deck: Int): Int
     actual external fun nativeDeckQuiet(deck: Int): Boolean
     actual external fun nativeDeckSetTempo(deck: Int, bpm: Float)

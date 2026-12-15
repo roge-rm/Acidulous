@@ -1,8 +1,9 @@
 // The set's Link start and stop across a song-end change, against a second
 // Link peer in the same process: the session stays playing through a gap
 // from deck 0 into deck 1, a stop from the peer stops both decks, and a
-// start from it starts deck 1, the open one. Renders in real time, since
-// Link runs on the wall clock. Without multicast it says so and passes.
+// start from it starts deck 1, the open one. Link takes its tempo from the
+// open song's deck. Renders in real time, since Link runs on the wall
+// clock. Without multicast it says so and passes.
 #define DECK_TEST_NO_MAIN
 #include "deck_test.cpp"
 
@@ -82,6 +83,18 @@ int main() {
     std::printf("  link: deck 1 from %lld, open deck %d\n", (long long)origin, e.openDeck);
     check(peerPlaying && origin >= 0 && e.openDeck == 1, "the peer hears the set start, and deck 1 takes over");
     check(!droppedOut && peer.captureAppSessionState().isPlaying(), "the session plays on through the gap");
+
+    // A tempo the user sets on the open song, now on deck 1, reaches the
+    // session; one on the other deck's song doesn't.
+    e.setSongTempo(1, 110.0f);
+    renderFor(e, blocksIn(1.0), next, [&] { return std::fabs(peer.captureAppSessionState().tempo() - 110.0) < 0.01; });
+    const double afterOpen = peer.captureAppSessionState().tempo();
+    e.setSongTempo(0, 90.0f);
+    renderFor(e, blocksIn(0.5), next, [] { return false; });
+    const double afterOther = peer.captureAppSessionState().tempo();
+    std::printf("  link tempo: %.2f after deck 1's, %.2f after deck 0's\n", afterOpen, afterOther);
+    check(std::fabs(afterOpen - 110.0) < 0.01 && std::fabs(afterOther - 110.0) < 0.01,
+          "Link gets the tempo from the open song on deck 1, not from the other deck");
 
     // The peer stops the session: the set stops, both decks.
     {

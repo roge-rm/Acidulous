@@ -1603,6 +1603,11 @@ Java_com_rm_acidulous_engine_EngineNative_nativeSetLeadDeck(JNIEnv *, jobject, j
     host().setLeadDeck(deck, glide);
 }
 
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetOpenDeck(JNIEnv *, jobject, jint deck) {
+    host().setOpenDeck(deck);
+}
+
 JNIEXPORT jint JNICALL
 Java_com_rm_acidulous_engine_EngineNative_nativeDeckFollowState(JNIEnv *, jobject, jint deck) {
     return host().followState(deck);

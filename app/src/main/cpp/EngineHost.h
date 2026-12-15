@@ -344,10 +344,12 @@ class EngineHost {
      * disarms. See Engine::setFollow.
      */
     void setFollow(int deck, int leader, int64_t offset, int64_t glide);
-    /** Disarms every change; one under way is called off unless the song it left has ended. */
+    /** Disarms every change that hasn't started its deck. One that has is done. */
     void cancelFollows();
     /** The deck that sets the tempo while it plays. */
     void setLeadDeck(int deck, int64_t glide = 0);
+    /** The app's open song is on engine deck [deck]: the set's transport, click and recording go with it. */
+    void setOpenDeck(int deck);
     /** Engine::kFollowStarted and kLeaderEnded for the change into [deck]. */
     int followState(int deck) const;
     /** [deck] is stopped and has been silent for a second. */

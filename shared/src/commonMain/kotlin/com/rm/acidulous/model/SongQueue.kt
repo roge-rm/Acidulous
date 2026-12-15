@@ -120,10 +120,12 @@ interface DeckHost {
     fun followState(deck: Int): Int
     /** [deck] is stopped and its tails are done. */
     fun quiet(deck: Int): Boolean
-    /** [deck] sets the tempo while it plays, the tempo gliding to its over [glideTicks], 0 to jump. */
+    /** [deck] sets the tempo while it plays, the tempo gliding to its over [glideTicks], 0 to jump. Only the tempo. */
     fun lead(deck: Int, glideTicks: Long = 0)
     /** The open song is now on [deck]: the engine's side of the swap, before the open song changes. */
     fun swap(deck: Int)
+    /** The engine's open deck, which the set's transport, click and recording go with. */
+    fun open(deck: Int)
     /** The set's crossfader, 0 the open song to 1 the queued one. */
     fun crossfader(x: Float)
     /** [deck]'s song fader on the set mix, before the crossfader. */
@@ -670,6 +672,8 @@ class SongQueue(
         host.follow(q.deck, -1, 0, 0)
         armed = null
         if (started || handedOver) host.lead(playingDeck)
+        // A change that started made it the engine's open deck.
+        if (started) host.open(playingDeck)
         handedOver = false
         focusQueued = false
         host.transpose(q.deck, 0)
@@ -684,6 +688,7 @@ class SongQueue(
         host.crossfader(crossfader)
         for (d in 0..1) host.songFader(d, faders[d].volume, faders[d].mute)
         applyPerform()
+        host.open(playingDeck)
         val q = queued ?: return
         host.sync(q.song, q.deck)
         host.loaded(q.song, q.deck)
@@ -704,7 +709,6 @@ class SongQueue(
         armed = null
         if (outgoing == null) return
         finishOutgoing()
-        // The engine gives the tempo back to the old deck on a stop mid-change; the open song keeps it.
         host.lead(playingDeck)
     }
 
@@ -846,6 +850,7 @@ class SongQueue(
         // The change stays armed until the old song is unloaded: the engine plays it to its end rather than looping.
         host.swap(q.deck)
         playingDeck = q.deck
+        host.open(q.deck)
         host.lead(q.deck)
         main?.adopt(q.editor)
         openedId = q.id

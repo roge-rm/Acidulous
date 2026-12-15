@@ -139,9 +139,9 @@ class Engine : public Rack::ModifiedNoteSink {
          * nothing was loaded on costs nothing.
          */
         int32_t quietBlocks = 0;
-        /** Rendered this block: a machine is on it, or its tails are still ringing. */
+        /** Rendered this block: the open deck, or a machine is on it, or its tails are still ringing. */
         bool live = false;
-        /** The deck's master output this block, before the set mix. Deck 0's is a copy, for exports. */
+        /** The deck's master output this block, before the set mix, for exports of its song alone. */
         float out[kBlockFrames * 2] = {};
         /** The song's fader on the set mix, before the crossfader: gain and mute. Any thread. */
         std::atomic<float> faderGain{1.0f};
@@ -160,7 +160,7 @@ class Engine : public Rack::ModifiedNoteSink {
         /** Audio thread: the leader's end tick and its last bar's length, for the click through a gap. */
         int64_t followEnd = -1;
         int64_t followBar = 0;
-        /** Audio thread: the deck it last followed, to give the tempo back to on a cancel. */
+        /** Audio thread: the deck it last followed. */
         int32_t followLeader = -1;
         /** kFollowStarted and kLeaderEnded for the change into this deck. Written by the audio thread. */
         std::atomic<int32_t> followState{0};
@@ -179,7 +179,7 @@ class Engine : public Rack::ModifiedNoteSink {
      * clears the last change's state. Any thread.
      */
     void setFollow(int32_t d, int32_t leader, int64_t offset, int64_t glide);
-    /** Disarms every follow, and a change not yet complete gives the tempo back to the deck it came from. Any thread. */
+    /** Disarms every follow that hasn't started its deck. A change that has is done and stays. Any thread. */
     void cancelFollows() {
         for (Deck &deck : decks) deck.follow.store(0, std::memory_order_relaxed);
         followCancel.store(true, std::memory_order_release);
@@ -193,24 +193,60 @@ class Engine : public Rack::ModifiedNoteSink {
         if (d < 0 || d >= kDeckCount) return;
         leadWanted.store(d | (std::clamp<int64_t>(glide, 0, int64_t{1} << 40) << 2), std::memory_order_relaxed);
     }
+    /**
+     * The app's open song is now on deck [d]: the set's transport goes with
+     * it. The tempo lead doesn't (setLeadDeck). Any thread; applied at the
+     * next block.
+     */
+    void setOpenDeck(int32_t d) {
+        if (d >= 0 && d < kDeckCount) openWanted.store(d, std::memory_order_relaxed);
+    }
     std::atomic<bool> followCancel{false};
     /** The deck in the low two bits and the glide's ticks above them, -1 for none. */
     std::atomic<int64_t> leadWanted{-1};
+    /** setOpenDeck's deck, -1 for none. */
+    std::atomic<int32_t> openWanted{-1};
     /** Audio thread: the deck that leads the tempo while it plays. */
     int32_t leadDeck = 0;
     /**
      * Audio thread: the open song's deck. The set's transport is its: play
      * and stop with the count-in and Link's wait, MIDI clock start and stop
-     * in and out, the metronome and recording. Follows leadDeck (moveOpenDeck).
+     * in and out, the metronome and recording. Moves to openTarget
+     * (moveOpenDeck), which a change's start and setOpenDeck set.
      */
     int32_t openDeck = 0;
-    /** Makes leadDeck the open deck, unless a start is under way (count-in, Link's wait). */
+    int32_t openTarget = 0;
+    /** openDeck for other threads, as of the last block. */
+    std::atomic<int32_t> openDeckNow{0};
+    /** Makes openTarget the open deck, unless a start is under way (count-in, Link's wait). */
     void moveOpenDeck();
+    /**
+     * Deck [d]'s song tempo from the app. The open deck's goes to Link too,
+     * when the set follows it. Any thread.
+     */
+    void setSongTempo(int32_t d, float bpm);
+    /**
+     * The song-end changes, put aside for an offline render (export,
+     * loudness) that drives the engine itself, and put back after it, so
+     * no change starts in the render and none is left started. Called with
+     * the engine off the device, on the thread that renders.
+     */
+    struct HeldChanges {
+        int64_t follow[kDeckCount] = {};
+        int32_t followState[kDeckCount] = {};
+        int32_t followLeader[kDeckCount] = {};
+        int64_t leadWanted = -1;
+        int32_t openWanted = -1;
+        int32_t openTarget = 0;
+        bool cancel = false;
+    };
+    HeldChanges holdChanges();
+    void restoreChanges(const HeldChanges &held);
     /** A deck plays, or a change is waiting out its gap. Audio thread. */
     bool setRunning() const;
     /** MIDI stop went out this block, from a stop request. */
     bool stopSent = false;
-    /** Stops every deck, for a stop from outside (MIDI clock, Link); a change under way is called off but stays armed. */
+    /** Stops every deck, for a stop from outside (MIDI clock, Link); a change not yet started is called off but stays armed. */
     void requestSetStop();
     /** For tests: clicks the metronome has sounded, and the clock tick of the last one on a bar line. */
     int64_t clicksSounded = 0;
@@ -256,8 +292,8 @@ class Engine : public Rack::ModifiedNoteSink {
     /** Deck [d]'s output after its fader, scaled by [cross], added to [mix]. Audio thread. */
     void mixDeck(int32_t d, const float *in, float *mix, float cross, bool first);
     /**
-     * Keeps the decks' sum under full scale. Only while a deck past 0 is
-     * rendering, so deck 0 alone is never touched. Audio thread.
+     * Keeps the decks' sum under full scale. Only while two decks render,
+     * so one song alone on either deck is never touched. Audio thread.
      */
     dsp::Limiter<kBlockFrames> setLimiter;
     float setLimitL[kBlockFrames] = {}, setLimitR[kBlockFrames] = {};
@@ -498,9 +534,10 @@ class Engine : public Rack::ModifiedNoteSink {
      */
     Effect *inputFx[kInputSlots] = {nullptr, nullptr};
 
-    /** Deck 0's song tuning (see Deck::setSongTuning). The input chain uses it too. */
+    /** Deck 0's song tuning (see Deck::setSongTuning). */
     void setSongTuning(const float *ratios) { decks[0].setSongTuning(ratios); }
-    const float *songTuning() const { return decks[0].songTuning(); }
+    /** The open deck's song tuning, which the input chain plays in. Audio thread. */
+    const float *songTuning() const { return decks[openDeck].songTuning(); }
 
     Capture capture;
     /**

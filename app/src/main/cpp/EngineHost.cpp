@@ -1461,6 +1461,8 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     // at full quality whatever the setting says, since there's no deadline.
     const OfflineRender renderingAtFullQuality;
     sAudio.stop();
+    // No song-end change starts in the render; an armed one is put back after.
+    const Engine::HeldChanges held = sEngine.holdChanges();
     Engine::Deck &song = sEngine.decks[deck];
     seq::Transport &transport = song.transport;
     const bool loopSongBefore = transport.loopSong();
@@ -1581,6 +1583,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     transport.setLauncher(launcherBefore);
     click.value = clickBefore;
     sEngine.pushParam(click);
+    sEngine.restoreChanges(held);
     if (!sAudio.start()) LOGE("audio failed to restart after render");
     rendering.store(false);
     LOGI("rendered %zu file(s) from %s: %lld blocks (%.2f s), peak %.3f%s", targets.size(),
@@ -1623,19 +1626,14 @@ void EngineHost::cancelFollows() { sEngine.cancelFollows(); }
 void EngineHost::setLeadDeck(int deck, int64_t glide) {
     if (deck >= 0 && deck < kDeckCount) sEngine.setLeadDeck(deck, glide);
 }
+void EngineHost::setOpenDeck(int deck) { sEngine.setOpenDeck(deck); }
 int EngineHost::followState(int deck) const {
     return deck >= 0 && deck < kDeckCount ? sEngine.decks[deck].followState.load(std::memory_order_relaxed) : 0;
 }
 bool EngineHost::deckQuiet(int deck) const {
     return deck >= 0 && deck < kDeckCount && sEngine.decks[deck].quiet.load(std::memory_order_relaxed);
 }
-void EngineHost::setDeckTempo(float bpm, int deck) {
-    if (deck == 0) {
-        sEngine.clock.requestSongTempo(bpm);
-    } else if (deck > 0 && deck < kDeckCount) {
-        sEngine.decks[deck].songTempo.store(std::clamp(bpm, 20.0f, 999.0f), std::memory_order_relaxed);
-    }
-}
+void EngineHost::setDeckTempo(float bpm, int deck) { sEngine.setSongTempo(deck, bpm); }
 float EngineHost::crossfader() const { return sEngine.crossfader.load(std::memory_order_relaxed); }
 void EngineHost::transportStop(int deck) { deckTransport(deck).requestStop(); }
 void EngineHost::transportRewind(int deck) { deckTransport(deck).requestRewind(); }

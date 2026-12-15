@@ -1024,6 +1024,8 @@ object NativeEngine {
     /** Engine deck [deck] sets the tempo while it plays, gliding to it over [glideTicks] from the tempo now, 0 to jump. */
     fun setLeadDeck(deck: Int, glideTicks: Long = 0) =
         EngineNative.nativeSetLeadDeck(deck, glideTicks.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())
+    /** The open song is on engine deck [deck]: the set's transport, click and recording go with it. Not the tempo lead. */
+    fun setOpenDeck(deck: Int) = EngineNative.nativeSetOpenDeck(deck)
     /** Whether engine deck [deck] is playing. */
     fun engineDeckPlaying(deck: Int): Boolean = EngineNative.nativeDeckIsPlaying(deck)
     /** Clip mode: engine deck [deck]'s clips stop on the next line, or at the ends of their loops. Its transport runs on. */

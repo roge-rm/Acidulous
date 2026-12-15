@@ -147,6 +147,7 @@ object EngineDecks : com.rm.acidulous.model.DeckHost {
         EngineSync.swapDecks()
         com.rm.acidulous.engine.NativeEngine.playingDeck = deck
     }
+    override fun open(deck: Int) = com.rm.acidulous.engine.NativeEngine.setOpenDeck(deck)
     override fun crossfader(x: Float) = com.rm.acidulous.engine.NativeEngine.setCrossfader(x)
     override fun songFader(deck: Int, volume: Float, mute: Boolean) = com.rm.acidulous.engine.NativeEngine.setSongFader(deck, volume, mute)
     override fun setPerform(deck: Int) = com.rm.acidulous.engine.NativeEngine.setSetPerformDeck(deck)

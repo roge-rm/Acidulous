@@ -33,6 +33,8 @@ class SongDeckTest {
         override fun quiet(deck: Int): Boolean = true
         override fun lead(deck: Int, glideTicks: Long) { lead = deck; leadGlide = glideTicks }
         override fun swap(deck: Int) {}
+        var open = -1
+        override fun open(deck: Int) { open = deck }
         override fun crossfader(x: Float) {}
         override fun songFader(deck: Int, volume: Float, mute: Boolean) {}
         override fun setPerform(deck: Int) {}
@@ -193,11 +195,37 @@ class SongDeckTest {
 
     @Test
     fun aHandOverGlidesOverTheChosenBars() = withQueued(0) { s ->
+        val open = s.decks.open
         s.queue.handOver(2)
         assertEquals(s.q.deck, s.decks.lead)
+        // Only the tempo: the open deck stays with the open song.
+        assertEquals(open, s.decks.open)
         val bar = s.q.song.signatureOf(s.q.song.scenes.first()).ticksPerBar.toLong()
         assertEquals(2 * bar, s.decks.leadGlide)
         s.queue.handOver()
         assertEquals(0L, s.decks.leadGlide)
+    }
+
+    @Test
+    fun aNoteHeldAcrossAChangeStaysWithItsSong() = withQueued(0) { s ->
+        val scene = s.q.song.scenes.first()
+        fun ev(engineRack: Int, cmd: Int, pitch: Int, vel: Int) =
+            longArrayOf(0L, scene.engineId, 0L, (engineRack.toLong() shl 24) or (cmd.toLong() shl 16) or (pitch.toLong() shl 8) or vel.toLong(), 0L)
+        val openIds: (Long) -> String? = { id -> s.main.song.scenes.firstOrNull { it.engineId == id }?.id }
+        val queuedIds: (Long) -> String? = { id -> s.q.song.scenes.firstOrNull { it.engineId == id }?.id }
+        val r = Recorder().apply { quantise = false }
+        // Before the change: one note held on the queued song's track 1, one on the open song's track 2 and one on its track 0.
+        val before = ev(SongDeck.DECK_RACKS + 1, 0x90, 77, 100) + ev(2, 0x90, 79, 100) + ev(0, 0x90, 81, 100)
+        r.take(before, 3, 0, s.main.song, Position(0, 0, 0), true, openIds, other = s.q.song, otherSceneIdOf = queuedIds)
+        // After it the queued song is open on engine deck 1 and the old one plays out, out of reach.
+        val after = ev(SongDeck.DECK_RACKS + 1, 0x80, 77, 0) + ev(2, 0x80, 79, 0)
+        val result = r.take(after, 2, 1, s.q.song, Position(0, 0, 0), true, queuedIds)
+        val track1 = result.song.tracks[1].clips[scene.id]?.notes.orEmpty()
+        assertTrue(track1.any { it.pitch == 77 })
+        assertFalse(result.song.tracks[2].clips[scene.id]?.notes.orEmpty().any { it.pitch == 79 })
+        assertNull(result.other)
+        // The one still held when recording stops doesn't land in the new open song.
+        val flushed = r.flush(result.song, queuedIds, openDeck = 1)
+        assertFalse(flushed.song.tracks[0].clips[scene.id]?.notes.orEmpty().any { it.pitch == 81 })
     }
 }

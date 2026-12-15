@@ -56,6 +56,9 @@ class Timebase {
 
     /** Audio thread: tells the session we started or stopped. */
     virtual void proposePlaying(bool playing) = 0;
+
+    /** Any thread: a tempo the user set, for the session. Only Link takes one. */
+    virtual void tempoFromApp(double /*bpm*/) {}
 };
 
 } // namespace acidulous

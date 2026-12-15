@@ -39,6 +39,9 @@ class SongQueueTest {
         override fun quiet(deck: Int): Boolean = quiet[deck]
         override fun lead(deck: Int, glideTicks: Long) { lead = deck; leadGlide = glideTicks }
         override fun swap(deck: Int) { playingDeck = deck; log += "swap $deck" }
+        /** The engine's open deck. */
+        var open = 0
+        override fun open(deck: Int) { open = deck }
         override fun crossfader(x: Float) { engineFader = if (playingDeck == 0) x else 1f - x }
         /** Each engine deck's song fader, and where the perform effects run. */
         val songFaders = arrayOf(SongFader(), SongFader())
@@ -195,6 +198,7 @@ class SongQueueTest {
         assertEquals(0, queue.freeDeck)
         assertNull(queue.queued)
         assertEquals(1, decks.lead)
+        assertEquals(1, decks.open)
         assertEquals("swap 1", decks.log.last())
 
         decks.quiet[0] = true
@@ -358,7 +362,6 @@ class SongQueueTest {
         decks.quiet[0] = false
         queue.poll(main.song)
         assertEquals(1, queue.playingDeck)
-        decks.lead = 0 // the engine gave the tempo back on the stop
         queue.stopped()
         assertEquals("clear 0", decks.log.last())
         assertEquals(1, decks.lead)
