@@ -250,4 +250,20 @@ internal expect object EngineNative {
     fun nativeDeckSetSongTuning(deck: Int, ratios: FloatArray?)
     fun nativeDeckSetSwingUnit(deck: Int, unit: Int)
     fun nativeSetCrossfader(x: Float)
+    fun nativeDeckSetFollow(deck: Int, leader: Int, offset: Long, glide: Long)
+    fun nativeCancelFollows()
+    fun nativeSetLeadDeck(deck: Int)
+    fun nativeDeckFollowState(deck: Int): Int
+    fun nativeDeckQuiet(deck: Int): Boolean
+    fun nativeDeckSetTempo(deck: Int, bpm: Float)
+    fun nativeDeckRewind(deck: Int)
+    fun nativeDeckQueuedScene(deck: Int): Int
+    fun nativeDeckStopAtEndArmed(deck: Int): Boolean
+    fun nativeDeckPeakLevel(deck: Int): Float
+    fun nativeDeckGroupPeak(deck: Int, group: Int): Float
+    fun nativeDeckMasterFade(deck: Int): Float
+    fun nativeDeckLoudness(deck: Int): FloatArray
+    fun nativeDeckResetLoudness(deck: Int)
+    fun nativeDeckSetFill(deck: Int, on: Boolean)
+    fun nativeDeckSetLaunchQuantise(deck: Int, ticks: Int)
 }

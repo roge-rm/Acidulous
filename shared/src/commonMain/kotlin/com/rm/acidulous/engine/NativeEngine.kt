@@ -18,10 +18,10 @@ object NativeEngine {
     val isRunning: Boolean get() = EngineNative.nativeIsRunning()
 
     /** Queues a machine of [typeName] to be mounted on [rackId]. Applied at a block boundary. */
-    fun mountMachine(rackId: Int, typeName: String): Boolean = EngineNative.nativeMountMachine(rackId, typeName)
-    fun unmountMachine(rackId: Int) = EngineNative.nativeUnmountMachine(rackId)
+    fun mountMachine(rackId: Int, typeName: String): Boolean = EngineNative.nativeMountMachine(rk(rackId), typeName)
+    fun unmountMachine(rackId: Int) = EngineNative.nativeUnmountMachine(rk(rackId))
     /** Mounts an insert effect on one of a rack's four slots. An empty [typeName] clears it. */
-    fun mountEffect(rackId: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeMountEffect(rackId, slot, typeName)
+    fun mountEffect(rackId: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeMountEffect(rk(rackId), slot, typeName)
 
     /**
      * Put an effect on one of the two send buses, or empty it with "".
@@ -30,11 +30,15 @@ object NativeEngine {
      * units `send1` and `send2`, the same way inserts use `effect1` to
      * `effect4`.
      */
-    fun mountSend(slot: Int, typeName: String): Boolean = EngineNative.nativeMountSend(slot, typeName)
-    fun mountMasterInsert(slot: Int, typeName: String): Boolean = EngineNative.nativeMountMasterInsert(slot, typeName)
-    fun mountGroupInsert(group: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeMountGroupInsert(group, slot, typeName)
+    fun mountSend(slot: Int, typeName: String): Boolean =
+        if (playingDeck == 0) EngineNative.nativeMountSend(slot, typeName) else deckMountSend(0, slot, typeName)
+    fun mountMasterInsert(slot: Int, typeName: String): Boolean =
+        if (playingDeck == 0) EngineNative.nativeMountMasterInsert(slot, typeName) else deckMountMasterInsert(0, slot, typeName)
+    fun mountGroupInsert(group: Int, slot: Int, typeName: String): Boolean =
+        if (playingDeck == 0) EngineNative.nativeMountGroupInsert(group, slot, typeName) else deckMountGroupInsert(0, group, slot, typeName)
     /** Group [group]'s peak since the last read. */
-    fun groupPeak(group: Int): Float = EngineNative.nativeGroupPeak(group)
+    fun groupPeak(group: Int): Float =
+        if (playingDeck == 0) EngineNative.nativeGroupPeak(group) else EngineNative.nativeDeckGroupPeak(playingDeck, group)
 
     /**
      * An effect on the incoming audio, before anything hears it.
@@ -52,7 +56,7 @@ object NativeEngine {
     fun prewarm() = EngineNative.nativePrewarm()
 
     /** Mounts a modifier (Scale, Chord, Arp) before the machine. An empty [typeName] clears it. */
-    fun mountInputMod(rackId: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeMountInputMod(rackId, slot, typeName)
+    fun mountInputMod(rackId: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeMountInputMod(rk(rackId), slot, typeName)
 
     /**
      * The longest a sample may be, in seconds.
@@ -69,7 +73,7 @@ object NativeEngine {
 
     /** Decodes a WAV and mounts it on a pad. An empty path clears it. Returns an error message, or "" on success. */
     fun loadSample(rackId: Int, slot: Int, absolutePath: String, maxSeconds: Int = PAD_SECONDS): String =
-        EngineNative.nativeLoadSample(rackId, slot, absolutePath, maxSeconds)
+        EngineNative.nativeLoadSample(rk(rackId), slot, absolutePath, maxSeconds)
     /**
      * Multisample maps for Mosaic. All three block while the instrument is
      * built and decoded, so call them from a worker.
@@ -80,14 +84,14 @@ object NativeEngine {
         return raw.trim().lines().filter { it.isNotBlank() }
     }
     suspend fun soundFontError(path: String): String = EngineNative.nativeSoundFontPresets(path).let { if (it.startsWith("!")) it.drop(1) else "" }
-    suspend fun loadSoundFont(rackId: Int, path: String, presetIndex: Int): String = EngineNative.nativeLoadSoundFont(rackId, path, presetIndex)
+    suspend fun loadSoundFont(rackId: Int, path: String, presetIndex: Int): String = EngineNative.nativeLoadSoundFont(rk(rackId), path, presetIndex)
     /** One zone per line: path|lowKey|highKey|rootKey|lowVel|highVel|cents|gain|pan|loop */
-    suspend fun loadZoneMap(rackId: Int, spec: String, name: String): String = EngineNative.nativeLoadZoneMap(rackId, spec, name)
+    suspend fun loadZoneMap(rackId: Int, spec: String, name: String): String = EngineNative.nativeLoadZoneMap(rk(rackId), spec, name)
     /** "name|zones|samples|seconds" for the mounted map, or "". */
-    fun sampleMapInfo(rackId: Int): String = EngineNative.nativeSampleMapInfo(rackId)
+    fun sampleMapInfo(rackId: Int): String = EngineNative.nativeSampleMapInfo(rk(rackId))
 
     /** "name|frames|stereo" for a loaded pad, or "". */
-    fun sampleInfo(rackId: Int, slot: Int): String = EngineNative.nativeSampleInfo(rackId, slot)
+    fun sampleInfo(rackId: Int, slot: Int): String = EngineNative.nativeSampleInfo(rk(rackId), slot)
 
     /**
      * A pad's sample as [out].size / 2 pairs of min and max, for drawing,
@@ -99,7 +103,7 @@ object NativeEngine {
      * whole range.
      */
     fun sampleShape(rack: Int, pad: Int, out: FloatArray, fromFrame: Int = 0, toFrame: Int = 0): Int =
-        EngineNative.nativeSampleShape(rack, pad, out, fromFrame, toFrame)
+        EngineNative.nativeSampleShape(rk(rack), pad, out, fromFrame, toFrame)
 
     /** What an import produced: where it went, and whether all of it made it. */
     data class Imported(val path: String, val truncated: Boolean)
@@ -173,8 +177,8 @@ object NativeEngine {
         EngineNative.nativeMeasureLoudness(tailSeconds, startScene, maxSeconds)
     fun setRenderGain(db: Float) = EngineNative.nativeSetRenderGain(db)
     /** Momentary, short-term and integrated LUFS and true peak dBTP of the master. Reading keeps it measuring. */
-    fun loudness(): FloatArray = EngineNative.nativeLoudness()
-    fun resetLoudness() = EngineNative.nativeResetLoudness()
+    fun loudness(): FloatArray = if (playingDeck == 0) EngineNative.nativeLoudness() else EngineNative.nativeDeckLoudness(playingDeck)
+    fun resetLoudness() = if (playingDeck == 0) EngineNative.nativeResetLoudness() else EngineNative.nativeDeckResetLoudness(playingDeck)
     val isRendering: Boolean get() = EngineNative.nativeIsRendering()
     val renderedSeconds: Float get() = EngineNative.nativeRenderedSeconds()
     val renderedPeak: Float get() = EngineNative.nativeRenderedPeak()
@@ -189,7 +193,7 @@ object NativeEngine {
     val inputModTypes: List<String> get() = EngineNative.nativeInputModTypes().toList()
     fun inputModParamInfo(type: String): List<ParamInfo> = EngineNative.nativeInputModParamInfo(type).map { ParamInfo.parse(it) }
     /** Normalised 0..1 value of a mounted unit's parameter, or -1. */
-    fun paramNormalized(rackId: Int, unit: String, name: String): Float = EngineNative.nativeParamNormalized(rackId, unit, name)
+    fun paramNormalized(rackId: Int, unit: String, name: String): Float = EngineNative.nativeParamNormalized(rk(rackId), unit, name)
 
     /**
      * Told of every key played into a rack, from the screen or a MIDI port,
@@ -199,12 +203,12 @@ object NativeEngine {
 
     fun noteOn(rackId: Int, note: Int, velocity: Int = 100) {
         noteWatch?.invoke(rackId, note, true)
-        EngineNative.nativeNoteOn(rackId, note, velocity)
+        EngineNative.nativeNoteOn(rk(rackId), note, velocity)
     }
 
     fun noteOff(rackId: Int, note: Int) {
         noteWatch?.invoke(rackId, note, false)
-        EngineNative.nativeNoteOff(rackId, note)
+        EngineNative.nativeNoteOff(rk(rackId), note)
     }
 
     /**
@@ -219,7 +223,7 @@ object NativeEngine {
             if (kind == 0x90 && data2 > 0) watch(rackId, data1, true)
             else if (kind == 0x80 || kind == 0x90) watch(rackId, data1, false)
         }
-        EngineNative.nativeMidiEvent(rackId, status, data1, data2, channel)
+        EngineNative.nativeMidiEvent(rk(rackId), status, data1, data2, channel)
     }
 
     /**
@@ -247,10 +251,10 @@ object NativeEngine {
      * would write a point nobody played.
      */
     fun controlChange(rackId: Int, cc: Int, value: Int, record: Boolean = true) =
-        EngineNative.nativeControlChange(rackId, cc, value, record)
+        EngineNative.nativeControlChange(rk(rackId), cc, value, record)
 
     fun channelPressure(rackId: Int, value: Int, record: Boolean = true) =
-        EngineNative.nativeChannelPressure(rackId, value, record)
+        EngineNative.nativeChannelPressure(rk(rackId), value, record)
 
     /**
      * [unit] is "machine", "effect1".."effect4", "mod1", "mod2", "mod3" or "channel".
@@ -260,32 +264,41 @@ object NativeEngine {
      * what's mounted.
      */
     fun setParam(rackId: Int, unit: String, name: String, value: Float, record: Boolean = true, quantise: Int = 0): Boolean =
-        EngineNative.nativeSetParam(rackId, unit, name, value, record, quantise)
+        EngineNative.nativeSetParam(rk(rackId), unit, name, value, record, quantise)
 
     // --- Transport -----------------------------------------------------------
     /** Play from the top of [sceneIdx]; -1 restarts the current scene. */
-    fun transportPlay(sceneIdx: Int = -1) = EngineNative.nativeTransportPlay(sceneIdx)
-    /** Stops the set: deck 0's transport and the queued deck's. */
+    fun transportPlay(sceneIdx: Int = -1) =
+        if (playingDeck == 0) EngineNative.nativeTransportPlay(sceneIdx) else EngineNative.nativeDeckPlay(playingDeck, sceneIdx)
+    /**
+     * Stops the set: both decks. A song-end change under way is called off,
+     * unless the song it left has already ended.
+     */
     fun transportStop() {
+        EngineNative.nativeCancelFollows()
         EngineNative.nativeTransportStop()
         for (deck in 1 until DECKS) EngineNative.nativeDeckStop(deck)
+        onSetStop?.invoke()
     }
+    /** Told after [transportStop], for the song queue to arm its change again. Main thread. */
+    var onSetStop: (() -> Unit)? = null
 
     /** Back to the start of the song without playing. See Transport.h. */
-    fun transportRewind() = EngineNative.nativeTransportRewind()
+    fun transportRewind() = if (playingDeck == 0) EngineNative.nativeTransportRewind() else EngineNative.nativeDeckRewind(playingDeck)
 
     /** The scene queued to follow this one, or -1. Setting it cancels a pending stop. */
     var queuedScene: Int
-        get() = EngineNative.nativeQueuedScene()
-        set(value) = EngineNative.nativeQueueScene(value)
+        get() = if (playingDeck == 0) EngineNative.nativeQueuedScene() else EngineNative.nativeDeckQueuedScene(playingDeck)
+        set(value) = if (playingDeck == 0) EngineNative.nativeQueueScene(value) else EngineNative.nativeDeckQueueScene(playingDeck, value)
 
     /** Let the playing scene finish its repeats and then stop. */
     var stopAtEnd: Boolean
-        get() = EngineNative.nativeIsStopAtEndArmed()
-        set(value) = EngineNative.nativeSetStopAtEnd(value)
-    val isPlaying: Boolean get() = EngineNative.nativeIsPlaying()
-    fun setLoopScene(on: Boolean) = EngineNative.nativeSetLoopScene(on)
-    fun setLoopSong(on: Boolean) = EngineNative.nativeSetLoopSong(on)
+        get() = if (playingDeck == 0) EngineNative.nativeIsStopAtEndArmed() else EngineNative.nativeDeckStopAtEndArmed(playingDeck)
+        set(value) = if (playingDeck == 0) EngineNative.nativeSetStopAtEnd(value) else EngineNative.nativeDeckSetStopAtEnd(playingDeck, value)
+    /** The set is playing: either deck, so a change from one song to the next reads as one play. */
+    val isPlaying: Boolean get() = (0 until DECKS).any { deckIsPlaying(it) }
+    fun setLoopScene(on: Boolean) = if (playingDeck == 0) EngineNative.nativeSetLoopScene(on) else EngineNative.nativeDeckSetLoopScene(playingDeck, on)
+    fun setLoopSong(on: Boolean) = if (playingDeck == 0) EngineNative.nativeSetLoopSong(on) else EngineNative.nativeDeckSetLoopSong(playingDeck, on)
 
     /** REC arm: while armed, playing records. */
     var recordArmed: Boolean
@@ -305,14 +318,14 @@ object NativeEngine {
     /** The song tempo. Reading returns the effective tempo, which a scene may override. */
     var tempo: Float
         get() = EngineNative.nativeGetTempo()
-        set(bpm) = EngineNative.nativeSetTempo(bpm)
+        set(bpm) = if (playingDeck == 0) EngineNative.nativeSetTempo(bpm) else EngineNative.nativeDeckSetTempo(playingDeck, bpm)
 
     /** Packed scene | repeat | tick-in-iteration. Decode with [Position.unpack]. */
-    val positionPacked: Long get() = EngineNative.nativeGetPositionPacked()
+    val positionPacked: Long get() = if (playingDeck == 0) EngineNative.nativeGetPositionPacked() else EngineNative.nativeDeckPosition(playingDeck)
 
     // --- Clip mode -----------------------------------------------------------
     /** Turns the grid into a launcher: every rack plays whichever clip it was given. */
-    fun setLauncher(on: Boolean) = EngineNative.nativeSetLauncher(on)
+    fun setLauncher(on: Boolean) = if (playingDeck == 0) EngineNative.nativeSetLauncher(on) else EngineNative.nativeDeckSetLauncher(playingDeck, on)
 
     /**
      * Whether Fill trigs may sound.
@@ -320,28 +333,29 @@ object NativeEngine {
      * Held rather than latched, so it's a plain flag. An offline render never
      * has it held, so songs with fill trigs export the same way every time.
      */
-    fun setFill(on: Boolean) = EngineNative.nativeSetFill(on)
+    fun setFill(on: Boolean) = if (playingDeck == 0) EngineNative.nativeSetFill(on) else EngineNative.nativeDeckSetFill(playingDeck, on)
 
     /** 0 swaps at the end of the playing clip's cycle; otherwise a tick grid. */
-    fun setLaunchQuantise(ticks: Int) = EngineNative.nativeSetLaunchQuantise(ticks)
+    fun setLaunchQuantise(ticks: Int) =
+        if (playingDeck == 0) EngineNative.nativeSetLaunchQuantise(ticks) else EngineNative.nativeDeckSetLaunchQuantise(playingDeck, ticks)
 
     /**
      * A cell was tapped. Whether that starts, cancels or stops a clip is
      * decided on the audio thread against what's actually playing, so a tap
      * is never read against stale state.
      */
-    fun launchClip(rack: Int, sceneId: Long) = EngineNative.nativeLaunchClip(rack, sceneId)
+    fun launchClip(rack: Int, sceneId: Long) = EngineNative.nativeLaunchClip(rk(rack), sceneId)
 
     /**
      * A scene's header in clip mode: its clips start and every track without
      * a clip in it stops, all on one tick (the next grid line, or the end of
      * the longest clip playing). A track already playing its clip carries on.
      */
-    fun launchScene(sceneId: Long) = EngineNative.nativeLaunchScene(sceneId)
-    fun stopAllClips() = EngineNative.nativeStopAllClips()
+    fun launchScene(sceneId: Long) = if (playingDeck == 0) EngineNative.nativeLaunchScene(sceneId) else EngineNative.nativeDeckLaunchScene(playingDeck, sceneId)
+    fun stopAllClips() = if (playingDeck == 0) EngineNative.nativeStopAllClips() else EngineNative.nativeDeckStopAllClips(playingDeck)
 
     /** Forget what this track had queued, whatever has happened since. */
-    fun cancelLaunch(rack: Int) = EngineNative.nativeCancelLaunch(rack)
+    fun cancelLaunch(rack: Int) = EngineNative.nativeCancelLaunch(rk(rack))
 
     // --- MIDI out ------------------------------------------------------------
     /** 24 pulses per quarter note, plus start, stop and song position. */
@@ -361,9 +375,10 @@ object NativeEngine {
     /** Follow an incoming clock rather than the song's own tempo. */
     fun setExternalSync(on: Boolean) = EngineNative.nativeSetExternalSync(on)
     /** A track's tuning: 128 ratios to equal temperament, or null for equal temperament. */
-    fun setTuning(rack: Int, ratios: FloatArray?) = EngineNative.nativeSetTuning(rack, ratios)
+    fun setTuning(rack: Int, ratios: FloatArray?) =
+        if (rack < 0 && playingDeck != 0) EngineNative.nativeDeckSetSongTuning(playingDeck, ratios) else EngineNative.nativeSetTuning(rk(rack), ratios)
     /** A rack's eight macro knob names, joined by newlines. Only stored; the norns shows them. */
-    fun setMacroNames(rack: Int, names: String) = EngineNative.nativeSetMacroNames(rack, names)
+    fun setMacroNames(rack: Int, names: String) = EngineNative.nativeSetMacroNames(rk(rack), names)
 
     // --- Ableton Link -------------------------------------------------------
     fun setLink(on: Boolean) = EngineNative.nativeSetLink(on)
@@ -379,11 +394,11 @@ object NativeEngine {
     fun syncState(): Long = EngineNative.nativeSyncState()
 
     /** Fills [out] (one per rack) with packed scene | pending | tick-in-cycle. */
-    fun launchStates(out: LongArray) = EngineNative.nativeLaunchStates(out)
+    fun launchStates(out: LongArray) = if (playingDeck == 0) EngineNative.nativeLaunchStates(out) else EngineNative.nativeDeckLaunchStates(playingDeck, out)
 
-    fun notesOn(rackId: Int): Int = EngineNative.nativeGetNotesOn(rackId)
-    fun debugParam(rackId: Int, name: String): Float = EngineNative.nativeDebugParam(rackId, name)
-    fun notesOff(rackId: Int): Int = EngineNative.nativeGetNotesOff(rackId)
+    fun notesOn(rackId: Int): Int = EngineNative.nativeGetNotesOn(rk(rackId))
+    fun debugParam(rackId: Int, name: String): Float = EngineNative.nativeDebugParam(rk(rackId), name)
+    fun notesOff(rackId: Int): Int = EngineNative.nativeGetNotesOff(rk(rackId))
 
     // --- Song snapshot builder (see EngineSync) ------------------------------
     fun snapshotBegin(): Long = EngineNative.nativeSnapshotBegin()
@@ -413,11 +428,12 @@ object NativeEngine {
     ): Boolean = EngineNative.nativeSnapshotSetClip(handle, rack, scene, rev, bars, playMode, mute, seed, notes, expr, lyrics)
     fun snapshotSetLane(handle: Long, rack: Int, scene: Int, machineType: String, unit: String, name: String, linear: Boolean, points: FloatArray): Boolean =
         EngineNative.nativeSnapshotSetLane(handle, rack, scene, machineType, unit, name, linear, points)
-    fun snapshotCommit(handle: Long): Boolean = EngineNative.nativeSnapshotCommit(handle)
+    fun snapshotCommit(handle: Long): Boolean =
+        if (playingDeck == 0) EngineNative.nativeSnapshotCommit(handle) else EngineNative.nativeSnapshotCommitDeck(handle, playingDeck)
     fun snapshotAbandon(handle: Long) = EngineNative.nativeSnapshotAbandon(handle)
 
     /** Decode a WAV and mount it with its transients. Worker only. */
-    suspend fun loadTake(rack: Int, path: String): String = EngineNative.nativeLoadTake(rack, path)
+    suspend fun loadTake(rack: Int, path: String): String = EngineNative.nativeLoadTake(rk(rack), path)
 
     /**
      * What an audio track holds, one line per region:
@@ -428,11 +444,11 @@ object NativeEngine {
      * naming one file. The engine decodes each distinct file once however
      * many lines mention it. An empty spec clears the reel.
      */
-    suspend fun loadReel(rack: Int, spec: String): String = EngineNative.nativeLoadReel(rack, spec)
+    suspend fun loadReel(rack: Int, spec: String): String = EngineNative.nativeLoadReel(rk(rack), spec)
     /** Listens through a phrase on a Bias, or stops with an empty spec. See `listenSpec`. */
-    suspend fun listenReel(rack: Int, spec: String): String = EngineNative.nativeListenReel(rack, spec)
+    suspend fun listenReel(rack: Int, spec: String): String = EngineNative.nativeListenReel(rk(rack), spec)
     /** Frames played since listening started on [rack], -1 when not listening. */
-    fun listenPlayed(rack: Int): Long = EngineNative.nativeListenPlayed(rack)
+    fun listenPlayed(rack: Int): Long = EngineNative.nativeListenPlayed(rk(rack))
     /** A stack's takes scored by phrase, flat, or null. See `model/Comp.kt` (scoreSpec). */
     suspend fun scoreTakes(spec: String): FloatArray? = EngineNative.nativeScoreTakes(spec)
     /** The shift that lines up each phrase of a double, or null. See `model/Comp.kt` (lineUpSpec). */
@@ -455,22 +471,22 @@ object NativeEngine {
      * caller's thread, so only call this from a worker. An empty path clears
      * what's mounted.
      */
-    suspend fun loadUtterance(rack: Int, path: String): String = EngineNative.nativeLoadUtterance(rack, path)
+    suspend fun loadUtterance(rack: Int, path: String): String = EngineNative.nativeLoadUtterance(rk(rack), path)
     /**
      * A file for an Abacus to borrow its levels from, analysed on the
      * caller's thread, so only call this from a worker. An empty path clears it.
      */
-    suspend fun loadBorrowFile(rack: Int, path: String): String = EngineNative.nativeLoadBorrowFile(rack, path)
+    suspend fun loadBorrowFile(rack: Int, path: String): String = EngineNative.nativeLoadBorrowFile(rk(rack), path)
     /**
      * A recorded voice for a Diction: a line per held vowel,
      * "PHONE|path|holdFrom|holdTo" in frames, or "" for the built-in voice.
      */
     /** A Diction's recorded voice: slot 0 the one it sings in, 1 the one it morphs to. */
-    suspend fun loadVoice(rack: Int, slot: Int, spec: String): String = EngineNative.nativeLoadVoice(rack, slot, spec)
+    suspend fun loadVoice(rack: Int, slot: Int, spec: String): String = EngineNative.nativeLoadVoice(rk(rack), slot, spec)
 
     /** Compile and mount Formulate's expression and tables. Returns "" or the reason. */
     suspend fun loadFormula(rack: Int, formula: String, arp: String, duty: String, vol: String): String =
-        EngineNative.nativeLoadFormula(rack, formula, arp, duty, vol)
+        EngineNative.nativeLoadFormula(rk(rack), formula, arp, duty, vol)
 
     /**
      * Compile a Formula effect's expression and hand it to the effect in [unit]'s
@@ -478,7 +494,7 @@ object NativeEngine {
      * a track insert). Returns "" or the reason.
      */
     suspend fun loadEffectFormula(rack: Int, unit: String, formula: String): String =
-        EngineNative.nativeLoadEffectFormula(rack, unit, formula)
+        EngineNative.nativeLoadEffectFormula(rk(rack), unit, formula)
 
     /**
      * Reads the impulse at [path], shapes it with a Venue's length, decay and
@@ -486,7 +502,7 @@ object NativeEngine {
      * empty path takes it away. Returns "" or what went wrong.
      */
     suspend fun loadImpulse(rack: Int, unit: String, path: String, length01: Float, decay01: Float, stretch01: Float): String =
-        EngineNative.nativeLoadImpulse(rack, unit, path, length01, decay01, stretch01)
+        EngineNative.nativeLoadImpulse(rk(rack), unit, path, length01, decay01, stretch01)
 
     /**
      * Build and mount Cumulus's tables for a rack. Slow, so worker only.
@@ -494,7 +510,7 @@ object NativeEngine {
      * the song never set. Passed in rather than read from the engine, which
      * may not have them yet.
      */
-    suspend fun buildCloud(rack: Int, spectrum01: FloatArray): String = EngineNative.nativeBuildCloud(rack, spectrum01)
+    suspend fun buildCloud(rack: Int, spectrum01: FloatArray): String = EngineNative.nativeBuildCloud(rk(rack), spectrum01)
 
     // --- Freeze --------------------------------------------------------------
     /** What a freeze produced, or why it didn't happen. */
@@ -509,7 +525,7 @@ object NativeEngine {
      * call it on a worker and not while the transport is running.
      */
     suspend fun freezeClip(rack: Int, sceneId: Long, path: String, tailSeconds: Float = 8f): FreezeResult {
-        val out = EngineNative.nativeFreezeClip(rack, sceneId, path, tailSeconds)
+        val out = EngineNative.nativeFreezeClip(rk(rack), sceneId, path, tailSeconds)
         val parts = out.split("|")
         return if (parts.size == 6 && parts[0] == "ok") {
             FreezeResult.Ok(
@@ -528,7 +544,7 @@ object NativeEngine {
         bpms: FloatArray,
         ticks: IntArray,
         tails: IntArray,
-    ): String = EngineNative.nativeLoadFrozen(rack, sceneIds, paths, bpms, ticks, tails)
+    ): String = EngineNative.nativeLoadFrozen(rk(rack), sceneIds, paths, bpms, ticks, tails)
 
     /**
      * Takes every rack's frozen clips away. Song lines start with it, so a
@@ -544,7 +560,7 @@ object NativeEngine {
      */
     suspend fun mountFrozen(
         rack: Int, sceneId: Long, path: String, bpm: Float, ticks: Int, loopFrames: Int, tailFrames: Int, peak: Float,
-    ): String = EngineNative.nativeMountFrozen(rack, sceneId, path, bpm, ticks, loopFrames, tailFrames, peak)
+    ): String = EngineNative.nativeMountFrozen(rk(rack), sceneId, path, bpm, ticks, loopFrames, tailFrames, peak)
 
     // --- Settings that belong to the device ----------------------------------
     /** Output buffer size in bursts: 1 tight, 2 default, 4 safe. */
@@ -599,7 +615,7 @@ object NativeEngine {
     fun worstPhaseUs(phase: Phase): Int = EngineNative.nativeWorstPhaseUs(phase.ordinal)
 
     /** The most this rack has cost since last read, in microseconds. Reading clears it. */
-    fun worstRackUs(rack: Int): Int = EngineNative.nativeWorstRackUs(rack)
+    fun worstRackUs(rack: Int): Int = EngineNative.nativeWorstRackUs(rk(rack))
 
     /**
      * What this rack costs in its worst block out of a hundred, in
@@ -610,12 +626,12 @@ object NativeEngine {
      * hundred to agree before it moves, so it's more repeatable. Not cleared
      * by reading.
      */
-    fun rackPercentileUs(rack: Int): Int = EngineNative.nativeRackPercentileUs(rack)
+    fun rackPercentileUs(rack: Int): Int = EngineNative.nativeRackPercentileUs(rk(rack))
 
     /** Restart the measurements above. The reset button. */
     fun resetRackCosts() = EngineNative.nativeResetRackCosts()
     /** Whether that rack was playing frozen audio when it set its peak. Read before [worstRackUs]. */
-    fun worstRackWasFrozen(rack: Int): Boolean = EngineNative.nativeWorstRackWasFrozen(rack)
+    fun worstRackWasFrozen(rack: Int): Boolean = EngineNative.nativeWorstRackWasFrozen(rk(rack))
     /**
      * How often a block is interrupted rather than slow, 0 to 100.
      *
@@ -634,16 +650,16 @@ object NativeEngine {
     val fastCores: Int get() = EngineNative.nativeFastCores()
 
     /** What this rack has cost recently, in microseconds. Decays by itself and isn't cleared by reading. */
-    fun rackCostUs(rack: Int): Int = EngineNative.nativeRackCostUs(rack)
+    fun rackCostUs(rack: Int): Int = EngineNative.nativeRackCostUs(rk(rack))
 
     /** The worst recent callback, decaying. Safe for any number of readers. */
     val recentCallbackUs: Int get() = EngineNative.nativeRecentCallbackUs()
 
     /** Peak absolute sample since the last call, then reset. 0.0 means silence. */
-    fun readPeakLevel(): Float = EngineNative.nativeReadPeakLevel()
-    fun readRackPeak(rackId: Int): Float = EngineNative.nativeReadRackPeak(rackId)
+    fun readPeakLevel(): Float = if (playingDeck == 0) EngineNative.nativeReadPeakLevel() else EngineNative.nativeDeckPeakLevel(playingDeck)
+    fun readRackPeak(rackId: Int): Float = EngineNative.nativeReadRackPeak(rk(rackId))
     /** The scene fade multiplier the master is applying right now (1 = none). */
-    val masterFade: Float get() = EngineNative.nativeGetMasterFade()
+    val masterFade: Float get() = if (playingDeck == 0) EngineNative.nativeGetMasterFade() else EngineNative.nativeDeckMasterFade(playingDeck)
 
     /**
      * Stop everything and silence every tail right away. For when a patch
@@ -655,13 +671,13 @@ object NativeEngine {
     // --- Nexus -----------------------------------------------------------
 
     /** Build a patch on this thread and hand it to the rack. Returns "" or an error. */
-    suspend fun loadNexusPatch(rack: Int, spec: String): String = EngineNative.nativeLoadNexusPatch(rack, spec)
+    suspend fun loadNexusPatch(rack: Int, spec: String): String = EngineNative.nativeLoadNexusPatch(rk(rack), spec)
 
     /** The module palette from the engine, one line per type. */
     fun nexusPalette(): String = EngineNative.nativeNexusPalette()
 
     /** Fills [out] with the scope trace and returns how many points were written. */
-    fun nexusScope(rack: Int, out: FloatArray): Int = EngineNative.nativeNexusScope(rack, out)
+    fun nexusScope(rack: Int, out: FloatArray): Int = EngineNative.nativeNexusScope(rk(rack), out)
 
     /**
      * How much is moving in the patch: [NEXUS_SLOTS] module levels followed
@@ -672,7 +688,7 @@ object NativeEngine {
      * read straight into what it's drawing. Levels are decaying peaks, not
      * instantaneous samples.
      */
-    fun nexusActivity(rack: Int, out: FloatArray): Int = EngineNative.nativeNexusActivity(rack, out)
+    fun nexusActivity(rack: Int, out: FloatArray): Int = EngineNative.nativeNexusActivity(rk(rack), out)
 
 
     // --- Audio in --------------------------------------------------------
@@ -710,7 +726,7 @@ object NativeEngine {
     fun inputPeak(): Float = EngineNative.nativeInputPeak()
 
     /** Which pair the swing bends: 0 sixteenths, 1 eighths. For the whole song. */
-    fun setSwingUnit(unit: Int) = EngineNative.nativeSetSwingUnit(unit)
+    fun setSwingUnit(unit: Int) = if (playingDeck == 0) EngineNative.nativeSetSwingUnit(unit) else EngineNative.nativeDeckSetSwingUnit(playingDeck, unit)
 
     /**
      * The tuner. Only on while something shows it, because while it's on the
@@ -785,7 +801,7 @@ object NativeEngine {
      */
     suspend fun compCell(rack: Int, sceneId: Long, frames: Int, bpm: Float, path: String,
                  peakOut: FloatArray): String =
-        EngineNative.nativeCompCell(rack, sceneId, frames, bpm, path, peakOut)
+        EngineNative.nativeCompCell(rk(rack), sceneId, frames, bpm, path, peakOut)
 
     /**
      * Which rack the next recording is for, or -1 for none.
@@ -794,7 +810,7 @@ object NativeEngine {
      * being written, and only one can be armed since there's one capture.
      * Also resets the marks, so a new take starts clean.
      */
-    fun armCapture(rack: Int) = EngineNative.nativeArmCapture(rack)
+    fun armCapture(rack: Int) = EngineNative.nativeArmCapture(rk(rack))
 
     /**
      * The boundaries the recording crossed, five longs each:
@@ -897,32 +913,76 @@ object NativeEngine {
     val elapsedMs: Long get() = EngineNative.nativeElapsedMs()
 
     // --- Decks ---------------------------------------------------------------
-    // Two songs can be loaded at once. Deck d's track t is engine rack
-    // d * DECK_RACKS + t; the calls above without a deck act on deck 0.
+    // Two songs can be loaded at once, each on an engine deck of DECK_RACKS
+    // racks. The racks and decks the app passes here are its own: deck 0 and
+    // racks 0-15 are the open song's, deck 1 and racks 16-31 the queued
+    // one's, whichever engine deck each is on ([playingDeck]). The calls
+    // above without a deck act on the open song's.
     const val DECKS = 2
     const val DECK_RACKS = 16
 
-    fun snapshotCommitDeck(handle: Long, deck: Int): Boolean = EngineNative.nativeSnapshotCommitDeck(handle, deck)
-    fun deckPlay(deck: Int, sceneIdx: Int = -1) = EngineNative.nativeDeckPlay(deck, sceneIdx)
-    fun deckStop(deck: Int) = EngineNative.nativeDeckStop(deck)
-    fun deckIsPlaying(deck: Int): Boolean = EngineNative.nativeDeckIsPlaying(deck)
-    fun deckPosition(deck: Int): Long = EngineNative.nativeDeckPosition(deck)
-    fun deckSetLoopSong(deck: Int, on: Boolean) = EngineNative.nativeDeckSetLoopSong(deck, on)
-    fun deckSetLoopScene(deck: Int, on: Boolean) = EngineNative.nativeDeckSetLoopScene(deck, on)
-    fun deckSetStopAtEnd(deck: Int, on: Boolean) = EngineNative.nativeDeckSetStopAtEnd(deck, on)
-    fun deckQueueScene(deck: Int, idx: Int) = EngineNative.nativeDeckQueueScene(deck, idx)
-    fun deckSetLauncher(deck: Int, on: Boolean) = EngineNative.nativeDeckSetLauncher(deck, on)
-    fun deckLaunchScene(deck: Int, sceneId: Long) = EngineNative.nativeDeckLaunchScene(deck, sceneId)
-    fun deckStopAllClips(deck: Int) = EngineNative.nativeDeckStopAllClips(deck)
-    fun deckLaunchStates(deck: Int, out: LongArray) = EngineNative.nativeDeckLaunchStates(deck, out)
-    fun deckMountSend(deck: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeDeckMountSend(deck, slot, typeName)
-    fun deckMountMasterInsert(deck: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeDeckMountMasterInsert(deck, slot, typeName)
+    /**
+     * The engine deck the open song plays on. The song queue moves it when
+     * the decks swap roles at a song-end change. Main thread writes; a
+     * loader reads it for each call.
+     */
+    @kotlin.concurrent.Volatile var playingDeck = 0
+
+    /** The engine rack for the app's [rack]. */
+    fun rk(rack: Int): Int =
+        if (playingDeck == 0 || rack < 0 || rack >= DECKS * DECK_RACKS) rack else (rack + playingDeck * DECK_RACKS) % (DECKS * DECK_RACKS)
+
+    /** The engine deck for the app's [deck]. */
+    fun dk(deck: Int): Int = if (playingDeck == 0 || deck !in 0 until DECKS) deck else (deck + playingDeck) % DECKS
+
+    fun snapshotCommitDeck(handle: Long, deck: Int): Boolean = EngineNative.nativeSnapshotCommitDeck(handle, dk(deck))
+    fun deckPlay(deck: Int, sceneIdx: Int = -1) = EngineNative.nativeDeckPlay(dk(deck), sceneIdx)
+    fun deckStop(deck: Int) = EngineNative.nativeDeckStop(dk(deck))
+    fun deckIsPlaying(deck: Int): Boolean = EngineNative.nativeDeckIsPlaying(dk(deck))
+    fun deckPosition(deck: Int): Long = EngineNative.nativeDeckPosition(dk(deck))
+    fun deckSetLoopSong(deck: Int, on: Boolean) = EngineNative.nativeDeckSetLoopSong(dk(deck), on)
+    fun deckSetLoopScene(deck: Int, on: Boolean) = EngineNative.nativeDeckSetLoopScene(dk(deck), on)
+    fun deckSetStopAtEnd(deck: Int, on: Boolean) = EngineNative.nativeDeckSetStopAtEnd(dk(deck), on)
+    fun deckQueueScene(deck: Int, idx: Int) = EngineNative.nativeDeckQueueScene(dk(deck), idx)
+    fun deckSetLauncher(deck: Int, on: Boolean) = EngineNative.nativeDeckSetLauncher(dk(deck), on)
+    fun deckLaunchScene(deck: Int, sceneId: Long) = EngineNative.nativeDeckLaunchScene(dk(deck), sceneId)
+    fun deckStopAllClips(deck: Int) = EngineNative.nativeDeckStopAllClips(dk(deck))
+    fun deckLaunchStates(deck: Int, out: LongArray) = EngineNative.nativeDeckLaunchStates(dk(deck), out)
+    fun deckMountSend(deck: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeDeckMountSend(dk(deck), slot, typeName)
+    fun deckMountMasterInsert(deck: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeDeckMountMasterInsert(dk(deck), slot, typeName)
     fun deckMountGroupInsert(deck: Int, group: Int, slot: Int, typeName: String): Boolean =
-        EngineNative.nativeDeckMountGroupInsert(deck, group, slot, typeName)
-    fun deckSetSongTuning(deck: Int, ratios: FloatArray?) = EngineNative.nativeDeckSetSongTuning(deck, ratios)
-    fun deckSetSwingUnit(deck: Int, unit: Int) = EngineNative.nativeDeckSetSwingUnit(deck, unit)
-    /** The set's crossfader: 0 is all deck 0, 1 all deck 1, 0.5 both at unity. */
-    fun setCrossfader(x: Float) = EngineNative.nativeSetCrossfader(x)
+        EngineNative.nativeDeckMountGroupInsert(dk(deck), group, slot, typeName)
+    fun deckSetSongTuning(deck: Int, ratios: FloatArray?) = EngineNative.nativeDeckSetSongTuning(dk(deck), ratios)
+    fun deckSetSwingUnit(deck: Int, unit: Int) = EngineNative.nativeDeckSetSwingUnit(dk(deck), unit)
+    /** The song tempo of [deck]'s song. The deck that leads plays at it. */
+    fun deckSetTempo(deck: Int, bpm: Float) = EngineNative.nativeDeckSetTempo(dk(deck), bpm)
+
+    /**
+     * The set's crossfader, [x] 0 all the open song, 1 all the queued one,
+     * 0.5 both at unity. The engine's runs from engine deck 0 to deck 1.
+     */
+    fun setCrossfader(x: Float) = EngineNative.nativeSetCrossfader(if (playingDeck == 0) x else 1f - x)
+
+    // Song-end changes. These take engine decks, since a change is what
+    // swaps them.
+    /**
+     * Engine deck [deck] starts when engine deck [leader]'s song ends,
+     * [offsetTicks] after its end (a gap) or before it (negative, an
+     * overlap), and the tempo glides to its song's over [glideTicks], 0 to
+     * jump. [leader] -1 disarms. Arming clears the last change's state.
+     */
+    fun setFollow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long) =
+        EngineNative.nativeDeckSetFollow(deck, leader, offsetTicks, glideTicks)
+    /** The change into engine deck [deck]: [FOLLOW_STARTED] and [LEADER_ENDED]. */
+    fun followState(deck: Int): Int = EngineNative.nativeDeckFollowState(deck)
+    const val FOLLOW_STARTED = 1
+    const val LEADER_ENDED = 2
+    /** Engine deck [deck] is stopped and has been silent for a second, so its tails are done. */
+    fun deckQuiet(deck: Int): Boolean = EngineNative.nativeDeckQuiet(deck)
+    /** Engine deck [deck] sets the tempo while it plays. */
+    fun setLeadDeck(deck: Int) = EngineNative.nativeSetLeadDeck(deck)
+    /** Whether engine deck [deck] is playing. */
+    fun engineDeckPlaying(deck: Int): Boolean = EngineNative.nativeDeckIsPlaying(deck)
 
     /** Cores to render tracks on, the audio thread's included; 0 is auto. */
     fun setCores(cores: Int) = EngineNative.nativeSetCores(cores)

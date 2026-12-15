@@ -1594,6 +1594,26 @@ void EngineHost::setSongTuning(const float *ratios, int deck) {
     if (deck >= 0 && deck < kDeckCount) sEngine.decks[deck].setSongTuning(ratios);
 }
 void EngineHost::setCrossfader(float x) { sEngine.crossfader.store(x, std::memory_order_relaxed); }
+void EngineHost::setFollow(int deck, int leader, int64_t offset, int64_t glide) {
+    sEngine.setFollow(deck, leader, offset, glide);
+}
+void EngineHost::cancelFollows() { sEngine.cancelFollows(); }
+void EngineHost::setLeadDeck(int deck) {
+    if (deck >= 0 && deck < kDeckCount) sEngine.setLeadDeck(deck);
+}
+int EngineHost::followState(int deck) const {
+    return deck >= 0 && deck < kDeckCount ? sEngine.decks[deck].followState.load(std::memory_order_relaxed) : 0;
+}
+bool EngineHost::deckQuiet(int deck) const {
+    return deck >= 0 && deck < kDeckCount && sEngine.decks[deck].quiet.load(std::memory_order_relaxed);
+}
+void EngineHost::setDeckTempo(float bpm, int deck) {
+    if (deck == 0) {
+        sEngine.clock.requestSongTempo(bpm);
+    } else if (deck > 0 && deck < kDeckCount) {
+        sEngine.decks[deck].songTempo.store(std::clamp(bpm, 20.0f, 999.0f), std::memory_order_relaxed);
+    }
+}
 float EngineHost::crossfader() const { return sEngine.crossfader.load(std::memory_order_relaxed); }
 void EngineHost::transportStop(int deck) { deckTransport(deck).requestStop(); }
 void EngineHost::transportRewind(int deck) { deckTransport(deck).requestRewind(); }

@@ -245,5 +245,6 @@
 
     <string name="a11y_share_patch">Partager %1$s</string>
     <string name="a11y_queue_song">Mettre %1$s en suivant</string>
+    <string name="a11y_crossfader">Crossfader</string>
     <string name="a11y_slot_switch">Activer ou couper</string>
 </resources>

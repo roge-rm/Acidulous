@@ -1062,6 +1062,7 @@ fun MainScreen(
         }
         })
 
+        CrossfaderRow(queue, song.name)
         // In landscape the pills are in the header and this is just the
         // readout, with the bar behind it so it doesn't read as part of the
         // grid.
@@ -1076,6 +1077,7 @@ fun MainScreen(
     }
 
     // --- Dialogs ------------------------------------------------------------------------------
+    UnloadSaveDialog(queue)
     when (val d = dialog) {
         null -> {}
         is Dialog.SceneSettings -> song.scenes.getOrNull(d.index)?.let { scene ->

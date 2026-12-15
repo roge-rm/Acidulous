@@ -15,6 +15,8 @@ Engine::Engine() {
         Deck &deck = decks[d];
         deck.racks = racks + d * kRackCount;
         deck.scheduler.bind(deck.racks, kRackCount, &clock, &deck.transport);
+        // Deck 0's song tempo is the clock's request; the others have their own.
+        if (d > 0) deck.scheduler.setTempoSource(&deck.songTempo);
         // Deck 0 leads the tempo until another deck plays alone.
         deck.scheduler.setTempoLead(d == 0);
         deck.live = d == 0;
@@ -36,15 +38,31 @@ void Engine::crossfadeGains(float x, float &gain0, float &gain1) {
 }
 
 void Engine::updateTempoLead() {
-    int32_t lead = 0;
-    if (!playing) {
-        for (int32_t d = 1; d < kDeckCount; ++d) {
-            if (decks[d].playing) { lead = d; break; }
+    // The lead deck while it plays, else the first deck playing, else the lead deck.
+    int32_t lead = leadDeck;
+    if (!deckPlaying(lead)) {
+        for (int32_t d = 0; d < kDeckCount; ++d) {
+            if (deckPlaying(d)) { lead = d; break; }
         }
     }
     // Only deck 0's transport knows about an external clock.
     const bool external = transport.externalSync();
     for (int32_t d = 0; d < kDeckCount; ++d) decks[d].scheduler.setTempoLead(d == lead && (d == 0 || !external));
+}
+
+void Engine::markLeaderEnded(int32_t leader) {
+    for (Deck &deck : decks) {
+        if (deck.followLeader != leader) continue;
+        if (deck.followAt >= 0 || (deck.followState.load(std::memory_order_relaxed) & kFollowStarted) != 0) {
+            deck.followState.fetch_or(kLeaderEnded, std::memory_order_relaxed);
+        }
+    }
+}
+
+void Engine::trackSilence(int32_t d, float peak) {
+    Deck &deck = decks[d];
+    deck.silentBlocks = peak > 1e-5f ? 0 : std::min(deck.silentBlocks + 1, kQuietBlocks);
+    deck.quiet.store(!deckPlaying(d) && deck.silentBlocks >= kQuietBlocks, std::memory_order_relaxed);
 }
 
 void Engine::startDeck(int32_t d, int32_t scene) {
@@ -74,6 +92,105 @@ void Engine::stopDeck(int32_t d) {
     for (int32_t r = 0; r < kRackCount; ++r) pendingParams[d * kRackCount + r].waiting = false;
     if (!deck.transport.launcherMode()) deck.scheduler.start(0);
     updateTempoLead();
+}
+
+int64_t Engine::packFollow(int32_t leader, int64_t offset, int64_t glide) {
+    if (leader < 0 || leader >= kDeckCount) return 0;
+    constexpr int64_t kHalf = int64_t{1} << 29;
+    offset = std::clamp<int64_t>(offset, -kHalf + 1, kHalf - 1);
+    glide = std::clamp<int64_t>(glide, 0, (int64_t{1} << 30) - 1);
+    return (leader + 1) | ((offset + kHalf) << 2) | (glide << 32);
+}
+
+void Engine::unpackFollow(int64_t packed, int32_t &leader, int64_t &offset, int64_t &glide) {
+    constexpr int64_t kHalf = int64_t{1} << 29;
+    leader = static_cast<int32_t>(packed & 3) - 1;
+    offset = ((packed >> 2) & ((int64_t{1} << 30) - 1)) - kHalf;
+    glide = (packed >> 32) & ((int64_t{1} << 30) - 1);
+}
+
+void Engine::setFollow(int32_t d, int32_t leader, int64_t offset, int64_t glide) {
+    if (d < 0 || d >= kDeckCount) return;
+    decks[d].follow.store(leader == d ? 0 : packFollow(leader, offset, glide), std::memory_order_relaxed);
+    decks[d].followState.store(0, std::memory_order_relaxed);
+}
+
+void Engine::followDecks() {
+    if (const int32_t want = leadWanted.exchange(-1, std::memory_order_relaxed); want >= 0 && want < kDeckCount) {
+        leadDeck = want;
+        updateTempoLead();
+    }
+    // A stop: a change that hasn't finished is off, and the tempo goes back to the deck it came from.
+    if (followCancel.exchange(false, std::memory_order_acquire)) {
+        for (Deck &deck : decks) {
+            deck.followAt = -1;
+            const int32_t state = deck.followState.load(std::memory_order_relaxed);
+            if (state == (kFollowStarted | kLeaderEnded)) continue;
+            if ((state & kFollowStarted) != 0 && deck.followLeader >= 0) leadDeck = deck.followLeader;
+            deck.followState.store(0, std::memory_order_relaxed);
+        }
+        updateTempoLead();
+    }
+    for (Deck &deck : decks) deck.scheduler.setEndForFollow(false);
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        Deck &deck = decks[d];
+        followFrom[d] = -1;
+        int32_t leader;
+        int64_t offset, glide;
+        unpackFollow(deck.follow.load(std::memory_order_relaxed), leader, offset, glide);
+        // Started by following, its leader plays out to its end rather than looping.
+        const int32_t state = deck.followState.load(std::memory_order_relaxed);
+        if (state == kFollowStarted && deck.followLeader >= 0 && deckPlaying(deck.followLeader)) {
+            decks[deck.followLeader].scheduler.setEndForFollow(true);
+        }
+        if (leader < 0 || leader == d || deckPlaying(d) || deck.transport.launcherMode() ||
+            decks[leader].transport.launcherMode()) {
+            deck.followAt = -1;
+            continue;
+        }
+        Deck &lead = decks[leader];
+        deck.followLeader = leader;
+        // While the leader rolls its end is worked out again each block; once
+        // it has ended the start found then stands, through a gap.
+        const bool rolling = leader == 0 ? playing && countInFrames <= 0.0 && !linkWaiting && !startPending : lead.playing;
+        if (rolling) {
+            lead.scheduler.setEndForFollow(true);
+            const int64_t end = lead.scheduler.songEndTick();
+            deck.followAt = end < 0 ? -1 : end + offset;
+            deck.followGlide = glide;
+        }
+        if (deck.followAt >= 0 && deck.followAt < clock.blockEnd()) {
+            followStart(d, deck.followAt, deck.followGlide);
+            deck.followAt = -1;
+        }
+    }
+}
+
+void Engine::followStart(int32_t d, int64_t at, int64_t glide) {
+    Deck &deck = decks[d];
+    const float from = clock.bpm();
+    if (d == 0) {
+        playing = true;
+        transport.startFromAudioThread();
+        playedFrames = 0;
+        timing = true;
+    } else {
+        deck.playing = true;
+        deck.transport.startFromAudioThread();
+    }
+    deck.modTransport.started = true;
+    leadDeck = d;
+    updateTempoLead();
+    // The first scene sets its tempo, which is the jump. A glide starts back
+    // at the old tempo and arrives [glide] ticks after the start.
+    deck.scheduler.startAt(at);
+    followFrom[d] = at > clock.blockStart() ? at : clock.blockStart();
+    if (glide > 0 && deck.scheduler.leadsTempo()) {
+        const float to = deck.scheduler.sceneTempo();
+        clock.setTempo(from);
+        clock.rampTempo(to, std::max<int64_t>(1, at + glide - clock.position()));
+    }
+    deck.followState.fetch_or(kFollowStarted, std::memory_order_relaxed);
 }
 
 Engine::~Engine() { stop(); }
@@ -182,6 +299,7 @@ void Engine::renderBlock(const float *in, float *out) {
             // panics first, so this is where "from the beginning" happens.
             deck.scheduler.resetClipPlayers();
         }
+        for (Deck &deck : decks) deck.followAt = -1;
         updateTempoLead();
         // Panic means silence, so stop any audition and room tone or sweep too.
         audition.stop();
@@ -359,6 +477,7 @@ void Engine::renderBlock(const float *in, float *out) {
     endPassIfDone();
     drainMidi();
     drainParams();
+    followDecks();
 
     // Which decks take part this block. Deck 0 always does. Another is
     // rendered while a machine is on it or its tails ring, and sequenced
@@ -439,10 +558,11 @@ void Engine::renderBlock(const float *in, float *out) {
     }
     if (playing && !counting) {
         scheduler.setSwingPair(swingPair.load(std::memory_order_relaxed));
-        if (!scheduler.process(clock.blockStart(), clock.blockEnd())) {
+        if (!scheduler.process(followFrom[0] >= 0 ? followFrom[0] : clock.blockStart(), clock.blockEnd())) {
             scheduler.allNotesOff();
             transport.stopFromAudioThread();
             playing = false;
+            markLeaderEnded(0);
             updateTempoLead();
         }
     } else if (!counting) {
@@ -453,10 +573,11 @@ void Engine::renderBlock(const float *in, float *out) {
         Deck &deck = decks[d];
         if (deck.playing) {
             deck.scheduler.setSwingPair(deck.swingPair.load(std::memory_order_relaxed));
-            if (!deck.scheduler.process(clock.blockStart(), clock.blockEnd())) {
+            if (!deck.scheduler.process(followFrom[d] >= 0 ? followFrom[d] : clock.blockStart(), clock.blockEnd())) {
                 deck.scheduler.allNotesOff();
                 deck.transport.stopFromAudioThread();
                 deck.playing = false;
+                markLeaderEnded(d);
                 updateTempoLead();
             }
         } else {
@@ -659,6 +780,11 @@ void Engine::renderBlock(const float *in, float *out) {
     // buffers, then the set mix through the crossfader. At the centre both
     // gains are exactly 1, so deck 0 alone is untouched.
     renderMaster(0, out, fades[0]);
+    {
+        float peak = 0.0f;
+        for (int32_t i = 0; i < kBlockFrames * 2; ++i) peak = std::fmax(peak, std::fabs(out[i]));
+        trackSilence(0, peak);
+    }
     float gain0 = 1.0f, gain1 = 1.0f;
     crossfadeGains(crossfader.load(std::memory_order_relaxed), gain0, gain1);
     static_assert(kDeckCount == 2, "the crossfader mixes two decks");
@@ -667,7 +793,10 @@ void Engine::renderBlock(const float *in, float *out) {
     }
     for (int32_t d = 1; d < kDeckCount; ++d) {
         Deck &deck = decks[d];
-        if (!deck.live) continue;
+        if (!deck.live) {
+            trackSilence(d, 0.0f);
+            continue;
+        }
         renderMaster(d, deck.out, fades[d]);
         float peak = 0.0f;
         if (gain1 == 1.0f) {
@@ -676,6 +805,7 @@ void Engine::renderBlock(const float *in, float *out) {
             for (int32_t i = 0; i < kBlockFrames * 2; ++i) out[i] += deck.out[i] * gain1;
         }
         for (int32_t i = 0; i < kBlockFrames * 2; ++i) peak = std::fmax(peak, std::fabs(deck.out[i]));
+        trackSilence(d, peak);
         // With no machine left, it keeps rendering until a second of silence
         // (about -100 dB) says its reverbs and delays are done.
         bool any = false;

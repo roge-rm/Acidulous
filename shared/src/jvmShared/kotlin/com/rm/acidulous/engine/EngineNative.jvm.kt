@@ -629,4 +629,20 @@ internal actual object EngineNative {
     actual external fun nativeDeckSetSongTuning(deck: Int, ratios: FloatArray?)
     actual external fun nativeDeckSetSwingUnit(deck: Int, unit: Int)
     actual external fun nativeSetCrossfader(x: Float)
+    actual external fun nativeDeckSetFollow(deck: Int, leader: Int, offset: Long, glide: Long)
+    actual external fun nativeCancelFollows()
+    actual external fun nativeSetLeadDeck(deck: Int)
+    actual external fun nativeDeckFollowState(deck: Int): Int
+    actual external fun nativeDeckQuiet(deck: Int): Boolean
+    actual external fun nativeDeckSetTempo(deck: Int, bpm: Float)
+    actual external fun nativeDeckRewind(deck: Int)
+    actual external fun nativeDeckQueuedScene(deck: Int): Int
+    actual external fun nativeDeckStopAtEndArmed(deck: Int): Boolean
+    actual external fun nativeDeckPeakLevel(deck: Int): Float
+    actual external fun nativeDeckGroupPeak(deck: Int, group: Int): Float
+    actual external fun nativeDeckMasterFade(deck: Int): Float
+    actual external fun nativeDeckLoudness(deck: Int): FloatArray
+    actual external fun nativeDeckResetLoudness(deck: Int)
+    actual external fun nativeDeckSetFill(deck: Int, on: Boolean)
+    actual external fun nativeDeckSetLaunchQuantise(deck: Int, ticks: Int)
 }

@@ -70,9 +70,13 @@ object EngineSync {
      * on the worker can't see. Each deck has its own live memory: deck d's
      * track t is engine rack d * 16 + t.
      */
-    class Memory(val live: Boolean = false, val deck: Int = 0) {
-        /** The deck's first engine rack. */
-        val base = deck * RACKS
+    class Memory(val live: Boolean = false, deck: Int = 0) {
+        /** The app's deck: 0 the open song's, 1 the queued one's (see NativeEngine.playingDeck). Swapped by [swapDecks]. */
+        var deck = deck
+        /** Which memory this is, for keys that must not change when the decks swap. */
+        val id = deck
+        /** The deck's first rack, as the app numbers them. */
+        val base get() = deck * RACKS
         /** The screen's readouts (formula errors, map status and the like) follow deck 0 only. */
         val shown get() = live && deck == 0
         val mounted = arrayOfNulls<String>(RACKS)
@@ -129,9 +133,9 @@ object EngineSync {
         voiceSpecs.clear()
     }
     }
-    private val live = Memory(true)
+    private var live = Memory(true)
     /** The queued song's deck. */
-    private val queuedLive = Memory(true, 1)
+    private var queuedLive = Memory(true, 1)
     private fun memoryOf(deck: Int) = if (deck == 0) live else queuedLive
 
     private const val TAG = "Acidulous.Sync"
@@ -158,7 +162,7 @@ object EngineSync {
 
     /** [effectFormulaKey] with the deck in front past deck 0, for the loaders' bookkeeping both decks share. */
     private fun slotKey(m: Memory, rack: Int, unit: String): String =
-        if (m.deck == 0) effectFormulaKey(rack, unit) else "d${m.deck}/" + effectFormulaKey(rack, unit)
+        if (m.id == 0) effectFormulaKey(rack, unit) else "d${m.id}/" + effectFormulaKey(rack, unit)
 
     /**
      * What the engine said about the last Nexus patch it built, by rack:
@@ -930,6 +934,28 @@ object EngineSync {
         return push(song, deck)
     }
 
+    /**
+     * The queued song is now the open one: the two decks' memories change
+     * places, along with NativeEngine.playingDeck, which the caller moves at
+     * the same time. Main thread.
+     */
+    fun swapDecks() {
+        val was = live
+        live = queuedLive
+        queuedLive = was
+        live.deck = 0
+        queuedLive.deck = 1
+        // The input chain is the set's, and stays as it was.
+        was.mountedInput.copyInto(live.mountedInput)
+        was.mountedInput.fill(null)
+        val song = synced
+        synced = syncedQueued
+        syncedQueued = song
+        formulaErrors.clear()
+        effectFormulaErrors.clear()
+        mapStatus = ""
+    }
+
     /** Stops [deck] and takes everything off it, so it renders nothing once its tails end. */
     fun clearDeck(deck: Int) {
         if (deck == 0) return
@@ -1156,6 +1182,7 @@ object EngineSync {
             NativeEngine.setSwingUnit(song.swingUnit)
             NativeEngine.setLoopSong(song.loopSong)
         } else {
+            NativeEngine.deckSetTempo(deck, song.tempo)
             NativeEngine.deckSetSwingUnit(deck, song.swingUnit)
             NativeEngine.deckSetLoopSong(deck, song.loopSong)
         }

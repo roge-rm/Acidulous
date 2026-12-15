@@ -490,6 +490,24 @@ fun App(modifier: Modifier = Modifier) {
      * because it belongs to the track it was opened from even if the
      * selection moves.
      */
+    // A queued song: its change is armed and, once the open song has ended
+    // and its tails are done, the decks swap. Wherever the screen is.
+    val queued = AppState.queue.queued
+    LaunchedEffect(queued) {
+        if (queued == null) return@LaunchedEffect
+        while (isActive) {
+            AppState.queue.poll(AppState.editor.song)
+            delay(100)
+        }
+    }
+    // After a swap the open song is another one, so an editor on the old one closes.
+    val playingDeck = AppState.queue.playingDeck
+    var shownDeck by remember { mutableStateOf(playingDeck) }
+    LaunchedEffect(playingDeck) {
+        if (shownDeck == playingDeck) return@LaunchedEffect
+        shownDeck = playingDeck
+        if (screen is Screen.Edit) screen = Screen.Main
+    }
     var sampleEditAt by AppState.sampleEdit
     // A track deleted under an open window would leave it pointing at nothing,
     // and the keys would play a track that isn't there any more.

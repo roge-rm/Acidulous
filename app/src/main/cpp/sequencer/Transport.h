@@ -268,6 +268,13 @@ class Transport {
         queuedScene.store(-1, std::memory_order_relaxed);
         clearLaunchRequests();
     }
+    /** Another deck's song ended and this one follows it: playing, without a request. */
+    void startFromAudioThread() {
+        playing = true;
+        playingForUi.store(true, std::memory_order_relaxed);
+        stopAtEndFlag.store(false, std::memory_order_relaxed);
+        queuedScene.store(-1, std::memory_order_relaxed);
+    }
     bool isPlaying() const { return playing; }
     bool isRecording() const { return playing && recordArmed.load(std::memory_order_relaxed); }
 

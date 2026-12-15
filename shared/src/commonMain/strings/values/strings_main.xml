@@ -143,6 +143,7 @@
     <string name="queue_reading">reading %s…</string>
     <string name="queue_failed">Couldn\'t read \"%s\"</string>
     <string name="queue_unload">Unload</string>
+    <string name="queue_save_title">Save changes to %s?</string>
     <string name="queue_change">Change…</string>
     <string name="queue_change_title">Into \"%s\"</string>
     <string name="queue_starts">starts</string>

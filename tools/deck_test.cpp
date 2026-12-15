@@ -166,6 +166,108 @@ std::vector<float> render(bool deck0, bool deck1, int32_t blocks, bool *deck1Qui
     return out;
 }
 
+struct ChangeResult {
+    int64_t end = -1;          // the tick deck 0's song ended on
+    int64_t origin = -1;       // deck 1's first scene's origin
+    int64_t firstNoteBlockStart = -1, firstNoteBlockEnd = -1;
+    bool deck0EndedBeforeNote = false;
+    float bpmAtGlideEnd = 0.0f, bpmHalfWay = 0.0f, bpmAfterStart = 0.0f;
+    int32_t state = 0;
+    bool lead1 = false;
+};
+
+/**
+ * Deck 0 plays the song (4 bars) with loop song on; deck 1 follows it with
+ * [offset] ticks and a glide of [glide] ticks to its own 100 bpm.
+ */
+ChangeResult change(int64_t offset, int64_t glide, int32_t from = 0, int32_t to = 1) {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    if (to == 0) e.clock.requestSongTempo(100.0f);
+    else e.decks[to].songTempo.store(100.0f);
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    e.setFollow(to, from, offset, glide);
+    e.decks[from].transport.requestPlay(0);
+    ChangeResult r;
+    const uint32_t before = e.racks[to * kRackCount].clipPlayer.notesOn();
+    int64_t glideEnd = -1;
+    for (int32_t b = 0; b < 20000; ++b) {
+        const bool deck0Was = e.deckPlaying(from);
+        e.renderBlock(nullptr, scratch);
+        if (deck0Was && !e.deckPlaying(from) && r.end < 0) r.end = e.clock.blockEnd();
+        if (r.origin < 0 && e.deckPlaying(to)) {
+            r.origin = -e.decks[to].scheduler.songTickOffset();
+            glideEnd = r.origin + glide;
+        }
+        if (r.firstNoteBlockStart < 0 && e.racks[to * kRackCount].clipPlayer.notesOn() != before) {
+            r.firstNoteBlockStart = e.clock.blockStart();
+            r.firstNoteBlockEnd = e.clock.blockEnd();
+            r.deck0EndedBeforeNote = !e.deckPlaying(from) || offset < 0;
+        }
+        if (r.origin >= 0 && r.bpmAfterStart == 0.0f && e.clock.blockStart() > r.origin) r.bpmAfterStart = e.clock.bpm();
+        if (glide > 0 && glideEnd >= 0) {
+            if (r.bpmHalfWay == 0.0f && e.clock.blockStart() >= r.origin + glide / 2) r.bpmHalfWay = e.clock.bpm();
+            if (r.bpmAtGlideEnd == 0.0f && e.clock.blockStart() >= glideEnd) r.bpmAtGlideEnd = e.clock.bpm();
+        }
+        if (r.firstNoteBlockStart >= 0 && r.end >= 0 && (glide == 0 || r.bpmAtGlideEnd != 0.0f) &&
+            r.bpmAfterStart != 0.0f) break;
+    }
+    r.state = e.decks[to].followState.load();
+    r.lead1 = e.decks[to].scheduler.leadsTempo();
+    for (Rack &rack : e.racks) {
+        for (int32_t s = 0; s < kEffectSlots; ++s) delete rack.swapEffect(s, nullptr);
+        delete rack.swapMachine(nullptr);
+    }
+    for (Engine::Deck &deck : e.decks) {
+        for (int32_t s = 0; s < kMasterInsertSlots; ++s) delete deck.master.swapInsert(s, nullptr);
+        delete deck.scheduler.swapSnapshot(nullptr);
+    }
+    return r;
+}
+
+/** An overlap under way, then the set stops: the change is off and deck 0 leads again. */
+bool stopCancels() {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    e.setFollow(1, 0, -2 * kBar, 0);
+    e.decks[0].transport.requestPlay(0);
+    bool started = false;
+    for (int32_t b = 0; b < 20000 && !started; ++b) {
+        e.renderBlock(nullptr, scratch);
+        started = e.deckPlaying(1) && e.deckPlaying(0);
+    }
+    e.cancelFollows();
+    e.decks[0].transport.requestStop();
+    e.decks[1].transport.requestStop();
+    e.renderBlock(nullptr, scratch);
+    const bool ok = started && !e.deckPlaying(0) && !e.deckPlaying(1) && e.decks[1].followState.load() == 0 &&
+                    e.leadDeck == 0 && e.decks[0].scheduler.leadsTempo();
+    for (Rack &rack : e.racks) {
+        for (int32_t s = 0; s < kEffectSlots; ++s) delete rack.swapEffect(s, nullptr);
+        delete rack.swapMachine(nullptr);
+    }
+    for (Engine::Deck &deck : e.decks) {
+        for (int32_t s = 0; s < kMasterInsertSlots; ++s) delete deck.master.swapInsert(s, nullptr);
+        delete deck.scheduler.swapSnapshot(nullptr);
+    }
+    return ok;
+}
+
 float peakOf(const std::vector<float> &v) {
     float p = 0.0f;
     for (float x : v) p = std::fmax(p, std::fabs(x));
@@ -225,6 +327,50 @@ int main(int argc, char **argv) {
     Engine::crossfadeGains(0.75f, g0, g1);
     check(std::fabs(g0 - 1.41421356f * std::cos(0.75f * 1.5707963f)) < 1e-5f && g1 == 1.0f,
           "crossfader past the centre fades deck 0 by cos");
+
+    // Song-end changes. The song is two scenes of two bars, 4 bars from tick 0.
+    const int64_t songEnd = 4 * kBar;
+    {
+        const ChangeResult r = change(0, 0);
+        std::printf("  straight: origin %lld, first note in [%lld, %lld)\n", (long long)r.origin,
+                    (long long)r.firstNoteBlockStart, (long long)r.firstNoteBlockEnd);
+        check(r.origin == songEnd, "a straight change starts deck 1 on the tick deck 0's song ends");
+        check(r.firstNoteBlockStart <= songEnd && songEnd < r.firstNoteBlockEnd,
+              "deck 1's first note plays in the block deck 0's song ends in");
+        check(r.end >= 0 && r.deck0EndedBeforeNote, "deck 0 stops at its end rather than looping");
+        check(r.state == (Engine::kFollowStarted | Engine::kLeaderEnded) && r.lead1, "the change is done and deck 1 leads the tempo");
+    }
+    {
+        // After a swap the playing song is on deck 1 and the next on deck 0.
+        const ChangeResult r = change(0, 0, 1, 0);
+        check(r.origin == songEnd && r.firstNoteBlockStart <= songEnd && songEnd < r.firstNoteBlockEnd &&
+                  r.state == (Engine::kFollowStarted | Engine::kLeaderEnded) && r.lead1,
+              "deck 0 follows deck 1 the same way");
+    }
+    {
+        const ChangeResult r = change(2 * kPPQN, 0);
+        check(r.origin == songEnd + 2 * kPPQN && r.firstNoteBlockStart <= r.origin && r.origin < r.firstNoteBlockEnd,
+              "a two beat gap starts deck 1 two beats after the end, on the beat");
+        const ChangeResult bars = change(kBar, 0);
+        check(bars.origin == songEnd + kBar, "a one bar gap starts deck 1 a bar after the end");
+    }
+    {
+        const ChangeResult r = change(-kBar, 0);
+        check(r.origin == songEnd - kBar && r.firstNoteBlockStart <= r.origin && r.origin < r.firstNoteBlockEnd,
+              "a one bar overlap starts deck 1 a bar before the end");
+        check(r.state == (Engine::kFollowStarted | Engine::kLeaderEnded), "deck 0 still ends after the overlap");
+    }
+    {
+        // Deck 0 ends its second scene at 132 bpm; deck 1 glides to 100 over a bar.
+        const ChangeResult r = change(0, kBar);
+        std::printf("  glide: half way %.2f bpm, at a bar %.2f bpm\n", r.bpmHalfWay, r.bpmAtGlideEnd);
+        check(r.bpmHalfWay > 100.5f && r.bpmHalfWay < 131.5f, "the hand over glides through the tempos between");
+        check(std::fabs(r.bpmAtGlideEnd - 100.0f) < 1e-3f, "the hand over reaches the new tempo after a bar");
+        const ChangeResult jump = change(0, 0);
+        check(std::fabs(jump.bpmAfterStart - 100.0f) < 1e-3f, "a jump hand over is at the new tempo straight away");
+    }
+
+    check(stopCancels(), "a stop during an overlap calls the change off and gives the tempo back");
 
     std::printf("%s\n", failures == 0 ? "PASS deck" : "FAIL deck");
     return failures == 0 ? 0 : 1;

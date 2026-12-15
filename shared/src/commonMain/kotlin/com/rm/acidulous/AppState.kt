@@ -37,8 +37,14 @@ object AppState {
         }
     }
 
-    /** The song queued to play next, on the other deck. Its settings are kept on it for the change. */
-    val queue = com.rm.acidulous.model.SongQueue(EngineDecks, com.rm.acidulous.model.SongStore::load, kotlinx.coroutines.Dispatchers.IO)
+    /**
+     * The song queued to play next, on the other deck. Its settings are kept
+     * on it for the change, and the set's crossfader on the queue.
+     */
+    val queue = com.rm.acidulous.model.SongQueue(
+        EngineDecks, com.rm.acidulous.model.SongStore::load, kotlinx.coroutines.Dispatchers.IO,
+        main = editor, write = { com.rm.acidulous.model.SongStore.save(it) },
+    ).also { q -> com.rm.acidulous.engine.NativeEngine.onSetStop = { q.stopped() } }
 
     /**
      * The track hardware notes, typed notes and the second screen play: the
@@ -107,11 +113,25 @@ object AppState {
     fun modWheel(trackId: String): MutableState<Float> = mods.getOrPut(trackId) { mutableStateOf(0f) }
 }
 
-/** The queue's way to the engine: a song on a deck past 0 goes through [EngineSync] for that deck. */
+/**
+ * The queue's way to the engine. The queue speaks of engine decks; [EngineSync]
+ * and the screens of the open song's deck (0) and the queued one's (1).
+ */
 object EngineDecks : com.rm.acidulous.model.DeckHost {
-    override fun sync(song: Song, deck: Int) { EngineSync.syncDeck(song, deck) }
-    override fun loaded(song: Song, deck: Int) = EngineSync.pushUnnamedDefaults(song, deck)
-    override fun clear(deck: Int) = EngineSync.clearDeck(deck)
+    private fun app(deck: Int) = if (deck == com.rm.acidulous.engine.NativeEngine.playingDeck) 0 else 1
+    override fun sync(song: Song, deck: Int) { EngineSync.syncDeck(song, app(deck)) }
+    override fun loaded(song: Song, deck: Int) = EngineSync.pushUnnamedDefaults(song, app(deck))
+    override fun clear(deck: Int) = EngineSync.clearDeck(app(deck))
+    override fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long) =
+        com.rm.acidulous.engine.NativeEngine.setFollow(deck, leader, offsetTicks, glideTicks)
+    override fun followState(deck: Int): Int = com.rm.acidulous.engine.NativeEngine.followState(deck)
+    override fun quiet(deck: Int): Boolean = com.rm.acidulous.engine.NativeEngine.deckQuiet(deck)
+    override fun lead(deck: Int) = com.rm.acidulous.engine.NativeEngine.setLeadDeck(deck)
+    override fun swap(deck: Int) {
+        EngineSync.swapDecks()
+        com.rm.acidulous.engine.NativeEngine.playingDeck = deck
+    }
+    override fun crossfader(x: Float) = com.rm.acidulous.engine.NativeEngine.setCrossfader(x)
 }
 
 /** See [AppState.hooks]. The functions read [App]'s state when they run. */

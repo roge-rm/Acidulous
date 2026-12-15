@@ -331,6 +331,23 @@ class EngineHost {
     int64_t positionPacked(int deck = 0) const;
     /** The set's crossfader, 0 deck 0 to 1 deck 1; 0.5 has both at unity. */
     void setCrossfader(float x);
+    /**
+     * Song-end changes: deck [deck] starts when deck [leader]'s song ends,
+     * [offset] ticks after (a gap) or before (an overlap) its end, and the
+     * tempo glides to its own over [glide] ticks, 0 to jump. Leader -1
+     * disarms. See Engine::setFollow.
+     */
+    void setFollow(int deck, int leader, int64_t offset, int64_t glide);
+    /** Disarms every change; one under way is called off unless the song it left has ended. */
+    void cancelFollows();
+    /** The deck that sets the tempo while it plays. */
+    void setLeadDeck(int deck);
+    /** Engine::kFollowStarted and kLeaderEnded for the change into [deck]. */
+    int followState(int deck) const;
+    /** [deck] is stopped and has been silent for a second. */
+    bool deckQuiet(int deck) const;
+    /** The song tempo of [deck]'s song; deck 0's is the clock's request, as setTempo. */
+    void setDeckTempo(float bpm, int deck);
     float crossfader() const;
 
     // Clip mode: the grid as a launcher instead of an arranger.

@@ -140,7 +140,54 @@ class Engine : public Rack::ModifiedNoteSink {
         bool live = false;
         /** The deck's master output this block, before the set mix. Unused for deck 0, which writes to the output. */
         float out[kBlockFrames * 2] = {};
+        /** The song tempo the app asked for, for decks past 0 (deck 0's is the clock's request). Any thread. */
+        std::atomic<float> songTempo{120.0f};
+        /** What starts this deck when another's song ends, packed by packFollow. 0 is nothing. Any thread. */
+        std::atomic<int64_t> follow{0};
+        /** Audio thread: the clock tick this deck starts at, once its leader's end is known, or -1. */
+        int64_t followAt = -1;
+        int64_t followGlide = 0;
+        /** Audio thread: the deck it last followed, to give the tempo back to on a cancel. */
+        int32_t followLeader = -1;
+        /** kFollowStarted and kLeaderEnded for the change into this deck. Written by the audio thread. */
+        std::atomic<int32_t> followState{0};
+        /** Blocks its master has been near silent, playing or not. */
+        int32_t silentBlocks = 0;
+        /** Stopped and silent for kQuietBlocks: its tails are done. Written by the audio thread. */
+        std::atomic<bool> quiet{true};
     };
+    /** followState bits: the deck started by following, and the song it followed ended. */
+    static constexpr int32_t kFollowStarted = 1;
+    static constexpr int32_t kLeaderEnded = 2;
+    /**
+     * Deck [d] starts when deck [leader]'s song ends, [offset] ticks after
+     * it (a gap) or before it (an overlap), and the tempo glides to its own
+     * over [glide] ticks from there, 0 to jump. [leader] -1 disarms. Arming
+     * clears the last change's state. Any thread.
+     */
+    void setFollow(int32_t d, int32_t leader, int64_t offset, int64_t glide);
+    /** Disarms every follow, and a change not yet complete gives the tempo back to the deck it came from. Any thread. */
+    void cancelFollows() {
+        for (Deck &deck : decks) deck.follow.store(0, std::memory_order_relaxed);
+        followCancel.store(true, std::memory_order_release);
+    }
+    /** The deck whose scheduler leads the tempo while it plays. Any thread; applied at the next block. */
+    void setLeadDeck(int32_t d) { leadWanted.store(d, std::memory_order_relaxed); }
+    std::atomic<bool> followCancel{false};
+    std::atomic<int32_t> leadWanted{-1};
+    /** Audio thread: the deck that leads the tempo while it plays. */
+    int32_t leadDeck = 0;
+    /** Audio thread: the tick each deck started at by following this block, or -1. */
+    int64_t followFrom[kDeckCount] = {};
+    /** Starts decks whose leader's song ends in this block, after the transport and before the schedulers. */
+    void followDecks();
+    void followStart(int32_t d, int64_t at, int64_t glide);
+    /** Deck [leader]'s song just ended: a deck following it hears so. */
+    void markLeaderEnded(int32_t leader);
+    /** Counts deck [d]'s silent blocks from its master's peak this block. */
+    void trackSilence(int32_t d, float peak);
+    static int64_t packFollow(int32_t leader, int64_t offset, int64_t glide);
+    static void unpackFollow(int64_t packed, int32_t &leader, int64_t &offset, int64_t &glide);
     /** A second of silence before an empty deck stops rendering its master's tails. */
     static constexpr int32_t kQuietBlocks = kSampleRate / kBlockFrames;
     /** Every deck's racks, deck * kRackCount + track. */

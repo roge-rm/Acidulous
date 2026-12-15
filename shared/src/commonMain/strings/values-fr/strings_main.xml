@@ -142,6 +142,7 @@
     <string name="queue_reading">lecture de %s…</string>
     <string name="queue_failed">Impossible de lire « %s »</string>
     <string name="queue_unload">Retirer</string>
+    <string name="queue_save_title">Sauver les changements de %s?</string>
     <string name="queue_change">Enchaînement…</string>
     <string name="queue_change_title">Vers « %s »</string>
     <string name="queue_starts">début</string>

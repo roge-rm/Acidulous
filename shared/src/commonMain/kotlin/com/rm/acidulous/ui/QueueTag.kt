@@ -1,6 +1,37 @@
 package com.rm.acidulous.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -15,6 +46,7 @@ import com.rm.acidulous.model.QueuedSong
 import com.rm.acidulous.model.SongQueue
 import com.rm.acidulous.res.*
 import com.rm.acidulous.ui.theme.Acid
+import com.rm.acidulous.ui.theme.AcidText
 
 /** A name cut to fit the header. */
 private fun short(name: String) = if (name.length <= 18) name else name.take(17) + "…"
@@ -76,6 +108,89 @@ internal fun QueueChangeDialog(q: QueuedSong, onDismiss: () -> Unit) {
                 else stringResource(Res.string.queue_glide, pluralStringResource(Res.plurals.bars, n, n))
                 Choice(label, s.glideBars == n) { set { it.copy(glideBars = n) } }
             }
+        }
+    }
+}
+
+/**
+ * The set's crossfader, a slim row above the bottom bar while two songs are
+ * loaded: the open song (A) on the left, the queued one (B) on the right.
+ * Only the handle drags; a double tap on it centres it. The fill runs from
+ * the centre to the handle, towards the louder side.
+ */
+@Composable
+internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
+    val q = queue.queued ?: return
+    val x = queue.crossfader
+    val said = stringResource(Res.string.a11y_crossfader)
+    Row(
+        Modifier.fillMaxWidth().background(Acid.colors.bar).padding(horizontal = 8.dp).height(26.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            short(playingName), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f),
+        )
+        Text("A", color = Acid.colors.textMid, fontSize = AcidText.label)
+        BoxWithConstraints(Modifier.width(180.dp).fillMaxHeight()) {
+            val handle = 14.dp
+            val travel = maxWidth - handle
+            val travelPx = with(LocalDensity.current) { travel.toPx() }.coerceAtLeast(1f)
+            val line = Acid.colors.line
+            val fill = Acid.colors.teal
+            Canvas(Modifier.matchParentSize()) {
+                val y = size.height / 2
+                val left = handle.toPx() / 2
+                val right = size.width - left
+                drawLine(line, Offset(left, y), Offset(right, y), strokeWidth = 2.dp.toPx())
+                val centre = (left + right) / 2
+                val at = left + (right - left) * x
+                drawLine(fill, Offset(centre, y), Offset(at, y), strokeWidth = 3.dp.toPx())
+                drawLine(line, Offset(centre, y - 4.dp.toPx()), Offset(centre, y + 4.dp.toPx()), strokeWidth = 1.dp.toPx())
+            }
+            Box(
+                Modifier
+                    .offset(x = travel * x)
+                    .align(Alignment.CenterStart)
+                    .size(handle, 18.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Acid.colors.textHi)
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, dx ->
+                            change.consume()
+                            queue.moveCrossfader(queue.crossfader + dx / travelPx)
+                        }
+                    }
+                    .pointerInput(Unit) { detectTapGestures(onDoubleTap = { queue.moveCrossfader(0.5f) }) }
+                    .semantics {
+                        contentDescription = said
+                        progressBarRangeInfo = ProgressBarRangeInfo(queue.crossfader, 0f..1f)
+                        setProgress { v -> queue.moveCrossfader(v); true }
+                    },
+            )
+        }
+        Text("B", color = Acid.colors.textMid, fontSize = AcidText.label)
+        Text(
+            short(q.name), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** "Save changes to <name>?" for a song that was unloaded with changes. Don't save is the default. */
+@Composable
+internal fun UnloadSaveDialog(queue: SongQueue) {
+    val song = queue.asking.firstOrNull() ?: return
+    PlainDialog(
+        title = stringResource(Res.string.queue_save_title, song.name),
+        onDismiss = { queue.answer(save = false) },
+        dismissLabel = "",
+        confirmLabel = stringResource(Res.string.main_dont_save),
+        onConfirm = { queue.answer(save = false) },
+    ) {
+        TextButton(onClick = { queue.answer(save = true) }) {
+            Text(stringResource(Res.string.main_save_first), color = Acid.colors.teal, fontSize = 13.sp)
         }
     }
 }
