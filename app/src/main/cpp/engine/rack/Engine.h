@@ -158,6 +158,13 @@ class Engine : public Rack::ModifiedNoteSink {
     std::atomic<float> crossfader{0.5f};
     /** The two decks' gains for a crossfader position. */
     static void crossfadeGains(float x, float &gain0, float &gain1);
+    /**
+     * Keeps the decks' sum under full scale. Only while a deck past 0 is
+     * rendering, so deck 0 alone is never touched. Audio thread.
+     */
+    dsp::Limiter<kBlockFrames> setLimiter;
+    float setLimitL[kBlockFrames] = {}, setLimitR[kBlockFrames] = {};
+    bool setLimiting = false;
     bool deckPlaying(int32_t d) const { return d == 0 ? playing : decks[d].playing; }
 
     // --- MPE ----------------------------------------------------------------

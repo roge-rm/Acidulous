@@ -189,13 +189,29 @@ int main(int argc, char **argv) {
     check(emptyQuiet, "an empty deck 1 isn't rendered");
     check(a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0,
           "deck 1 alone is deck 0 to the bit");
+    // The sum to the bit until a block of it would pass full scale, where the
+    // set limiter takes over: the same signal, never louder, under 1.
     bool summed = both.size() == a.size();
+    bool limited = summed;
+    bool over = false;
     size_t firstBad = 0;
-    for (size_t i = 0; summed && i < a.size(); ++i) {
-        if (both[i] != a[i] + b[i]) { summed = false; firstBad = i; }
+    const size_t blockSamples = kBlockFrames * 2;
+    for (size_t at = 0; summed && at < a.size(); at += blockSamples) {
+        float sumPeak = 0.0f;
+        for (size_t i = at; i < at + blockSamples; ++i) sumPeak = std::fmax(sumPeak, std::fabs(a[i] + b[i]));
+        if (sumPeak > 1.0f) over = true;
+        for (size_t i = at; i < at + blockSamples; ++i) {
+            const float sum = a[i] + b[i];
+            if (!over && both[i] != sum) { summed = false; firstBad = i; break; }
+            if (std::fabs(both[i]) > 1.0f + 1e-6f || std::fabs(both[i]) > std::fabs(sum) + 1e-6f ||
+                both[i] * sum < 0.0f) {
+                limited = false;
+            }
+        }
     }
     if (!summed) std::printf("  first difference at sample %zu: %g vs %g\n", firstBad, both[firstBad], a[firstBad] + b[firstBad]);
-    check(summed, "both decks are the sum of each alone");
+    check(summed, "both decks are the sum of each alone until it passes full scale");
+    check(limited, "the set limiter keeps the sum under full scale");
 
     // The crossfader: both at unity in the centre, one deck alone at an end,
     // equal power between.

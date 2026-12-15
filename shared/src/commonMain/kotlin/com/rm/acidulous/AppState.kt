@@ -8,6 +8,7 @@ import com.rm.acidulous.model.DemoSong
 import com.rm.acidulous.model.Song
 import com.rm.acidulous.model.SongEditor
 import com.rm.acidulous.util.System
+import com.rm.acidulous.util.IO
 
 /**
  * What [App] works on, held once for the whole process so a second window
@@ -35,6 +36,9 @@ object AppState {
             lastPushMs = now
         }
     }
+
+    /** The song queued to play next, on the other deck. Its settings are kept on it for the change. */
+    val queue = com.rm.acidulous.model.SongQueue(EngineDecks, com.rm.acidulous.model.SongStore::load, kotlinx.coroutines.Dispatchers.IO)
 
     /**
      * The track hardware notes, typed notes and the second screen play: the
@@ -101,6 +105,13 @@ object AppState {
 
     /** Where a track's mod wheel was left, 0..1. */
     fun modWheel(trackId: String): MutableState<Float> = mods.getOrPut(trackId) { mutableStateOf(0f) }
+}
+
+/** The queue's way to the engine: a song on a deck past 0 goes through [EngineSync] for that deck. */
+object EngineDecks : com.rm.acidulous.model.DeckHost {
+    override fun sync(song: Song, deck: Int) { EngineSync.syncDeck(song, deck) }
+    override fun loaded(song: Song, deck: Int) = EngineSync.pushUnnamedDefaults(song, deck)
+    override fun clear(deck: Int) = EngineSync.clearDeck(deck)
 }
 
 /** See [AppState.hooks]. The functions read [App]'s state when they run. */

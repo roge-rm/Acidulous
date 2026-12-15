@@ -265,7 +265,11 @@ object NativeEngine {
     // --- Transport -----------------------------------------------------------
     /** Play from the top of [sceneIdx]; -1 restarts the current scene. */
     fun transportPlay(sceneIdx: Int = -1) = EngineNative.nativeTransportPlay(sceneIdx)
-    fun transportStop() = EngineNative.nativeTransportStop()
+    /** Stops the set: deck 0's transport and the queued deck's. */
+    fun transportStop() {
+        EngineNative.nativeTransportStop()
+        for (deck in 1 until DECKS) EngineNative.nativeDeckStop(deck)
+    }
 
     /** Back to the start of the song without playing. See Transport.h. */
     fun transportRewind() = EngineNative.nativeTransportRewind()
@@ -891,6 +895,34 @@ object NativeEngine {
 
     /** Milliseconds played since play, after any count-in. Held after a stop until the next play. */
     val elapsedMs: Long get() = EngineNative.nativeElapsedMs()
+
+    // --- Decks ---------------------------------------------------------------
+    // Two songs can be loaded at once. Deck d's track t is engine rack
+    // d * DECK_RACKS + t; the calls above without a deck act on deck 0.
+    const val DECKS = 2
+    const val DECK_RACKS = 16
+
+    fun snapshotCommitDeck(handle: Long, deck: Int): Boolean = EngineNative.nativeSnapshotCommitDeck(handle, deck)
+    fun deckPlay(deck: Int, sceneIdx: Int = -1) = EngineNative.nativeDeckPlay(deck, sceneIdx)
+    fun deckStop(deck: Int) = EngineNative.nativeDeckStop(deck)
+    fun deckIsPlaying(deck: Int): Boolean = EngineNative.nativeDeckIsPlaying(deck)
+    fun deckPosition(deck: Int): Long = EngineNative.nativeDeckPosition(deck)
+    fun deckSetLoopSong(deck: Int, on: Boolean) = EngineNative.nativeDeckSetLoopSong(deck, on)
+    fun deckSetLoopScene(deck: Int, on: Boolean) = EngineNative.nativeDeckSetLoopScene(deck, on)
+    fun deckSetStopAtEnd(deck: Int, on: Boolean) = EngineNative.nativeDeckSetStopAtEnd(deck, on)
+    fun deckQueueScene(deck: Int, idx: Int) = EngineNative.nativeDeckQueueScene(deck, idx)
+    fun deckSetLauncher(deck: Int, on: Boolean) = EngineNative.nativeDeckSetLauncher(deck, on)
+    fun deckLaunchScene(deck: Int, sceneId: Long) = EngineNative.nativeDeckLaunchScene(deck, sceneId)
+    fun deckStopAllClips(deck: Int) = EngineNative.nativeDeckStopAllClips(deck)
+    fun deckLaunchStates(deck: Int, out: LongArray) = EngineNative.nativeDeckLaunchStates(deck, out)
+    fun deckMountSend(deck: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeDeckMountSend(deck, slot, typeName)
+    fun deckMountMasterInsert(deck: Int, slot: Int, typeName: String): Boolean = EngineNative.nativeDeckMountMasterInsert(deck, slot, typeName)
+    fun deckMountGroupInsert(deck: Int, group: Int, slot: Int, typeName: String): Boolean =
+        EngineNative.nativeDeckMountGroupInsert(deck, group, slot, typeName)
+    fun deckSetSongTuning(deck: Int, ratios: FloatArray?) = EngineNative.nativeDeckSetSongTuning(deck, ratios)
+    fun deckSetSwingUnit(deck: Int, unit: Int) = EngineNative.nativeDeckSetSwingUnit(deck, unit)
+    /** The set's crossfader: 0 is all deck 0, 1 all deck 1, 0.5 both at unity. */
+    fun setCrossfader(x: Float) = EngineNative.nativeSetCrossfader(x)
 
     /** Cores to render tracks on, the audio thread's included; 0 is auto. */
     fun setCores(cores: Int) = EngineNative.nativeSetCores(cores)

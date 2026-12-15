@@ -95,7 +95,8 @@ void Rack::sendOut(const Outgoing &o) {
 void Rack::emit(const Outgoing &o) {
     switch (o.kind) {
     case Outgoing::Midi:
-        outQueue->push({o.frame, o.status, o.d1, o.d2, static_cast<uint8_t>(rackIndex)});
+        // Tagged with the track, whichever deck: the status already carries its channel.
+        outQueue->push({o.frame, o.status, o.d1, o.d2, static_cast<uint8_t>(rackIndex % kRackCount)});
         break;
     case Outgoing::Recorded: modifiedSink->onModifiedNote(rackIndex, o.status, o.d1, o.d2); break;
     case Outgoing::Perform: performSink->set(o.index, o.v); break;

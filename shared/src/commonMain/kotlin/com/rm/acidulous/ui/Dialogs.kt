@@ -1577,6 +1577,8 @@ internal fun DialogRow(
     /** Another action before it, "share" in the patch list. */
     shareLabel: String = "",
     onShare: (() -> Unit)? = null,
+    /** What TalkBack says for [onShare], when it isn't sharing. */
+    shareSaid: String? = null,
     onClick: () -> Unit,
 ) {
     val c = com.rm.acidulous.ui.theme.Acid.colors
@@ -1601,7 +1603,7 @@ internal fun DialogRow(
             Text(trailing, color = if (on) c.teal else c.textDim, fontSize = AcidText.caption)
         }
         if (onShare != null) {
-            val said = stringResource(Res.string.a11y_share_patch, name)
+            val said = shareSaid ?: stringResource(Res.string.a11y_share_patch, name)
             Text(
                 shareLabel, color = c.accent, fontSize = AcidText.body,
                 modifier = Modifier.clip(RoundedCornerShape(4.dp))

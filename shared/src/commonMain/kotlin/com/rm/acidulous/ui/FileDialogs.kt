@@ -27,24 +27,36 @@ import com.rm.acidulous.res.*
 
 /**
  * The song browser: every saved song, tap to load, delete asks first. The
- * current song is marked so "delete" can't be mistaken for "discard".
+ * current song is marked so "delete" can't be mistaken for "discard". Each
+ * row can also queue its song to play next. With [queueOnly], a tap queues
+ * and there's nothing else.
  */
 @Composable
 fun SongBrowserDialog(
     names: List<String>, current: String,
     onLoad: (String) -> Unit, onDelete: (String) -> Unit, onDismiss: () -> Unit,
+    onQueue: ((String) -> Unit)? = null,
+    queueOnly: Boolean = false,
 ) {
     var confirm by remember { mutableStateOf<String?>(null) }
-    PlainDialog(title = stringResource(Res.string.songs_title), onDismiss = onDismiss, dismissLabel = stringResource(Res.string.done), spacing = 6.dp) {
+    val title = stringResource(if (queueOnly) Res.string.queue_title else Res.string.songs_title)
+    PlainDialog(title = title, onDismiss = onDismiss, dismissLabel = stringResource(if (queueOnly) Res.string.cancel else Res.string.done), spacing = 6.dp) {
         WindowWidth(600.dp)
         if (names.isEmpty()) Text(stringResource(Res.string.songs_none), color = Acid.colors.textDim, fontSize = AcidText.body)
         for (n in names) {
+            if (queueOnly) {
+                DialogRow(mark = "♪", name = n) { onQueue?.invoke(n) }
+                continue
+            }
             DialogRow(
                 mark = if (n == current) "●" else "♪",
                 name = n,
                 trailing = if (n == current) stringResource(Res.string.songs_open) else "",
                 on = n == current,
                 onRemove = { confirm = n },
+                shareLabel = stringResource(Res.string.songs_queue),
+                onShare = onQueue?.let { { it(n) } },
+                shareSaid = stringResource(Res.string.a11y_queue_song, n),
             ) { onLoad(n) }
         }
     }

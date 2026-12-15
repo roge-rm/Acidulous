@@ -59,6 +59,42 @@ class Limiter {
         primed = true;
     }
 
+    /**
+     * The same limit with no lookahead, so nothing is delayed: the gain drops
+     * at once to what this block needs and releases as above. For the set's
+     * sum, which mustn't move deck 0 by a block when a second deck comes in.
+     * Leaves a block under the ceiling at unity gain untouched.
+     */
+    void processNow(float *L, float *R) {
+        float peak = 0.0f;
+        for (int32_t i = 0; i < kBlock; ++i) {
+            if (drive != 1.0f) {
+                L[i] *= drive;
+                R[i] *= drive;
+            }
+            const float a = std::fabs(L[i]), b = std::fabs(R[i]);
+            if (a > peak) peak = a;
+            if (b > peak) peak = b;
+        }
+        const float target = peak > ceiling ? ceiling / peak : 1.0f;
+        if (target >= 1.0f && gain >= 1.0f) return;
+        if (target < gain) {
+            gain = target;
+            for (int32_t i = 0; i < kBlock; ++i) { L[i] *= gain; R[i] *= gain; }
+            return;
+        }
+        // Rising towards a target it never passes, so every sample stays under the ceiling.
+        const float endGain = gain + (target - gain) * releasePerBlock;
+        const float step = (endGain - gain) / static_cast<float>(kBlock);
+        float g = gain;
+        for (int32_t i = 0; i < kBlock; ++i) {
+            g += step;
+            L[i] *= g;
+            R[i] *= g;
+        }
+        gain = endGain > 0.9999f && target >= 1.0f ? 1.0f : endGain;
+    }
+
   private:
     float heldL[kBlock]{}, heldR[kBlock]{};
     float heldGainTarget = 1.0f;

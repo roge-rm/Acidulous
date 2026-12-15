@@ -116,6 +116,7 @@ import com.rm.acidulous.model.renameTrack
 import com.rm.acidulous.model.updateScene
 import com.rm.acidulous.ui.theme.Acid
 import com.rm.acidulous.res.*
+import kotlinx.coroutines.launch
 
 /**
  * The main screen: the song grid (scene columns x track rows, each cell a clip)
@@ -210,6 +211,14 @@ fun MainScreen(
     val deletedScene = stringResource(Res.string.main_scene_deleted)
     val clearedClip = stringResource(Res.string.main_clip_cleared)
     val untitled = stringResource(Res.string.main_untitled)
+    val queue = com.rm.acidulous.AppState.queue
+    val queueScope = androidx.compose.runtime.rememberCoroutineScope()
+    /** Reads song [name] in the background and queues it on the other deck, replacing any queued. */
+    fun queueSong(name: String) {
+        queueScope.launch {
+            queue.queue(name).onFailure { note = Note(AppStrings.getString(Res.string.queue_failed, name), null) }
+        }
+    }
     /** Runs [then] now, or after asking whether to save first when the song has changes. */
     fun afterSaving(then: () -> Unit) {
         if (editor.dirty) dialog = Dialog.SaveFirst(then) else then()
@@ -536,6 +545,7 @@ fun MainScreen(
                     .button(stringResource(Res.string.main_rename_title), onClick = { dialog = Dialog.Rename }, keyFocus = false),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            QueueTag(queue) { dialog = Dialog.QueueChange }
             // The tempo, as plain text like save and the file menu beside it,
             // since it's a readout you tap to change. Lit while the click is
             // running, since the metronome settings live there.
@@ -558,6 +568,7 @@ fun MainScreen(
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_new_song)) }, onClick = { fileMenu = false; afterSaving { dialog = Dialog.NewSong } })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_save_as)) }, onClick = { fileMenu = false; dialog = Dialog.SaveAs })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_songs)) }, onClick = { fileMenu = false; dialog = Dialog.Songs })
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.queue_menu)) }, onClick = { fileMenu = false; dialog = Dialog.QueueSong })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_import)) }, onClick = { fileMenu = false; onImport() })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_export)) }, onClick = { fileMenu = false; onExport() })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_share_song)) }, onClick = { fileMenu = false; onShareSong() })
@@ -1161,7 +1172,15 @@ fun MainScreen(
             onLoad = { name -> dialog = null; afterSaving { onLoad(name) } },
             onDelete = onDelete,
             onDismiss = { dialog = null },
+            onQueue = { name -> dialog = null; queueSong(name) },
         )
+        Dialog.QueueSong -> SongBrowserDialog(
+            names = songNames(), current = song.name,
+            onLoad = {}, onDelete = {}, onDismiss = { dialog = null },
+            onQueue = { name -> dialog = null; queueSong(name) },
+            queueOnly = true,
+        )
+        Dialog.QueueChange -> queue.queued?.let { q -> QueueChangeDialog(q, onDismiss = { dialog = null }) }
         Dialog.Midi -> MidiDialog(
             song, onDismiss = { dialog = null },
             onRemoveSongMapping = { m -> editor.editSong { it.copy(mappings = it.mappings - m) } },
@@ -1237,6 +1256,8 @@ private sealed class Dialog {
     data class TrackSettings(val index: Int) : Dialog()
     object Tempo : Dialog()
     object Songs : Dialog()
+    object QueueSong : Dialog()
+    object QueueChange : Dialog()
     object SaveAs : Dialog()
     object Rename : Dialog()
     /** Load or New asked while the song has unsaved changes; [then] carries on. */

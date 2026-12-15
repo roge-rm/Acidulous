@@ -80,6 +80,7 @@ Engine::~Engine() { stop(); }
 
 void Engine::start() {
     for (Deck &deck : decks) deck.master.prepare(kSampleRate);
+    setLimiter.prepare(kSampleRate);
     retirer.start();
 }
 void Engine::stop() { retirer.stop(); }
@@ -680,6 +681,26 @@ void Engine::renderBlock(const float *in, float *out) {
         bool any = false;
         for (int32_t r = 0; r < kRackCount && !any; ++r) any = deck.racks[r].isActive();
         deck.quietBlocks = any || peak > 1e-5f ? 0 : deck.quietBlocks + 1;
+    }
+    bool mixing = false;
+    for (int32_t d = 1; d < kDeckCount; ++d) mixing = mixing || decks[d].live;
+    if (mixing) {
+        if (!setLimiting) {
+            setLimiter.reset();
+            setLimiter.set(0.0f, 1.0f); // no drive, just under full scale
+            setLimiting = true;
+        }
+        for (int32_t i = 0; i < kBlockFrames; ++i) {
+            setLimitL[i] = out[i * 2];
+            setLimitR[i] = out[i * 2 + 1];
+        }
+        setLimiter.processNow(setLimitL, setLimitR);
+        for (int32_t i = 0; i < kBlockFrames; ++i) {
+            out[i * 2] = setLimitL[i];
+            out[i * 2 + 1] = setLimitR[i];
+        }
+    } else {
+        setLimiting = false;
     }
 
     const auto tMaster = std::chrono::steady_clock::now();

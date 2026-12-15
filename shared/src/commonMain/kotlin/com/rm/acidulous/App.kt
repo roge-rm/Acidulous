@@ -959,6 +959,8 @@ fun App(modifier: Modifier = Modifier) {
             editor.replace(loaded)
             // What's on file under this name is what the open song is compared to; a song never saved has nothing to lose yet.
             SongStore.baseline(loaded)?.let { editor.markSaved(it) } ?: editor.markUnsaved()
+            // A queued song outlives the activity, and the new engine has nothing on its deck.
+            AppState.queue.resync()
             Log.i(TAG, if (restored != null) "resumed '${loaded.name}'" else "no session: opened '${loaded.name}'")
             status = "${NativeEngine.sampleRate / 1000}k · burst ${NativeEngine.framesPerBurst}"
         } else {

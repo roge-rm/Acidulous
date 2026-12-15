@@ -134,4 +134,26 @@
     <string name="bar_rec">enr.</string>
     <string name="bar_play">lire</string>
     <string name="bar_stop">stop</string>
+    <!-- The song queued to play next, on the other deck. -->
+    <string name="queue_menu">Morceau suivant…</string>
+    <string name="queue_title">Morceau suivant</string>
+    <string name="songs_queue">suivant</string>
+    <string name="queue_next">suivant : %s</string>
+    <string name="queue_reading">lecture de %s…</string>
+    <string name="queue_failed">Impossible de lire « %s »</string>
+    <string name="queue_unload">Retirer</string>
+    <string name="queue_change">Enchaînement…</string>
+    <string name="queue_change_title">Vers « %s »</string>
+    <string name="queue_starts">début</string>
+    <string name="queue_straight">direct</string>
+    <string name="queue_gap">après un blanc</string>
+    <string name="queue_overlap">en chevauchement</string>
+    <string name="queue_gap_length">blanc</string>
+    <string name="queue_beats">temps</string>
+    <string name="queue_bars">mesures</string>
+    <string name="queue_overlap_length">chevauchement</string>
+    <string name="queue_tempo">tempo</string>
+    <string name="queue_jump">saut</string>
+    <!-- A tempo glide over a number of bars: "glide 4 bars". -->
+    <string name="queue_glide">glisser sur %s</string>
 </resources>
