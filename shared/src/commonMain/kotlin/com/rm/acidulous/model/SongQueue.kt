@@ -209,14 +209,16 @@ class SongQueue(
     val otherSong: Song? get() = queued?.observed ?: outgoing?.song
 
     /**
-     * The queued song's block was touched last, so undo, the settings
-     * windows, save and rename act on it. Off whenever it goes.
+     * The second song's block was touched last: the queued song, so undo,
+     * the settings windows, save and rename act on it, or one playing out,
+     * which has nothing to edit, so those stay on the open song. Off
+     * whenever it goes.
      */
     var focusQueued by mutableStateOf(false)
         private set
 
     fun focus(queuedSong: Boolean) {
-        focusQueued = queuedSong && queued != null
+        focusQueued = queuedSong && (queued != null || outgoing != null)
     }
 
     /** The editor of the focused song: the queued one's, or [main]. */
@@ -874,6 +876,7 @@ class SongQueue(
     private fun finishOutgoing() {
         val o = outgoing ?: return
         outgoing = null
+        if (queued == null) focusQueued = false
         host.follow(o.follower, -1, 0, 0)
         host.transpose(o.deck, 0)
         host.clear(o.deck)

@@ -160,6 +160,33 @@ class SongDeckTest {
     }
 
     @Test
+    fun aNoteHeldOnAQueuedSongThatsReplacedLandsNowhere() = bothWays { s ->
+        val open = s.queue.playingDeck
+        val scene = s.q.song.scenes.first()
+        val engineRack = s.q.deck * SongDeck.DECK_RACKS + 1
+        fun ev(abs: Long, cmd: Int, vel: Int) =
+            longArrayOf(abs, scene.engineId, abs, (engineRack.toLong() shl 24) or (cmd.toLong() shl 16) or (79L shl 8) or vel.toLong(), 0L)
+        val sceneIds: (Long) -> String? = { id -> s.q.song.scenes.firstOrNull { it.engineId == id }?.id }
+        val r = Recorder().apply { quantise = false }
+        r.take(ev(0, 0x90, 100), 1, open, s.main.song, Position(0, 0, 0), true, { null }, other = s.q.song, otherSceneIdOf = sceneIds, otherId = s.q.id)
+        // Another song queued in its place, on the same deck, and the note let go there.
+        val replacing = Fixtures.song().copy(name = "Replacing")
+        val after = r.take(
+            ev(120, 0x80, 0), 1, open, s.main.song, Position(0, 0, 0), true, { null },
+            other = replacing, otherSceneIdOf = sceneIds, otherId = s.q.id + 1,
+        )
+        assertSame(replacing, after.other)
+        assertSame(s.main.song, after.song)
+        // Held at a flush too.
+        r.take(ev(200, 0x90, 100), 1, open, s.main.song, Position(0, 0, 0), true, { null }, other = s.q.song, otherSceneIdOf = sceneIds, otherId = s.q.id)
+        assertSame(replacing, r.flush(s.main.song, { null }, replacing, sceneIds, open, otherId = s.q.id + 1).other)
+        // The same song still there takes it.
+        r.take(ev(300, 0x90, 100), 1, open, s.main.song, Position(0, 0, 0), true, { null }, other = s.q.song, otherSceneIdOf = sceneIds, otherId = s.q.id)
+        val kept = r.take(ev(420, 0x80, 0), 1, open, s.main.song, Position(0, 0, 0), true, { null }, other = s.q.song, otherSceneIdOf = sceneIds, otherId = s.q.id)
+        assertTrue(kept.other!!.tracks[1].clips[scene.id]!!.notes.any { it.pitch == 79 })
+    }
+
+    @Test
     fun aRecordingOnTheOpenDeckStaysInTheOpenSong() = bothWays { s ->
         val open = s.queue.playingDeck
         val scene = s.main.song.scenes.first()

@@ -1613,7 +1613,7 @@ fun App(modifier: Modifier = Modifier) {
                 else askToRecord.ask(com.rm.acidulous.ui.Permissions.RECORD_AUDIO)
             }
         } else {
-            applyRecorded(recorder.flush(song, sceneIdOf, AppState.queue.queued?.song, otherSceneIdOf))
+            applyRecorded(recorder.flush(song, sceneIdOf, AppState.queue.queued?.song, otherSceneIdOf, otherId = AppState.queue.queued?.id ?: -1L))
             editor.endTake()
             AppState.queue.queued?.editor?.endTake()
             finishBiasCapture()
@@ -1621,11 +1621,15 @@ fun App(modifier: Modifier = Modifier) {
     }
     // Empty launcher cells record into themselves. It arms recording like the
     // ○ button does, and points MIDI in at the track it's looping.
+    // One arm for both songs' loopers, so one finishing doesn't stop the other recording.
+    val onArmNow by rememberUpdatedState(onArm)
+    val loopArm = remember {
+        com.rm.acidulous.ui.LoopArm(arm = { on -> armed = on; onArmNow(on) }, armed = { NativeEngine.recordArmed })
+    }
     val looper = remember(editor) {
         com.rm.acidulous.ui.Looper(
             editor,
-            arm = { on -> armed = on; onArm(on) },
-            armed = { NativeEngine.recordArmed },
+            loopArm,
             focus = { track -> midiTrack = track; AppState.midiSong.value = com.rm.acidulous.model.SongDeck.OPEN },
         )
     }
@@ -1635,8 +1639,7 @@ fun App(modifier: Modifier = Modifier) {
         queuedForLoops?.let { q ->
             com.rm.acidulous.ui.Looper(
                 q.editor,
-                arm = { on -> armed = on; onArm(on) },
-                armed = { NativeEngine.recordArmed },
+                loopArm,
                 focus = { track -> midiTrack = track; AppState.midiSong.value = q.id },
                 launch = { track, sceneId -> AppState.queue.launchClip(track, sceneId) },
                 cancelLaunch = { track -> AppState.queue.cancelLaunch(track) },
@@ -1647,6 +1650,15 @@ fun App(modifier: Modifier = Modifier) {
         }
     }
     val otherLooperNow = rememberUpdatedState(otherLooper)
+    // When the queued song goes: after a change it's the open song and its loops carry on there; otherwise they go.
+    DisposableEffect(otherLooper) {
+        val q = queuedForLoops
+        onDispose {
+            if (otherLooper != null) {
+                if (q != null && AppState.queue.openedId == q.id) looper.adopt(otherLooper) else otherLooper.release()
+            }
+        }
+    }
     val onLoopScene: (Boolean) -> Unit = { on ->
         loopScene = on
         NativeEngine.setLoopScene(on)
@@ -1757,12 +1769,15 @@ fun App(modifier: Modifier = Modifier) {
                 (if (a.other) q?.editor else editor)?.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(solo = !t.mixer.solo)) }
             is com.rm.acidulous.midi.launchpad.LpAction.Crossfader -> queue.moveCrossfader(a.value)
             // The jump button: focus and the played song move to that song, on the same track if it has one.
+            // A song playing out takes the focus but not the played track: it can't be played into.
             is com.rm.acidulous.midi.launchpad.LpAction.FocusSong -> {
                 val tracks = (if (a.other) q?.song else song)?.tracks?.size ?: 0
                 if (tracks > 0 && (!a.other || q != null)) {
                     queue.focus(a.other)
                     midiTrack = midiTrack.coerceIn(0, tracks - 1)
                     AppState.midiSong.value = if (a.other) q!!.id else com.rm.acidulous.model.SongDeck.OPEN
+                } else if (a.other && queue.otherSong != null) {
+                    queue.focus(true)
                 }
             }
             com.rm.acidulous.midi.launchpad.LpAction.StopClips ->
@@ -1797,8 +1812,11 @@ fun App(modifier: Modifier = Modifier) {
                     playedEditor.edit(midiTrack) { it.withParam(p.name, a.value) }
                 }
             }
-            is com.rm.acidulous.midi.launchpad.LpAction.PerformParam ->
-                NativeEngine.setParam(midiTrack, "perform", a.name, a.value, record = true)
+            // On the track the surface says, of the song it's in. After a change the queued song is the open one.
+            is com.rm.acidulous.midi.launchpad.LpAction.PerformParam -> {
+                val deck = (if (a.other) queue.queuedDeck else null) ?: queue.openDeck
+                NativeEngine.setParam(deck.rack(a.track), "perform", a.name, a.value, record = true)
+            }
             // Uses the Quantise window's last settings, since they mean the same thing.
             is com.rm.acidulous.midi.launchpad.LpAction.QuantiseClip -> playedSong.scenes.getOrNull(a.scene)?.let { scene ->
                 playedEditor.editClip(a.track, scene.id) { clip ->
@@ -2202,7 +2220,7 @@ fun App(modifier: Modifier = Modifier) {
                         of.scenes.getOrNull(at.scene)?.id?.let { it to at.tickInIteration }
                     }
                 }
-                applyRecorded(recorder.poll(song, position, playing, sceneIdOf, cycleWrapped, playhead, AppState.queue.queued?.song, otherSceneIdOf))
+                applyRecorded(recorder.poll(song, position, playing, sceneIdOf, cycleWrapped, playhead, AppState.queue.queued?.song, otherSceneIdOf, AppState.queue.queued?.id ?: -1L))
             }
             // A take is one pass of armed and playing. Stopping either ends it.
             if (!(armed && playing)) editor.endTake()

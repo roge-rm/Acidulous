@@ -106,6 +106,19 @@ class TwoSongsTest {
     }
 
     @Test
+    fun `perform pads play the played song's track and let go there`() {
+        val perform = LpState(page = LpPage.Perform)
+        val played = two.copy(played = 2, playedOther = true)
+        val (held, on) = Surface.press(played, perform, Control.Pad(7, 2), 100)
+        assertEquals(listOf(LpAction.PerformParam("repeat", 3 / 5f, track = 2, other = true)), on)
+        // Let go after the played track moved to the open song: it still goes where it was held.
+        val moved = two.copy(played = 1)
+        assertEquals(listOf(LpAction.PerformParam("repeat", 0f, track = 2, other = true)), Surface.release(held, Control.Pad(7, 2)).second)
+        val (_, open) = Surface.press(moved, perform, Control.Pad(4, 1), 100)
+        assertEquals(listOf(LpAction.PerformParam("killlow", 1f, track = 1, other = false)), open)
+    }
+
+    @Test
     fun `with one song, or in song mode, nothing reaches across`() {
         val one = two.copy(other = null, crossfader = null)
         assertEquals(3, Surface.columns(one))

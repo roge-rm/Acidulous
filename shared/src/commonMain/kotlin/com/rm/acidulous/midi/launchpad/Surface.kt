@@ -147,6 +147,9 @@ data class LpState(
     val fader: LpFader = LpFader.Level,
     /** Perform pads held, by LED, oldest first. The newest in a row is the one that applies. */
     val performing: List<Int> = emptyList(),
+    /** The track the held perform pads play, set by the first one pressed, so their releases go there too. */
+    val performTrack: Int = 0,
+    val performOther: Boolean = false,
 )
 
 sealed class LpAction {
@@ -182,8 +185,8 @@ sealed class LpAction {
     data class FocusSong(val other: Boolean) : LpAction()
     /** One of the played machine's knobs, by its place among the eight. */
     data class SetDevice(val index: Int, val value: Float) : LpAction()
-    /** A perform parameter on the played track, as the perform page sends it. */
-    data class PerformParam(val name: String, val value: Float) : LpAction()
+    /** A perform parameter on [track] (of the second song if [other]), as the perform page sends it. */
+    data class PerformParam(val name: String, val value: Float, val track: Int = 0, val other: Boolean = false) : LpAction()
 }
 
 object Surface {
@@ -662,6 +665,9 @@ object Surface {
         for (row in 0..3) for (col in 0..7) lit(row, col, Rgb.of(0, 40, 127))
     }
 
+    private fun aimed(a: LpAction, state: LpState): LpAction =
+        if (a is LpAction.PerformParam) a.copy(track = state.performTrack, other = state.performOther) else a
+
     /** What pressing a perform pad sends. */
     private fun performOn(row: Int, col: Int): List<LpAction> = when (row) {
         REPEAT_ROW -> if (col < LENGTHS) listOf(LpAction.PerformParam("repeat", (col + 1) / LENGTHS.toFloat())) else emptyList()
@@ -743,8 +749,11 @@ object Surface {
                         }
                     }
                     LpPage.Perform -> {
-                        val on = performOn(control.row, control.col)
-                        return (if (on.isEmpty()) state else state.copy(performing = state.performing - led + led)) to on
+                        // On the played track of the song it's in, the one the first held pad went to.
+                        val first = state.performing.isEmpty()
+                        val at = if (first) state.copy(performTrack = view.played, performOther = playsOther(view)) else state
+                        val on = performOn(control.row, control.col).map { aimed(it, at) }
+                        return (if (on.isEmpty()) state else at.copy(performing = state.performing - led + led)) to on
                     }
                     LpPage.Chord -> {
                         val notes = chordAt(view, state, control.row, control.col)
@@ -841,7 +850,7 @@ object Surface {
             val led = LaunchpadPro.ledOf(control)
             if (led in state.performing) {
                 val next = state.copy(performing = state.performing - led)
-                next to performOff(next, control.row, control.col)
+                next to performOff(next, control.row, control.col).map { aimed(it, next) }
             } else {
                 val notes = state.sounding[led].orEmpty()
                 // The notes the pad started, whatever the grid says now, so

@@ -1067,7 +1067,7 @@ fun MainScreen(
                     }
                     DeckDivider(
                         song = other, dirty = otherEditor?.dirty == true, height = tall,
-                        focusLeft = !focusOther, focusRight = focusOther,
+                        focusLeft = !queue.focusQueued, focusRight = queue.focusQueued,
                         queued = queue.queued != null, handedOver = queue.handedOver,
                         onHandOver = { bars -> queue.handOver(bars) },
                         onSave = { queue.saveQueued(); note = Note(savedWord, null, 2000L) },

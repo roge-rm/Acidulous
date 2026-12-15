@@ -845,4 +845,35 @@ class SongQueueTest {
         queue.focus(true)
         assertFalse(queue.focusQueued)
     }
+
+    @Test
+    fun aSongPlayingOutTakesTheFocusTillItsGone() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        main.markSaved()
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }.getOrThrow()!!
+        queue.poll(main.song)
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        decks.quiet[0] = false
+        queue.poll(main.song)
+        assertNull(queue.queued)
+        assertEquals("Open", queue.otherName)
+
+        // The jump to the song playing out moves the focus there, and back again.
+        queue.focus(true)
+        assertTrue(queue.focusQueued)
+        // It has nothing to edit: undo and the panels stay on the open song.
+        assertEquals(main, queue.focusedEditor)
+        assertFalse(queue.focusedDeck.queued)
+        queue.focus(false)
+        assertFalse(queue.focusQueued)
+
+        queue.focus(true)
+        decks.quiet[0] = true
+        queue.poll(main.song)
+        assertNull(queue.otherName)
+        assertFalse(queue.focusQueued)
+    }
 }
