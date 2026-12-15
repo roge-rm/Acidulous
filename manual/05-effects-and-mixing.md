@@ -137,6 +137,14 @@ to choose its effect, set it up and turn it on or off. Hold one to switch it on
 or off without opening it. The little triangle in a corner of a button means it
 does something when held. Tap the limiter or the click to turn it on or off.
 
+With two songs loaded, the song screen's mixer starts with a strip for each
+song, the open one (A) first: its name, a fader, a meter and mute. The fader
+sets that song's level in the set before the crossfader, and the crossfader
+sits under the two strips. These are the set's, not part of either song, so
+they aren't saved in the song file. Each song's own master and inserts are in
+its own mixer as usual. If only one song is left and its fader isn't at 0 dB
+or it's muted, its strip stays so you can put it back.
+
 In the editor's side panel on a phone held sideways, or on a Steam Deck, the
 mixer is a row per track instead: its name, mute and solo, and its fader
 across. Tap a name to show that track's whole strip beside the mixer, and tap
@@ -156,9 +164,15 @@ If the song has groups, **on all** picks what the effects work on: the whole
 mix or just one group, like repeating only the drums. Tap it to go through the
 groups.
 
+With two songs loaded, **on all** works on the set's output, after the song
+faders and the crossfader. Tap it to go through each song (by name), then each
+song's groups (**A: drums**, **B: bass**). With one song they sound just as
+they always did.
+
 If you're recording, everything you do on **hold** and **pad** is recorded into
-the clip of the last track you opened, as automation. Stopping the song lets go
-of anything held.
+the clip of the last track you opened, as automation. With two songs that's
+the song you play notes on, and on the other song they aren't recorded.
+Stopping the song lets go of anything held.
 
 ### Hold
 
@@ -207,6 +221,9 @@ recorded into each track's own clip.
 
 Notes set to play on fill only play while **fill** is held. Fill isn't
 recorded.
+
+With two songs loaded, the crossfader is along the bottom, the same one as on
+the song screen and the mixer.
 
 ## Master inserts
 

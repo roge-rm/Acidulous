@@ -40,6 +40,7 @@ data class Mapping(
     /** How the target is named. [track] is only used to name the unit. */
     fun targetLabel(track: Track?, word: (String) -> String = { it }): String = when {
         action != null -> action.lowercase()
+        unit == Mappings.SET_UNIT && name != null -> name
         unit != null && name != null && track != null -> laneLabel(track, laneKey(unit, name), word)
         unit != null && name != null -> "$unit · $name"
         else -> "?"
@@ -63,6 +64,10 @@ object Mappings {
      * footswitches behave the same.
      */
     const val PRESS = 64
+
+    /** The set's own controls, not any song's: "set" and "crossfader". */
+    const val SET_UNIT = "set"
+    const val CROSSFADER = "crossfader"
 
     /**
      * The mapping for an incoming controller, or null.

@@ -947,6 +947,7 @@ object EngineSync {
      */
     fun swapDecks() {
         deckTranspose.reverse()
+        deckPerform.reverse()
         val was = live
         live = queuedLive
         queuedLive = was
@@ -973,6 +974,21 @@ object EngineSync {
     /** [deck]'s songs play moved by [semitones] from the next push. */
     fun setDeckTranspose(deck: Int, semitones: Int) {
         if (deck in deckTranspose.indices) deckTranspose[deck] = semitones
+    }
+
+    /**
+     * Where each deck's perform effects run while two songs are loaded (0 the
+     * open song's, 1 the queued one's): 0 the song's whole mix, 1-4 a group,
+     * -1 as the song says. Set state, never part of the song. Main thread.
+     */
+    private val deckPerform = intArrayOf(-1, -1)
+
+    /** [deck]'s perform effects run on [target], pushed now and kept for each push of its song. */
+    fun setDeckPerformTarget(deck: Int, target: Int) {
+        if (deck !in deckPerform.indices) return
+        deckPerform[deck] = target
+        val song = if (deck == 0) synced else syncedQueued
+        pushPerformTarget(song?.master ?: Master(), deck * RACKS)
     }
 
     /** Stops [deck] and takes everything off it, so it renders nothing once its tails end. */
@@ -1390,9 +1406,16 @@ object EngineSync {
         NativeEngine.setParam(base, "perform", "riserlen", m.perform.riserLen / (RISER_LENGTHS - 1f), record = false)
         NativeEngine.setParam(base, "perform", "xmode", m.perform.xMode.toFloat(), record = false)
         NativeEngine.setParam(base, "perform", "ymode", m.perform.yMode.toFloat(), record = false)
+        pushPerformTarget(m, base)
+    }
+
+    /** Where the perform effects run: the set's choice for this deck while there is one, else the song's. */
+    private fun pushPerformTarget(m: Master, base: Int) {
         // A target past the existing groups means the whole mix. The engine
         // falls back too, but only for a group with nothing in it.
-        val target = m.perform.target.takeIf { it in 1..m.groups.size } ?: 0
+        val set = deckPerform.getOrElse(base / RACKS) { -1 }
+        val wanted = if (set >= 0) set else m.perform.target
+        val target = wanted.takeIf { it in 1..m.groups.size } ?: 0
         NativeEngine.setParam(base, "perform", "target", target / MAX_GROUPS.toFloat(), record = false)
     }
 

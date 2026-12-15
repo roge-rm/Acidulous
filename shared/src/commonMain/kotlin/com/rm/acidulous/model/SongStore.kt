@@ -165,6 +165,19 @@ object SongStore {
         }
     }
 
+    /** The set's mix: crossfader, song faders and where the perform effects run. */
+    fun mixFile(): File = File(EngineAssets.userRoot(), "mix.json")
+
+    /** Writes the set's mix, or removes the file when it's all at rest. */
+    fun saveMix(mix: SetMixSession) {
+        if (mix == SetMixSession()) mixFile().delete()
+        else mixFile().writeTextSafely(json.encodeToString(SetMixSession.serializer(), mix))
+    }
+
+    fun loadMix(): SetMixSession? = mixFile().takeIf { it.isFile }?.let { f ->
+        runCatching { json.decodeFromString(SetMixSession.serializer(), f.readText()) }.getOrNull()
+    }
+
     /** Songs still waiting for "save changes?", kept so the question is asked again after a quit. */
     fun questionsFile(): File = File(EngineAssets.userRoot(), "asking.json")
 

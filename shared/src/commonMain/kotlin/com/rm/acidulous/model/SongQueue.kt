@@ -126,6 +126,12 @@ interface DeckHost {
     fun swap(deck: Int)
     /** The set's crossfader, 0 the open song to 1 the queued one. */
     fun crossfader(x: Float)
+    /** [deck]'s song fader on the set mix, before the crossfader. */
+    fun songFader(deck: Int, volume: Float, mute: Boolean)
+    /** The deck whose perform effects run on the set's output, or -1 for each in its own master. */
+    fun setPerform(deck: Int)
+    /** Where [deck]'s own perform effects run: 0 its whole mix, 1-4 a group, -1 as its song says. */
+    fun performTarget(deck: Int, target: Int)
     /** Clip mode's stop-all on [deck], the open song's: its clips stop on the next line. */
     fun stopClips(deck: Int)
     /** Stops [deck] where it is, its tails ringing on. */
@@ -321,6 +327,95 @@ class SongQueue(
 
     /** Counts queues and unloads, so a read that finishes after a newer one is dropped. */
     private var asked = 0
+
+    /** Two songs are loaded: one queued or playing out beside the open one. */
+    val twoSongs: Boolean get() = otherSong != null
+
+    /**
+     * Each engine deck's song fader. A song keeps its own through a change,
+     * since it stays on its deck; a deck that's emptied goes back to unity.
+     */
+    val faders = mutableStateListOf(SongFader(), SongFader())
+
+    /** The song strips show: two songs are loaded, or the open song's fader was left off unity. */
+    val showsSongStrips: Boolean get() = twoSongs || faders[playingDeck] != SongFader()
+
+    fun moveFader(deck: Int, fader: SongFader) {
+        if (deck !in 0..1) return
+        faders[deck] = fader.copy(volume = fader.volume.coerceIn(0f, EngineParams.VOLUME_MAX))
+        host.songFader(deck, faders[deck].volume, fader.mute)
+    }
+
+    /** Where the perform effects run while two songs are loaded. With one, the song's own target says. */
+    var performTarget by mutableStateOf(PerformTarget())
+        private set
+
+    /** The deck whose perform effects stand in for the set's: the one they're played from, so they record into its clips. */
+    private var performHost = -1
+
+    /** What "on all" steps through now, empty with one song. */
+    fun performTargets(): List<PerformTarget> {
+        if (!twoSongs) return emptyList()
+        return performTargets(playingDeck, main?.song?.master?.groups?.size ?: 0, otherSong?.master?.groups?.size ?: 0)
+    }
+
+    /** "on all": the next place the perform effects run. */
+    fun nextPerformTarget() {
+        val all = performTargets()
+        if (all.isEmpty()) return
+        performTarget = all[(all.indexOf(performTarget) + 1) % all.size]
+        applyPerform()
+    }
+
+    /** The perform effects are played from the song on [deck]: on the set, it's that deck's that run. */
+    fun performVia(deck: Int) {
+        if (deck !in 0..1 || deck == performHost) return
+        performHost = deck
+        if (performTarget.onSet) applyPerform()
+    }
+
+    /** Sends where the perform effects run to the engine, falling back to the set if the target is gone. */
+    private fun applyPerform() {
+        val all = performTargets()
+        if (all.isEmpty()) {
+            performTarget = PerformTarget()
+            performHost = -1
+            host.setPerform(-1)
+            host.performTarget(0, -1)
+            host.performTarget(1, -1)
+            return
+        }
+        if (performTarget !in all) performTarget = PerformTarget()
+        val t = performTarget
+        host.setPerform(if (t.onSet) performHost.takeIf { it in 0..1 } ?: playingDeck else -1)
+        for (d in 0..1) host.performTarget(d, if (d == t.deck) t.group else 0)
+    }
+
+    /** [deck] was emptied: its fader goes back to unity and the perform effects leave it. */
+    private fun deckEmptied(deck: Int) {
+        if (faders[deck] != SongFader()) moveFader(deck, SongFader())
+        if (performHost == deck) performHost = -1
+    }
+
+    /** The set's mix for the session, by song. */
+    fun mixSession(): SetMixSession = SetMixSession(
+        crossfader, faders[playingDeck], faders[freeDeck],
+        when { performTarget.onSet -> -1; performTarget.deck == playingDeck -> 0; else -> 1 }, performTarget.group,
+    )
+
+    /** The set's mix from the last session, after the queued song came back with [restore]. */
+    fun restoreMix(s: SetMixSession) {
+        crossfader = s.crossfader.coerceIn(0f, 1f)
+        host.crossfader(crossfader)
+        moveFader(playingDeck, s.faderA)
+        moveFader(freeDeck, if (twoSongs) s.faderB else SongFader())
+        performTarget = when (s.performSong) {
+            0 -> PerformTarget(playingDeck, s.performGroup)
+            1 -> PerformTarget(freeDeck, s.performGroup)
+            else -> PerformTarget()
+        }
+        applyPerform()
+    }
 
     /** What the engine was last armed with, so [poll] sends a change only. */
     private var armed: Triple<Int, Long, Long>? = null
@@ -520,6 +615,7 @@ class SongQueue(
         host.loaded(loaded, deck)
         queued = q
         focusQueued = false
+        applyPerform()
         return q
     }
 
@@ -552,12 +648,16 @@ class SongQueue(
         focusQueued = false
         host.transpose(q.deck, 0)
         host.clear(q.deck)
+        deckEmptied(q.deck)
+        applyPerform()
     }
 
     /** Sends the queued song again, for an engine that was restarted. */
     fun resync() {
         finishOutgoing()
         host.crossfader(crossfader)
+        for (d in 0..1) host.songFader(d, faders[d].volume, faders[d].mute)
+        applyPerform()
         val q = queued ?: return
         host.sync(q.song, q.deck)
         host.loaded(q.song, q.deck)
@@ -731,6 +831,7 @@ class SongQueue(
         outgoing = Outgoing(oldDeck, old, oldDirty, q.deck)
         crossfader = 1f - crossfader
         host.crossfader(crossfader)
+        applyPerform()
     }
 
     /**
@@ -745,6 +846,8 @@ class SongQueue(
         host.follow(o.follower, -1, 0, 0)
         host.transpose(o.deck, 0)
         host.clear(o.deck)
+        deckEmptied(o.deck)
+        applyPerform()
         if (crossfader < 0.5f) {
             crossfader = 0.5f
             host.crossfader(crossfader)

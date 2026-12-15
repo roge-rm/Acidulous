@@ -128,6 +128,8 @@ fun MixerPanel(
     fill: Boolean = false,
     /** The strips fill the height given and their faders take the extra, for a panel with the screen to itself. */
     tall: Boolean = false,
+    /** The song strips and crossfader first while two songs are loaded: the song screen's mix tab. */
+    setStrips: Boolean = false,
 ) {
     val deck = songDeck()
     val c = Acid.colors
@@ -167,7 +169,10 @@ fun MixerPanel(
     // wrap (right-aligned), the height is shared between two rows and the
     // column scrolls for the rest. Strips that fit in one line lay out as
     // usual.
-    val count = song.tracks.size + song.master.groups.size + (if (song.master.groups.size < MAX_GROUPS) 1 else 0) + 1
+    val queue = com.rm.acidulous.AppState.queue
+    val songStrips = setStrips && queue.showsSongStrips
+    val count = song.tracks.size + song.master.groups.size + (if (song.master.groups.size < MAX_GROUPS) 1 else 0) + 1 +
+        (if (songStrips) 2 else 0)
     val across = (STRIP_W + 6.dp) * count + 6.dp
     val wrap = rows && room != Dp.Infinity && across > maxWidth && room >= (chrome + FADER_MIN) * 2 + 6.dp
     val faderH = if (room == Dp.Infinity) {
@@ -190,6 +195,9 @@ fun MixerPanel(
         val sendNames = List(SEND_SLOTS) { slot ->
             song.master.sendAt(slot).type.lowercase().ifEmpty { stringResource(Res.string.mixer_send, slot + 1) }
         }
+        // Tall, every strip is the room less the row's padding, known before anything is measured.
+        val fullH = if (tall && room != Dp.Infinity) room - 12.dp else if (song.tracks.isEmpty() || tight) Dp.Unspecified else stripH
+        if (songStrips) SongStrips(queue, faderH, room, tight, fullH)
         song.tracks.forEachIndexed { index, track ->
             val automated = remember(track) { automatedOf(track) }
             // The first strip is measured and the groups and master are given
@@ -198,8 +206,6 @@ fun MixerPanel(
                 ChannelStrip(track, index, { rackPeaks().getOrElse(deck.rack(index)) { 0f } }, editor, trackColour(index, track.colour), automated, faderH, room, tight, sendNames, groups, grow = tall)
             }
         }
-        // Tall, every strip is the room less the row's padding, known before anything is measured.
-        val fullH = if (tall && room != Dp.Infinity) room - 12.dp else if (song.tracks.isEmpty() || tight) Dp.Unspecified else stripH
         // The groups get their own strips between the tracks and the master,
         // plus a button to add one while there's room.
         song.master.groups.forEachIndexed { g, group -> GroupStrip(g, group, song, editor, faderH, room, tight, fullH) }
@@ -634,6 +640,78 @@ private fun GroupStrip(
                          said = stringResource(Res.string.a11y_insert, group.name, slot + 1, fx.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
                          actions = if (fx.isEmpty) emptyList() else listOf(action(stringResource(Res.string.a11y_slot_switch), flip))) { editingInsert = slot }
             }
+        }
+    }
+}
+
+/**
+ * The two songs' strips and the crossfader under them, at the start of the
+ * mix tab while two songs are loaded: the open song (A) then the other (B).
+ * Each fader scales its song's output before the crossfader. Set state,
+ * never in the song file. With one song left, its strip stays while its
+ * fader is off unity, so it can be put back.
+ */
+@Composable
+private fun SongStrips(queue: com.rm.acidulous.model.SongQueue, faderH: Dp, room: Dp, tight: Boolean, fullH: Dp) {
+    val c = Acid.colors
+    val other = queue.otherSong
+    val two = other != null
+    Column(
+        Modifier.then(
+            if (fullH != Dp.Unspecified) Modifier.height(fullH)
+            else if (room == Dp.Infinity) Modifier else Modifier.heightIn(max = room),
+        ).clip(RoundedCornerShape(6.dp)).background(c.cardAlt)
+            .then(if (tight) Modifier.verticalScrollWithBar(rememberScrollState()) else Modifier)
+            .padding(4.dp).together(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            if (fullH != Dp.Unspecified && !tight) Modifier.weight(1f) else Modifier,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SongStrip(queue, queue.playingDeck, com.rm.acidulous.AppState.song.value.name, faderH, fullH != Dp.Unspecified && !tight)
+            if (other != null) SongStrip(queue, queue.freeDeck, other.name, faderH, fullH != Dp.Unspecified && !tight)
+        }
+        if (two) CrossfaderBar(queue, Modifier.width(STRIP_W * 2 + 6.dp).height(28.dp))
+    }
+}
+
+/** One song's strip: its name, meter and fader, and mute. */
+@Composable
+private fun SongStrip(queue: com.rm.acidulous.model.SongQueue, deck: Int, name: String, faderH: Dp, grow: Boolean) {
+    val c = Acid.colors
+    val fader = queue.faders[deck]
+    var peak by remember { mutableStateOf(0f) }
+    LaunchedEffect(deck) {
+        while (true) {
+            peak = NativeEngine.songFaderPeak(deck)
+            kotlinx.coroutines.delay(80)
+        }
+    }
+    Column(
+        Modifier.width(STRIP_W).then(if (grow) Modifier.fillMaxHeight() else Modifier)
+            .clip(RoundedCornerShape(6.dp)).background(c.cardHi).padding(4.dp).together(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            name, color = c.teal, fontSize = AcidText.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(if (grow) Modifier.weight(1f).heightIn(min = FADER_MIN) else Modifier.height(faderH), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Meter(peak, Modifier.width(8.dp).fillMaxHeight())
+            VerticalFader(
+                value = EngineParams.volume01(fader.volume),
+                modifier = Modifier.width(36.dp).fillMaxHeight(),
+                accent = c.teal,
+                onChange = { v -> queue.moveFader(deck, queue.faders[deck].copy(volume = EngineParams.volumeFrom01(v))) },
+                onReset = { queue.moveFader(deck, queue.faders[deck].copy(volume = 1f)) },
+                name = stringResource(Res.string.a11y_volume, name),
+                readout = EngineParams::volumeDbText,
+            )
+        }
+        GridChip(stringResource(Res.string.mixer_mute_short), fader.mute, c.red, Modifier.fillMaxWidth(), said = stringResource(Res.string.a11y_mute, name)) {
+            queue.moveFader(deck, queue.faders[deck].copy(mute = !queue.faders[deck].mute))
         }
     }
 }

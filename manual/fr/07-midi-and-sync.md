@@ -85,8 +85,8 @@ c’est relevée ou enfoncée. Les boîtes à rythmes n’en tiennent pas compte
 Maintenez rétablir pour entrer en mode affectation. **Affectation MIDI** dans **fichier** fait la même chose. Une ligne en bas dit que le mode est actif, et la toucher le quitte. Les commandes qu’on peut
 affecter sont mises en surbrillance. Touchez-en une, puis tournez un bouton ou
 appuyez sur une touche de votre contrôleur pour les relier. Les boutons, les
-curseurs, les commandes de mixage et les boutons de transport peuvent tous être
-affectés à un CC ou à une note.
+curseurs, les commandes de mixage, les boutons de transport et le crossfader
+de l’ensemble peuvent tous être affectés à un CC ou à une note.
 
 Un bouton affecté s’enregistre dans l’automatisation comme si vous le tourniez
 à la main. Les boutons affectés comme jouer, arrêter et fill ne s’enregistrent

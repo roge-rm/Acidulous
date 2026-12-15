@@ -44,6 +44,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 object MapTargets {
     fun param(rack: Int, unit: String, name: String): String = "$rack:$unit:$name"
     fun action(action: String): String = "action:$action"
+    /** The set's crossfader, which belongs to no song. */
+    val crossfader: String = param(0, com.rm.acidulous.model.Mappings.SET_UNIT, com.rm.acidulous.model.Mappings.CROSSFADER)
 }
 
 /**

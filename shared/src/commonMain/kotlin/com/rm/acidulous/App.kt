@@ -1037,6 +1037,8 @@ fun App(modifier: Modifier = Modifier) {
             AppState.queue.restoreQuestions(runCatching { SongStore.loadQuestions() }.getOrDefault(emptyList()))
             // And the set being played, where it was.
             runCatching { com.rm.acidulous.model.SetStore.loadSession() }.getOrNull()?.let { AppState.queue.restoreSet(it) }
+            // And the set's mix: crossfader, song faders and where the perform effects run.
+            runCatching { SongStore.loadMix() }.getOrNull()?.let { AppState.queue.restoreMix(it) }
             Log.i(TAG, if (restored != null) "resumed '${loaded.name}'" else "no session: opened '${loaded.name}'")
             status = "${NativeEngine.sampleRate / 1000}k · burst ${NativeEngine.framesPerBurst}"
         } else {
@@ -2175,6 +2177,14 @@ fun App(modifier: Modifier = Modifier) {
                 withContext(Dispatchers.IO) { runCatching { com.rm.acidulous.model.SetStore.saveSession(s) } }
             }
     }
+    // The set's mix the same way.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { AppState.queue.mixSession() }.drop(1)
+            .collectLatest { m ->
+                delay(1000)
+                withContext(Dispatchers.IO) { runCatching { SongStore.saveMix(m) } }
+            }
+    }
     // A set queues its next song each time one opens.
     LaunchedEffect(AppState.queue.setWantsNext) {
         if (AppState.queue.setWantsNext) AppState.queue.queueSetNext()
@@ -2183,6 +2193,7 @@ fun App(modifier: Modifier = Modifier) {
         com.rm.acidulous.model.saveSessionNow(currentSong)
         SongStore.saveQueued(AppState.queue.session(), AppState.queue.questions(), SongStore.nextQueuedSave())
         runCatching { com.rm.acidulous.model.SetStore.saveSession(AppState.queue.setSession()) }
+        runCatching { SongStore.saveMix(AppState.queue.mixSession()) }
     }
 
     // Load and xruns come first, after the stream's own description, since
@@ -2555,7 +2566,7 @@ private fun learnMapping(target: String, cc: Int?, note: Int?) {
             com.rm.acidulous.model.Mapping(cc = cc, note = note, action = parts[1])
         parts.size == 3 -> com.rm.acidulous.model.Mapping(
             cc = cc, note = note, unit = parts[1], name = parts[2],
-            rack = parts[0].toIntOrNull(),
+            rack = if (parts[1] == com.rm.acidulous.model.Mappings.SET_UNIT) null else parts[0].toIntOrNull(),
         )
         else -> return
     }
@@ -2579,6 +2590,11 @@ private fun fireMapping(
 ) {
     val unit = m.unit ?: return
     val name = m.name ?: return
+    // The set's controls aren't any song's.
+    if (unit == com.rm.acidulous.model.Mappings.SET_UNIT) {
+        if (name == com.rm.acidulous.model.Mappings.CROSSFADER) AppState.queue.moveCrossfader(value / 127f)
+        return
+    }
     // A mapping's own track is the open song's. Otherwise the app rack the
     // MIDI routing chose, then the played track, which may be the queued song's.
     val (deck, trackIndex) = when {

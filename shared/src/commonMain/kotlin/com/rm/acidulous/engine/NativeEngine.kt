@@ -986,6 +986,15 @@ object NativeEngine {
      */
     fun setCrossfader(x: Float) = EngineNative.nativeSetCrossfader(if (playingDeck == 0) x else 1f - x)
 
+    /** Engine deck [deck]'s song fader on the set mix: [volume] a gain, 1 for 0 dB. */
+    fun setSongFader(deck: Int, volume: Float, mute: Boolean) = EngineNative.nativeSetSongFader(deck, volume, mute)
+
+    /** Engine deck [deck]'s peak after its song fader, since the last read. */
+    fun songFaderPeak(deck: Int): Float = EngineNative.nativeSongFaderPeak(deck)
+
+    /** The engine deck whose perform effects run on the set's output, or -1 for each in its own master. */
+    fun setSetPerformDeck(deck: Int) = EngineNative.nativeSetSetPerformDeck(deck)
+
     // Song-end changes. These take engine decks, since a change is what
     // swaps them.
     /**

@@ -148,6 +148,9 @@ object EngineDecks : com.rm.acidulous.model.DeckHost {
         com.rm.acidulous.engine.NativeEngine.playingDeck = deck
     }
     override fun crossfader(x: Float) = com.rm.acidulous.engine.NativeEngine.setCrossfader(x)
+    override fun songFader(deck: Int, volume: Float, mute: Boolean) = com.rm.acidulous.engine.NativeEngine.setSongFader(deck, volume, mute)
+    override fun setPerform(deck: Int) = com.rm.acidulous.engine.NativeEngine.setSetPerformDeck(deck)
+    override fun performTarget(deck: Int, target: Int) = EngineSync.setDeckPerformTarget(app(deck), target)
     override fun stopClips(deck: Int) {
         if (app(deck) == 0) com.rm.acidulous.engine.NativeEngine.stopAllClips()
         else com.rm.acidulous.engine.NativeEngine.deckStopAllClips(app(deck))

@@ -153,6 +153,15 @@ Maintenez-en un pour l’activer ou le désactiver sans l’ouvrir. Le petit tri
 dans un coin d’un bouton veut dire qu’il fait autre chose quand on le maintient.
 Touchez le limiteur ou le clic pour l’activer ou le désactiver.
 
+Avec deux morceaux chargés, le mixage de l’écran du morceau commence par une
+tranche par morceau, le morceau ouvert (A) d’abord : son nom, un fader, un
+vumètre et muet. Le fader règle le niveau de ce morceau dans l’ensemble avant
+le crossfader, et le crossfader est sous les deux tranches. Ils appartiennent
+à l’ensemble, pas aux morceaux, donc ils ne sont pas sauvés dans le fichier du
+morceau. La sortie principale et les insertions de chaque morceau restent dans
+son propre mixage. S’il ne reste qu’un morceau et que son fader n’est pas à
+0 dB ou qu’il est muet, sa tranche reste pour que vous puissiez le remettre.
+
 Dans le panneau latéral de l’éditeur, sur un téléphone tenu à l’horizontale ou
 sur un Steam Deck, le mixage est une rangée par piste : son nom, muet et solo,
 et son fader en travers. Touchez un nom pour afficher la tranche entière de la
@@ -173,9 +182,16 @@ Si le morceau a des groupes, **sur tout** choisit sur quoi les effets agissent 
 tout le mixage ou un seul groupe, par exemple pour ne répéter que la batterie.
 Touchez-le pour passer d’un groupe à l’autre.
 
+Avec deux morceaux chargés, **sur tout** agit sur la sortie des deux, après
+les faders des morceaux et le crossfader. Touchez-le pour passer à chaque
+morceau (par son nom), puis aux groupes de chacun (**A: batterie**,
+**B: basse**). Avec un seul morceau, ils sonnent comme avant.
+
 Si vous enregistrez, tout ce que vous faites sur **tenir** et **pad** est
 enregistré comme automatisation dans le clip de la dernière piste ouverte.
-Arrêter le morceau relâche tout ce qui est maintenu.
+Avec deux morceaux, c’est le morceau sur lequel vous jouez des notes, et sur
+l’autre rien n’est enregistré. Arrêter le morceau relâche tout ce qui est
+maintenu.
 
 ### Tenir
 
@@ -229,6 +245,9 @@ enregistrez, les muets sont enregistrés dans le clip de chaque piste.
 
 Les notes réglées pour jouer sur fill ne jouent que pendant que **fill** est
 maintenu. Le fill n’est pas enregistré.
+
+Avec deux morceaux chargés, le crossfader est en bas, le même que celui de
+l’écran du morceau et du mixage.
 
 ## Insertions générales
 

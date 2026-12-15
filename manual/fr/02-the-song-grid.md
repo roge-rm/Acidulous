@@ -123,6 +123,11 @@ morceau prend presque tout l’écran, alors glissez vers l’autre.
 - Pour figer ou exporter un morceau, l’autre doit être arrêté.
 - Quand les deux jouent, le vumètre principal montre la sortie des deux, après
   le crossfader.
+- Le crossfader au-dessus de la barre du bas mélange les deux, A le morceau
+  ouvert et B l’autre. Glissez sa poignée, et touchez-la deux fois pour la
+  centrer. Au milieu, les deux sont à plein niveau. Il est aussi dans le
+  mixage, avec un fader par morceau, et sur **direct**, et on peut l’affecter
+  à un contrôleur MIDI.
 - **Lâcher** dans le menu du séparateur termine l’un ou l’autre morceau :
   choisissez **À la prochaine ligne** ou **À la fin de la boucle**. Ses clips
   s’arrêtent là, leurs queues résonnent et il est retiré, avec la question de

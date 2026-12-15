@@ -1171,6 +1171,7 @@ fun MainScreen(
                                 .onSizeChanged { if (!stretch) panelH = with(density) { it.height.toDp() } }.together(),
                             rows = false,
                             tall = stretch,
+                            setStrips = true,
                         )
                     }
                 }

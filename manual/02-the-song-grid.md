@@ -116,6 +116,10 @@ the other one.
 - Freezing or exporting one song needs the other one stopped.
 - While both play, the master meter shows the set's output, after the
   crossfader.
+- The crossfader above the bottom bar mixes the two, A the open song and B
+  the other. Drag its handle, and double tap the handle to centre it. In the
+  middle both are at full level. It's also on the mixer, with a fader per
+  song, and on **live**, and it can be mapped to a MIDI controller.
 - **Drop** in the divider's menu ends either song: pick **On the next line**
   or **At the end of the loop**. Its clips stop there, their tails ring out
   and it unloads, asking to save if it changed. If you drop the open song, the

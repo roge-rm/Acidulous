@@ -34,6 +34,9 @@ class SongDeckTest {
         override fun lead(deck: Int, glideTicks: Long) { lead = deck; leadGlide = glideTicks }
         override fun swap(deck: Int) {}
         override fun crossfader(x: Float) {}
+        override fun songFader(deck: Int, volume: Float, mute: Boolean) {}
+        override fun setPerform(deck: Int) {}
+        override fun performTarget(deck: Int, target: Int) {}
         override fun stopClips(deck: Int) {}
         override fun stop(deck: Int) {}
         override fun launchClip(deck: Int, track: Int, sceneId: Long) {}

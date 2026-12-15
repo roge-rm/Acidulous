@@ -39,6 +39,13 @@ class SongQueueTest {
         override fun lead(deck: Int, glideTicks: Long) { lead = deck; leadGlide = glideTicks }
         override fun swap(deck: Int) { playingDeck = deck; log += "swap $deck" }
         override fun crossfader(x: Float) { engineFader = if (playingDeck == 0) x else 1f - x }
+        /** Each engine deck's song fader, and where the perform effects run. */
+        val songFaders = arrayOf(SongFader(), SongFader())
+        var setPerform = -1
+        val performTargets = intArrayOf(-1, -1)
+        override fun songFader(deck: Int, volume: Float, mute: Boolean) { songFaders[deck] = SongFader(volume, mute) }
+        override fun setPerform(deck: Int) { setPerform = deck }
+        override fun performTarget(deck: Int, target: Int) { performTargets[deck] = target }
         override fun stopClips(deck: Int) { log += "stop clips $deck" }
         override fun stop(deck: Int) { log += "stop $deck" }
         override fun launchClip(deck: Int, track: Int, sceneId: Long) { log += "launch $deck $track $sceneId" }
@@ -407,6 +414,124 @@ class SongQueueTest {
             again.unload()
             SongStore.saveQueued(again.session(), again.questions(), SongStore.nextQueuedSave())
             assertNull(SongStore.loadQueued())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun onAllStepsThroughTheSetEachSongThenTheirGroups() = withSongFile { dir, read ->
+        fun grouped(vararg names: String) = Fixtures.song().let { it.copy(master = it.master.copy(groups = names.map { n -> MixGroup(name = n) })) }
+        songFile(dir, grouped("pads").copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(grouped("drums", "bass")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        // One song: the song's own target, as before.
+        assertTrue(queue.performTargets().isEmpty())
+        queue.nextPerformTarget()
+        assertEquals(PerformTarget(), queue.performTarget)
+
+        runBlocking { queue.queue("Next") }
+        val steps = listOf(
+            PerformTarget(), PerformTarget(0), PerformTarget(1),
+            PerformTarget(0, 1), PerformTarget(0, 2), PerformTarget(1, 1),
+        )
+        assertEquals(steps, queue.performTargets())
+        // On the set: the open song's effects run on the set's output, every deck's own on its whole mix.
+        assertEquals(0, decks.setPerform)
+        assertEquals(listOf(0, 0), decks.performTargets.toList())
+        val engine = listOf(
+            Triple(-1, 0, 0), Triple(-1, 0, 0), Triple(-1, 1, 0), Triple(-1, 2, 0), Triple(-1, 0, 1),
+        )
+        for (i in 1 until steps.size) {
+            queue.nextPerformTarget()
+            assertEquals(steps[i], queue.performTarget)
+            assertEquals(engine[i - 1], Triple(decks.setPerform, decks.performTargets[0], decks.performTargets[1]))
+        }
+        queue.nextPerformTarget()
+        assertEquals(PerformTarget(), queue.performTarget)
+        assertEquals(0, decks.setPerform)
+        // Played from the queued song, its effects stand in for the set's, so they record into its clips.
+        queue.performVia(1)
+        assertEquals(1, decks.setPerform)
+
+        // On B's group, then B unloads: back to each song's own.
+        repeat(5) { queue.nextPerformTarget() }
+        assertEquals(PerformTarget(1, 1), queue.performTarget)
+        queue.unload()
+        assertEquals(PerformTarget(), queue.performTarget)
+        assertEquals(-1, decks.setPerform)
+        assertEquals(listOf(-1, -1), decks.performTargets.toList())
+
+        // With the open song on engine deck 1, A is deck 1.
+        assertEquals(listOf(PerformTarget(), PerformTarget(1), PerformTarget(0), PerformTarget(1, 1)), performTargets(1, 1, 0))
+    }
+
+    @Test
+    fun songFadersStayWithTheirSongsAcrossASwapAndASessionReload() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val root = Files.createTempDirectory("mix").toFile()
+        try {
+            com.rm.acidulous.engine.EngineAssets.install(File(root, "files"), File(root, "cache").apply { mkdirs() })
+            val decks = FakeDecks()
+            val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+            val queue = queueWith(dir, read, decks, main)
+            assertFalse(queue.showsSongStrips)
+            runBlocking { queue.queue("Next") }
+            assertTrue(queue.showsSongStrips)
+            queue.moveFader(0, SongFader(0.5f))
+            queue.moveFader(1, SongFader(mute = true))
+            assertEquals(SongFader(0.5f), decks.songFaders[0])
+            assertEquals(SongFader(mute = true), decks.songFaders[1])
+            assertEquals(SongFader(0.5f), queue.mixSession().faderA)
+
+            // The change: Next is A now and keeps its fader on its deck.
+            decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+            decks.quiet[0] = false
+            queue.poll(main.song)
+            assertEquals(1, queue.playingDeck)
+            assertEquals(SongFader(mute = true), queue.mixSession().faderA)
+            assertEquals(SongFader(0.5f), queue.mixSession().faderB)
+            assertEquals(SongFader(mute = true), decks.songFaders[1])
+            // The old song unloads: its deck back to unity. Next's strip stays, since it's muted.
+            decks.quiet[0] = true
+            queue.poll(main.song)
+            assertEquals(SongFader(), decks.songFaders[0])
+            assertEquals(SongFader(), queue.mixSession().faderB)
+            assertTrue(queue.showsSongStrips)
+            queue.moveFader(1, SongFader())
+            assertFalse(queue.showsSongStrips)
+
+            // A session: crossfader, both faders and the perform target come back by song.
+            songFile(dir, Fixtures.song().copy(name = "Other"))
+            runBlocking { queue.queue("Other") }
+            queue.moveCrossfader(0.3f)
+            queue.moveFader(1, SongFader(0.8f))
+            queue.moveFader(0, SongFader(1.2f, mute = true))
+            // On B, Other, which is on engine deck 0 while Next is open on deck 1.
+            repeat(2) { queue.nextPerformTarget() }
+            assertEquals(PerformTarget(0), queue.performTarget)
+            SongStore.saveQueued(queue.session(), queue.questions(), SongStore.nextQueuedSave())
+            SongStore.saveMix(queue.mixSession())
+
+            val again = FakeDecks()
+            val back = queueWith(dir, read, again, SongEditor(Fixtures.song().copy(name = "Next")) { _, _ -> })
+            val s = SongStore.loadQueued()!!
+            back.restore(s, read(s.name))
+            back.restoreMix(SongStore.loadMix()!!)
+            assertEquals(0.3f, back.crossfader, 1e-6f)
+            assertEquals(0.3f, again.engineFader, 1e-6f)
+            assertEquals(SongFader(0.8f), back.faders[0])
+            assertEquals(SongFader(1.2f, mute = true), back.faders[1])
+            assertEquals(SongFader(0.8f), again.songFaders[0])
+            assertEquals(SongFader(1.2f, mute = true), again.songFaders[1])
+            assertEquals(PerformTarget(1), back.performTarget)
+            assertEquals(-1, again.setPerform)
+            assertEquals(listOf(0, 0), again.performTargets.toList())
+
+            // All at rest: no file.
+            SongStore.saveMix(SetMixSession())
+            assertNull(SongStore.loadMix())
         } finally {
             root.deleteRecursively()
         }

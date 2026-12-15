@@ -91,9 +91,15 @@ class PerformState {
     }
 }
 
-/** Sends the held controls to app rack [rack], recorded into its clip while recording. */
-private class PerformSender(private val rack: Int) {
-    fun send(name: String, v: Float) = NativeEngine.setParam(rack, "perform", name, v, record = true)
+/** Sends the held controls to app rack [rack], recorded into its clip while recording if [record]. */
+private class PerformSender(val rack: Int, private val record: Boolean = true) {
+    fun send(name: String, v: Float) = NativeEngine.setParam(rack, "perform", name, v, record = record)
+    /** Lets go of everything, not recorded: for a sender that's no longer where the effects are played. */
+    fun releaseAll() {
+        for (name in listOf("repeat", "gate", "reverse", "stop", "riser") + KILLS) NativeEngine.setParam(rack, "perform", name, 0f, record = false)
+        NativeEngine.setParam(rack, "perform", "x", 0.5f, record = false)
+        NativeEngine.setParam(rack, "perform", "y", 0f, record = false)
+    }
     fun repeat(k: Int) = send("repeat", k / REPEAT_LENGTHS.size.toFloat())
     fun gate(k: Int) = send("gate", k / GATE_LENGTHS.size.toFloat())
     fun reverse(on: Boolean) = send("reverse", if (on) 1f else 0f)
@@ -107,6 +113,38 @@ private class PerformSender(private val rack: Int) {
 }
 
 private val KILLS = listOf("killlow", "killmid", "killhigh")
+
+/**
+ * Where the held controls go. With one song, the played track's rack. With
+ * two, on all the played song's effects run on the set's output; on a song
+ * or a group they go to that song, recorded only if it's the played song.
+ * When that changes under a page, whatever was held is let go first.
+ */
+@Composable
+private fun rememberPerformSender(track: Int, state: PerformState): PerformSender {
+    val deck = songDeck()
+    val queue = com.rm.acidulous.AppState.queue
+    val t = queue.performTarget
+    val two = queue.twoSongs
+    val to = if (!two || t.onSet) deck.deck else if (t.deck == queue.playingDeck) 0 else 1
+    val rack = if (to == deck.deck) deck.rack(track) else to * com.rm.acidulous.model.SongDeck.DECK_RACKS
+    val out = remember(rack, to == deck.deck) { PerformSender(rack, record = to == deck.deck) }
+    // Which perform effects the controls reach; a new track of the same song is the same place.
+    val route = Triple(to, two, t)
+    val last = remember { arrayOfNulls<Triple<Int, Boolean, Any>>(1) }
+    val lastOut = remember { arrayOfNulls<PerformSender>(1) }
+    androidx.compose.runtime.SideEffect {
+        if (two && t.onSet && deck.deck >= 0) queue.performVia(if (deck.deck == 0) queue.playingDeck else queue.freeDeck)
+        val was = last[0]
+        if (was != null && was != route) {
+            lastOut[0]?.releaseAll()
+            state.forgetHeld()
+        }
+        last[0] = route
+        lastOut[0] = out
+    }
+    return out
+}
 private val KILL_H = 52.dp
 private val CHIP_H = 28.dp
 
@@ -141,9 +179,8 @@ fun HoldPage(song: Song, editor: SongEditor, track: Int, state: PerformState, mo
 
 @Composable
 private fun HoldPageIn(song: Song, editor: SongEditor, track: Int, state: PerformState, modifier: Modifier) {
-    val deck = songDeck()
     val c = Acid.colors
-    val out = remember(deck, track) { PerformSender(deck.rack(track)) }
+    val out = rememberPerformSender(track, state)
     val settings = song.master.perform
     Column(modifier.background(c.panelAlt).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
@@ -211,7 +248,7 @@ fun PadPage(song: Song, editor: SongEditor, track: Int, state: PerformState, mod
 private fun PadPageIn(song: Song, editor: SongEditor, track: Int, state: PerformState, modifier: Modifier, fill: Boolean) {
     val deck = songDeck()
     val c = Acid.colors
-    val out = remember(deck, track) { PerformSender(deck.rack(track)) }
+    val out = rememberPerformSender(track, state)
     val settings = song.master.perform
     Column(modifier.background(c.panelAlt).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -337,7 +374,9 @@ private fun LivePageIn(song: Song, editor: SongEditor, playing: Boolean, scene: 
         waiting[i] = want
         NativeEngine.setParam(deck.rack(i), "channel", "mute", if (want) 1f else 0f, record = true, quantise = quantise)
     }
-    Row(modifier.background(c.panelAlt).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val queue = com.rm.acidulous.AppState.queue
+    Column(modifier.background(c.panelAlt).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Column(Modifier.weight(3f).fillMaxHeight().together(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Caption(stringResource(Res.string.perform_mute))
             // Four across like the track picker, and always four rows tall so a
@@ -369,6 +408,14 @@ private fun LivePageIn(song: Song, editor: SongEditor, playing: Boolean, scene: 
             }
         }
     }
+    // The set's crossfader, the same one as the song screen's.
+    if (queue.twoSongs) {
+        CrossfaderLine(
+            queue, com.rm.acidulous.AppState.song.value.name,
+            Modifier.fillMaxWidth().height(LocalChipH.current).clip(RoundedCornerShape(4.dp)).background(c.raised).padding(horizontal = 6.dp),
+        )
+    }
+    }
 }
 
 @Composable
@@ -393,6 +440,8 @@ private fun Setting(label: String, value: String, modifier: Modifier, axis: Bool
  */
 @Composable
 private fun TargetChip(song: Song, editor: SongEditor, modifier: Modifier) {
+    val queue = com.rm.acidulous.AppState.queue
+    if (queue.twoSongs) return SetTargetChip(queue, modifier)
     val groups = song.master.groups
     if (groups.isEmpty()) return
     val c = Acid.colors
@@ -409,6 +458,35 @@ private fun TargetChip(song: Song, editor: SongEditor, modifier: Modifier) {
     ) {
         Text(
             stringResource(Res.string.perform_on, if (target == 0) stringResource(Res.string.perform_on_all) else groups[target - 1].name), color = if (target > 0) c.accent else c.textMid,
+            fontSize = chipText(), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+    }
+}
+
+/**
+ * With two songs, on all steps through the set, each song, then each song's
+ * groups ("A: drums"). A tap moves to the next.
+ */
+@Composable
+private fun SetTargetChip(queue: com.rm.acidulous.model.SongQueue, modifier: Modifier) {
+    val c = Acid.colors
+    val t = queue.performTarget
+    val open = t.deck == queue.playingDeck
+    val song = if (open) com.rm.acidulous.AppState.song.value else queue.otherSong
+    val label = when {
+        t.onSet -> stringResource(Res.string.perform_on_all)
+        t.group == 0 -> song?.name.orEmpty()
+        else -> (if (open) "A: " else "B: ") + song?.master?.groups?.getOrNull(t.group - 1)?.name.orEmpty()
+    }
+    Box(
+        modifier.height(LocalChipH.current).clip(RoundedCornerShape(4.dp))
+            .background(if (!t.onSet) c.accent.copy(alpha = 0.25f) else c.raised)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { queue.nextPerformTarget() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            stringResource(Res.string.perform_on, label), color = if (!t.onSet) c.accent else c.textMid,
             fontSize = chipText(), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 6.dp),
         )

@@ -171,25 +171,42 @@ internal fun changeSummary(s: ChangeSettings, transpose: Int): String {
  * The set's crossfader, a slim row above the bottom bar while two songs are
  * loaded: the open song (A) on the left, the queued one or the one playing
  * out (B) on the right.
- * Only the handle drags; a double tap on it centres it. The fill runs from
- * the centre to the handle, towards the louder side.
  */
 @Composable
 internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
+    if (queue.otherName == null) return
+    CrossfaderLine(queue, playingName, Modifier.fillMaxWidth().background(Acid.colors.bar).padding(horizontal = 8.dp).height(26.dp))
+}
+
+/** The crossfader between the two songs' names, as the song screen and the live page show it. */
+@Composable
+internal fun CrossfaderLine(queue: SongQueue, playingName: String, modifier: Modifier) {
     val other = queue.otherName ?: return
-    val x = queue.crossfader
-    val said = stringResource(Res.string.a11y_crossfader)
-    Row(
-        Modifier.fillMaxWidth().background(Acid.colors.bar).padding(horizontal = 8.dp).height(26.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             short(playingName), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f),
         )
+        CrossfaderBar(queue, Modifier.width(210.dp).fillMaxHeight())
+        Text(
+            short(other), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/**
+ * The crossfader itself, A to B, everywhere it's shown: one value, the
+ * queue's. Only the handle drags; a double tap on it centres it. The fill
+ * runs from the centre to the handle, towards the louder side. MIDI mappable.
+ */
+@Composable
+internal fun CrossfaderBar(queue: SongQueue, modifier: Modifier) {
+    val x = queue.crossfader
+    val said = stringResource(Res.string.a11y_crossfader)
+    Row(modifier.mappable(MapTargets.crossfader), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("A", color = Acid.colors.textMid, fontSize = AcidText.label)
-        BoxWithConstraints(Modifier.width(180.dp).fillMaxHeight()) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val handle = 14.dp
             val travel = maxWidth - handle
             val travelPx = with(LocalDensity.current) { travel.toPx() }.coerceAtLeast(1f)
@@ -227,10 +244,6 @@ internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
             )
         }
         Text("B", color = Acid.colors.textMid, fontSize = AcidText.label)
-        Text(
-            short(other), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-        )
     }
 }
 
