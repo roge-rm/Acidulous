@@ -139,6 +139,7 @@
     <string name="queue_title">Morceau suivant</string>
     <string name="songs_queue">suivant</string>
     <string name="queue_next">suivant : %s</string>
+    <string name="queue_next_short">→ %s</string>
     <string name="queue_reading">lecture de %s…</string>
     <string name="queue_failed">Impossible de lire « %s »</string>
     <string name="queue_unload">Retirer</string>

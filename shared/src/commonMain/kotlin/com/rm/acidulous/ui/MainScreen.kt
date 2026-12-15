@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -321,9 +323,11 @@ fun MainScreen(
                 if (clipMode) {
                     // One entry per sounding track: its name and how far
                     // through its own clip's cycle it is. Every track keeps
-                    // its own count.
+                    // its own count. The focused song's tracks, with two on the grid.
+                    val song = fSong
+                    val launchesNow = if (focusOther) otherNow() else launchNow()
                     val live = song.tracks.indices.mapNotNull { t ->
-                        val st = launchNow().getOrElse(t) { LaunchState.idle }
+                        val st = launchesNow.getOrElse(t) { LaunchState.idle }
                         if (!st.playing) {
                             null
                         } else {
@@ -573,6 +577,8 @@ fun MainScreen(
             Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
             spacing = 4.dp,
+            // The queue tag takes room the name would have had; a shorter name keeps the row beside the camera hole.
+            minFlexible = if (showsQueueTag(queue)) 56.dp else 72.dp,
         ) {
             // The song's name; a dot after it means changes that aren't saved. Tap to rename.
             Text(
@@ -660,6 +666,8 @@ fun MainScreen(
         // Saveable, so a rotation keeps the scroll position and zoom.
         val vScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
         val hScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+        // The other song's scenes, when the two songs sit side by side.
+        val otherScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
         // Grid zoom, 0 for the default size. Like the roll's zoom it survives
         // rotation but isn't stored in UiPrefs.
         var gridZoom by rememberSaveable { mutableStateOf(0f) }
@@ -672,21 +680,22 @@ fun MainScreen(
         // clip stays a tile. A pinch takes over from wherever this left the
         // width. Big screens have a higher ceiling, see [CellMaxWLarge]. A
         // desktop window fits to [DesktopFitMax] at most, or an empty song
-        // fills a monitor with four tiles.
+        // fills a monitor with four tiles. A window a tablet's size fits as one.
         val large = largeScreen()
         val cellMax = if (large) CellMaxWLarge else CellMaxW
+        val talkBack = rememberTalkBack()
+        // Two songs on a tablet too narrow for the open song's block and the
+        // start of the other: each block takes half the width and scrolls
+        // its own scenes, so both songs' tracks stay on screen.
+        val split = other != null && large && !talkBack && gridW > 0 &&
+            with(LocalDensity.current) { deckSplit(gridW.toDp().value, song.scenes.size) }
         val fit: Pair<Float, Float>? = if (!large || gridZoom > 0f || gridW <= 0 || gridH <= 0) null else {
             with(LocalDensity.current) {
-                val top = if (com.rm.acidulous.AppHost.current.onDesktop) DesktopFitMax else cellMax / CELL_W
-                // With a second song beside it, both blocks and the divider.
-                val wide = if (other == null) TRACK_W + CELL_W * (song.scenes.size + 1)
-                    else TRACK_W * 2.8f + CELL_W * (song.scenes.size + other.scenes.size + 1)
+                val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+                val longSide = maxOf(window.width, window.height).toDp()
+                val top = if (com.rm.acidulous.AppHost.current.onDesktop && longSide > DesktopTabletMax) DesktopFitMax else cellMax / CELL_W
                 val rows = maxOf(song.tracks.size, other?.tracks?.size ?: 0)
-                var zx = (gridW.toDp() * FitSlack / wide).coerceIn(1f, top)
-                var zy = (gridH.toDp() * FitSlack / (SCENE_H + CELL_H * (rows + 1))).coerceIn(1f, top)
-                zx = zx.coerceAtMost(zy * FitAspectMax)
-                zy = zy.coerceAtMost(zx * FitAspectMax)
-                zx to zy
+                gridFit(gridW.toDp().value, gridH.toDp().value, top, song.scenes.size, other?.scenes?.size, rows, split)
             }
         }
         val cellW = if (fit != null) CELL_W * fit.first
@@ -703,7 +712,6 @@ fun MainScreen(
         // skipped hidden scenes in every row but the first. A page is as many
         // scenes as fit, and without a scroller between them each track header
         // is read just before its clips.
-        val talkBack = rememberTalkBack()
         var scenePage by rememberSaveable { mutableIntStateOf(0) }
         val sceneCount = song.scenes.size.coerceAtLeast(1)
         val perPage = if (!talkBack || gridW == 0) sceneCount else with(LocalDensity.current) {
@@ -971,11 +979,18 @@ fun MainScreen(
                             onThaw = { onThaw(queue.openDeck, song.tracks.indices.map { Freeze.Target(it, scene.id) }) },
                         )
                     }
-                    if (showAddScene) OutlinedButton(
-                        onClick = { editor.editSong { it.addScene() } },
-                        modifier = Modifier.width(cell.cellW).height(cell.sceneH.coerceAtMost(SCENE_H * AddButtonMax)).padding(3.dp),
-                        contentPadding = PaddingValues(4.dp),
-                    ) { Text(stringResource(Res.string.main_add_scene), fontSize = AcidText.label, maxLines = 1) }
+                    // A slim column with just "+", the scene row's height.
+                    if (showAddScene) {
+                        val addScene = { editor.editSong { it.addScene() } }
+                        Box(
+                            Modifier.width(ADD_SCENE_W).height(cell.sceneH).padding(vertical = 3.dp, horizontal = 2.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(1.dp, Acid.colors.lineStrong, RoundedCornerShape(6.dp))
+                                .clickable(onClick = addScene)
+                                .button(stringResource(Res.string.main_add_scene), onClick = addScene, keyFocus = false),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("+", color = Acid.colors.textMid, fontSize = AcidText.body, maxLines = 1) }
+                    }
                     // Past the right edge in clip mode: queue a song to mix in beside this one.
                     if (clipMode && showAddScene && !queue.active && queue.loading == null) OutlinedButton(
                         onClick = { dialog = Dialog.QueueSong },
@@ -1060,10 +1075,11 @@ fun MainScreen(
                 // most of the width, so the next one peeks in.
                 val blockMin = if (large || gridW <= 0) 0.dp else with(LocalDensity.current) { (gridW * PhoneBlockShare).toDp() }
                 val tall = cell.sceneH + cell.cellH * (maxOf(song.tracks.size, other.tracks.size) + 1)
-                Row(Modifier.horizontalScrollWithBar(hScroll)) {
-                    Row(Modifier.widthIn(min = blockMin).onTouch { queue.focus(false) }) {
+                // Side by side (see deckSplit), each block in half the width scrolling its own scenes.
+                Row(if (split) Modifier.fillMaxWidth() else Modifier.horizontalScrollWithBar(hScroll)) {
+                    Row((if (split) Modifier.weight(1f) else Modifier.widthIn(min = blockMin)).onTouch { queue.focus(false) }) {
                         trackColumn()
-                        sceneColumn(Modifier)
+                        sceneColumn(if (split) Modifier.weight(1f).fadeEnd(hScroll).horizontalScrollWithBar(hScroll) else Modifier)
                     }
                     DeckDivider(
                         song = other, dirty = otherEditor?.dirty == true, height = tall,
@@ -1075,9 +1091,10 @@ fun MainScreen(
                         openName = song.name.ifEmpty { untitled },
                         onDrop = { queuedSong -> dialog = Dialog.Drop(queuedSong, if (queuedSong) other.name else song.name.ifEmpty { untitled }) },
                     )
-                    Row(Modifier.widthIn(min = blockMin).onTouch { queue.focus(true) }) {
+                    Row((if (split) Modifier.weight(1f) else Modifier.widthIn(min = blockMin)).onTouch { queue.focus(true) }) {
                         OtherBlock(
                             song = other, editable = otherEditor != null,
+                            scenesModifier = if (split) Modifier.weight(1f).fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll) else Modifier,
                             launchStates = otherLaunched, launchTicks = otherNow,
                             onFocus = { queue.focus(true) },
                             onDialog = { dialog = it },
@@ -1164,6 +1181,8 @@ fun MainScreen(
                 val played = com.rm.acidulous.AppState.playedDeck
                 val playedSong = played.shownSong() ?: song
                 val playedEditor = played.editor ?: editor
+                // CrossfaderRow under the panel shows whenever a second song is loaded.
+                CompositionLocalProvider(LocalCrossfaderRow provides (queue.otherName != null)) {
                 when (panelPage) {
                     1 -> CompositionLocalProvider(LocalSongDeck provides played) { HoldPage(playedSong, playedEditor, performTrack, performState, pageModifier) }
                     2 -> CompositionLocalProvider(LocalSongDeck provides played) { PadPage(playedSong, playedEditor, performTrack, performState, pageModifier) }
@@ -1178,6 +1197,7 @@ fun MainScreen(
                             setStrips = true,
                         )
                     }
+                }
                 }
             }
         }
@@ -1287,14 +1307,22 @@ fun MainScreen(
             dEd.editSong { it.renameTrack(d.index, name) }
             dialog = null
         }
-        Dialog.Tempo -> TempoDialog(
-            song, onDismiss = { dialog = null },
-            tunings = remember { com.rm.acidulous.model.TuningStore.all(com.rm.acidulous.engine.EngineAssets.userRoot()) },
-        ) { edited ->
-            // The whole page comes back as one edit, so tempo, bar, swing and
-            // key are one undo.
-            editor.editSong { edited }
-            dialog = null
+        Dialog.Tempo -> {
+            // The song whose deck sets the clock: the queued one once it's
+            // handed over or while it plays alone, else the open one. Editing
+            // the other one wouldn't move the tempo.
+            val q = queue.queued
+            val leadQueued = q != null && (queue.handedOver || (!NativeEngine.deckIsPlaying(0) && NativeEngine.deckIsPlaying(1)))
+            val tEditor = if (leadQueued) q!!.editor else editor
+            TempoDialog(
+                if (leadQueued) q!!.song else song, onDismiss = { dialog = null },
+                tunings = remember { com.rm.acidulous.model.TuningStore.all(com.rm.acidulous.engine.EngineAssets.userRoot()) },
+            ) { edited ->
+                // The whole page comes back as one edit, so tempo, bar, swing and
+                // key are one undo.
+                tEditor.editSong { edited }
+                dialog = null
+            }
         }
         Dialog.Songs -> SongBrowserDialog(
             names = songNames(), current = song.name,
@@ -1899,12 +1927,16 @@ private val SCENE_H = 54.dp
 private val CellMinW = 48.dp
 /** How long a notice line stays up. */
 private const val NOTICE_MS = 5000L
-/** How far the fit can grow a cell in a desktop window, as a multiple of the base size. */
+/**
+ * How far the fit can grow a cell in a desktop window, as a multiple of the
+ * base size. A window no longer than [DesktopTabletMax] fits as a tablet does.
+ */
 private const val DesktopFitMax = 1.5f
+private val DesktopTabletMax = 1440.dp
 /** How much wider than tall a tablet's fitted cell can get, and the reverse. */
 private const val FitAspectMax = 1.6f
 /**
- * How much + track and + scene grow with the cells. They're pills, and a pill
+ * How much + track and + queue grow with the cells. They're pills, and a pill
  * the height of a tablet cell looks wrong.
  */
 private const val AddButtonMax = 1.25f
@@ -2047,6 +2079,79 @@ private fun stepPlayedTrack(song: Song, by: Int): Int? {
 /** How much of a phone's width each song's block takes at least, with two songs on the grid. */
 private const val PhoneBlockShare = 0.88f
 
+/**
+ * Whether two songs on a tablet go side by side, half the width each with
+ * their own scene scroll: when the open song's block, the divider and the
+ * other song's track names and first scene don't fit across [gridW] (dp) at
+ * the base size. Wider screens keep one scroll for both, the other song
+ * after the first.
+ */
+internal fun deckSplit(gridW: Float, scenes: Int): Boolean {
+    val block = TRACK_W.value + CELL_W.value * scenes + ADD_SCENE_W.value
+    return block + DIVIDER_MAX.value + TRACK_W.value + CELL_W.value > gridW
+}
+
+/**
+ * The tablet fit's cell factors, width then height, for a grid [gridW] by
+ * [gridH] dp. Each axis fits between the base size and [top], and neither
+ * outgrows the other by more than [FitAspectMax] so a clip stays a tile.
+ * With a second song ([otherScenes]) side by side ([split]), each block gets
+ * half the width less the divider, the width may grow to keep up with the
+ * height, and never so far that a block's track names and first scene stop
+ * fitting in its half. The + scene column and the divider keep their size.
+ */
+internal fun gridFit(gridW: Float, gridH: Float, top: Float, scenes: Int, otherScenes: Int?, rows: Int, split: Boolean): Pair<Float, Float> {
+    val trackW = TRACK_W.value
+    val cellW = CELL_W.value
+    val add = ADD_SCENE_W.value
+    val divider = DIVIDER_MAX.value
+    var zy = (gridH * FitSlack / (SCENE_H.value + CELL_H.value * (rows + 1))).coerceIn(1f, top)
+    if (split && otherScenes != null) {
+        val half = (gridW - divider) / 2
+        val most = maxOf(scenes, otherScenes)
+        // The largest factor that still shows the track names and one scene in a half.
+        val firstFits = (half * FitSlack / (trackW + cellW)).coerceIn(1f, top)
+        var zx = ((half * FitSlack - add) / (trackW + cellW * most)).coerceIn(1f, top)
+        zx = maxOf(zx, zy / FitAspectMax).coerceAtMost(firstFits)
+        zy = zy.coerceAtMost(zx * FitAspectMax)
+        return zx to zy
+    }
+    // With a second song beside it, both blocks and the divider.
+    var zx = if (otherScenes == null) (gridW * FitSlack - add) / (trackW + cellW * scenes)
+        else (gridW * FitSlack - add - divider) / (trackW * 2f + cellW * (scenes + otherScenes))
+    zx = zx.coerceIn(1f, top)
+    zx = zx.coerceAtMost(zy * FitAspectMax)
+    zy = zy.coerceAtMost(zx * FitAspectMax)
+    return zx to zy
+}
+
+/** The divider between two songs' blocks fits its text between these. */
+private val DIVIDER_MIN = 52.dp
+private val DIVIDER_MAX = 76.dp
+
+/** The + scene column at the end of the scene headers. */
+private val ADD_SCENE_W = 28.dp
+
+/**
+ * Fades the right edge of a sideways scroll while there's more past it, so a
+ * cut-off cell reads as more to scroll and not as part of what's beside it.
+ */
+private fun Modifier.fadeEnd(state: ScrollState): Modifier =
+    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            if (state.canScrollForward) {
+                val w = minOf(FADE_END.toPx(), size.width)
+                drawRect(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = size.width - w, endX = size.width),
+                    topLeft = Offset(size.width - w, 0f), size = Size(w, size.height),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstOut,
+                )
+            }
+        }
+
+private val FADE_END = 28.dp
+
 /** Runs [action] when a finger or the mouse goes down anywhere in it, before its children see it. [action] is kept from the first composition. */
 private fun Modifier.onTouch(action: () -> Unit): Modifier = pointerInput(Unit) {
     awaitEachGesture {
@@ -2083,7 +2188,7 @@ private fun DeckDivider(
     val accent = Acid.colors.accent
     val name = if (dirty) "${song.name} •" else song.name
     Box(
-        Modifier.width(cell.trackW * 0.8f).height(height).background(Acid.colors.panelAlt).drawBehind {
+        Modifier.widthIn(min = DIVIDER_MIN, max = DIVIDER_MAX).width(IntrinsicSize.Max).height(height).background(Acid.colors.panelAlt).drawBehind {
             val w = 2.dp.toPx()
             if (focusLeft) drawRect(accent, size = Size(w, size.height))
             if (focusRight) drawRect(accent, topLeft = Offset(size.width - w, 0f), size = Size(w, size.height))
@@ -2095,20 +2200,25 @@ private fun DeckDivider(
                 .then(if (queued) Modifier.clickable { menu = true } else Modifier)
                 .button(stringResource(Res.string.a11y_deck_menu, song.name), onClick = if (queued) ({ menu = true }) else null, keyFocus = false),
         ) {
-            Text(name, color = Acid.colors.text, fontSize = AcidText.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(name, color = Acid.colors.text, fontSize = AcidText.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 "%.1f".format(song.tempo),
                 color = if (handedOver) Acid.colors.accent else Acid.colors.textMid,
                 fontSize = AcidText.caption, fontFamily = FontFamily.Monospace, maxLines = 1,
             )
-            keyLabel(song)?.let { Text(it, color = Acid.colors.textMid, fontSize = AcidText.caption, maxLines = 2) }
-            if (queued) Text("▾", color = Acid.colors.accent, fontSize = AcidText.body)
+            keyLabel(song)?.let { Text(it, color = Acid.colors.textMid, fontSize = AcidText.caption, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            // The menu's mark, sized to tap though the whole column opens it.
+            if (queued) Box(
+                Modifier.padding(top = 6.dp).fillMaxWidth().height(36.dp)
+                    .clip(RoundedCornerShape(4.dp)).background(Acid.colors.raised),
+                contentAlignment = Alignment.Center,
+            ) { Text("▾", color = Acid.colors.accent, fontSize = 20.sp) }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (!handedOver) {
                 DropdownMenuItem(text = { Text(stringResource(Res.string.deck_hand_over)) }, onClick = { menu = false; onHandOver(0) })
                 for (n in com.rm.acidulous.model.ChangeSettings.GLIDE_BARS.filter { it > 0 }) DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.deck_hand_over_glide, org.jetbrains.compose.resources.pluralStringResource(Res.plurals.bars, n, n))) },
+                    text = { Text(stringResource(Res.string.deck_hand_over_glide, pluralStringResource(Res.plurals.bars, n, n))) },
                     onClick = { menu = false; onHandOver(n) },
                 )
             }
@@ -2129,6 +2239,8 @@ private fun DeckDivider(
 @Composable
 private fun OtherBlock(
     song: Song, editable: Boolean,
+    /** On its scenes, for a block with its own scroll beside the open song's. */
+    scenesModifier: Modifier = Modifier,
     /** Each track's launch without its tick; [launchTicks] with it, read as the playheads draw. */
     launchStates: List<LaunchState>, launchTicks: () -> List<LaunchState>,
     onFocus: () -> Unit,
@@ -2172,7 +2284,7 @@ private fun OtherBlock(
             contentPadding = PaddingValues(4.dp),
         ) { Text(stringResource(Res.string.main_add_track), fontSize = AcidText.label, maxLines = 1) }
     }
-    Column {
+    Column(scenesModifier) {
         Row {
             song.scenes.forEachIndexed { index, scene ->
                 // Live when some track is sounding a clip from it, as on the open song's launcher.

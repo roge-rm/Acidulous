@@ -140,6 +140,8 @@
     <string name="queue_title">Queue song</string>
     <string name="songs_queue">queue</string>
     <string name="queue_next">next: %s</string>
+    <!-- The same on a phone's header, where there's less room. -->
+    <string name="queue_next_short">→ %s</string>
     <string name="queue_reading">reading %s…</string>
     <string name="queue_failed">Couldn\'t read \"%s\"</string>
     <string name="queue_unload">Unload</string>

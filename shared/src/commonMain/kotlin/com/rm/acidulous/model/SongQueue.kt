@@ -190,6 +190,13 @@ class SongQueue(
         private set
 
     /**
+     * Clip mode: the queued song has clips playing or waiting on its deck,
+     * so it's being mixed in by hand rather than coming next. Kept by [poll].
+     */
+    var queuedSounding by mutableStateOf(false)
+        private set
+
+    /**
      * The song that was open before the last change, or a dropped song,
      * playing out on [freeDeck] until it's quiet. A dropped one's deck is
      * stopped once its clips have, so its tails ring out.
@@ -811,7 +818,10 @@ class SongQueue(
                 finishOutgoing()
             }
         }
-        val q = queued ?: return
+        val q = queued
+        val sounding = q != null && clipMode && host.clipsSounding(q.deck)
+        if (queuedSounding != sounding) queuedSounding = sounding
+        if (q == null) return
         val state = host.followState(q.deck)
         if (state and DeckHost.STARTED != 0) {
             complete()

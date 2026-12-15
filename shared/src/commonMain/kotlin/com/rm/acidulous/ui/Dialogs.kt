@@ -387,11 +387,12 @@ fun PickerDialog(title: String, options: List<String>, onDismiss: () -> Unit, on
 }
 
 @Composable
-fun TextInputDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+fun TextInputDialog(title: String, initial: String, onDismiss: () -> Unit, maxWidth: Dp = Dp.Unspecified, onConfirm: (String) -> Unit) {
     var value by remember { mutableStateOf(initial) }
     PlainDialog(
         title = title,
         onDismiss = onDismiss,
+        maxWidth = maxWidth,
         confirmLabel = stringResource(Res.string.ok),
         confirmEnabled = value.isNotBlank(),
         onConfirm = { if (value.isNotBlank()) onConfirm(value.trim()) },
@@ -1213,12 +1214,14 @@ fun PlainDialog(
      * row, so the window draws it in its body instead.
      */
     wideHeader: (@Composable () -> Unit)? = null,
+    /** A cap on the window's width either way up, for a short window that would otherwise run across a tablet. */
+    maxWidth: Dp = Dp.Unspecified,
     content: @Composable () -> Unit,
 ) {
     DialogShell(
         title, onDismiss, dismissLabel, maxBodyHeight,
         confirmLabel = confirmLabel, confirmEnabled = confirmEnabled, onConfirm = onConfirm, chips = null,
-        wideHeader = wideHeader,
+        wideHeader = wideHeader, maxWidth = maxWidth,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing)) { content() }
     }
@@ -1238,6 +1241,7 @@ private fun DialogShell(
     wideHeader: (@Composable () -> Unit)? = null,
     /** What the window's keys do, like its tabs' previous and next. */
     keys: List<Pair<KeyAction, () -> Unit>> = emptyList(),
+    maxWidth: Dp = Dp.Unspecified,
     body: @Composable () -> Unit,
 ) {
     var bodyViewport by remember { androidx.compose.runtime.mutableIntStateOf(Int.MAX_VALUE) }
@@ -1325,11 +1329,12 @@ private fun DialogShell(
                 androidx.compose.runtime.withFrameNanos { }
                 settled = true
             }
-            val maxW = if (!wide) 720.dp else if (!roomy || fit.natural <= 0) FitMaxW else with(
+            val shellW = if (!wide) 720.dp else if (!roomy || fit.natural <= 0) FitMaxW else with(
                 androidx.compose.ui.platform.LocalDensity.current,
             ) {
                 (fit.natural.toDp() + FitChromeW).coerceIn(if (chips != null) FitMinTabsW else FitMinW, FitMaxW)
             }
+            val maxW = if (maxWidth == Dp.Unspecified) shellW else minOf(shellW, maxWidth)
             androidx.compose.material3.Surface(
                 // The width cap goes before fillMaxWidth. After it, the fill
                 // would already have fixed the width and the cap couldn't

@@ -148,7 +148,7 @@ internal fun SetsDialog(
     val defaultName = stringResource(Res.string.sets_default_name)
     when (val a = ask) {
         null -> {}
-        SetAsk.New -> TextInputDialog(stringResource(Res.string.sets_new_title), remember { SetStore.freeName(defaultName) }, onDismiss = { ask = null }) { name ->
+        SetAsk.New -> TextInputDialog(stringResource(Res.string.sets_new_title), remember { SetStore.freeName(defaultName) }, onDismiss = { ask = null }, maxWidth = SHORT_WINDOW_W) { name ->
             ask = null
             val made = SetList(name)
             if (SetStore.exists(name)) {
@@ -159,7 +159,7 @@ internal fun SetsDialog(
             }
         }
         SetAsk.Rename -> list?.let { l ->
-            TextInputDialog(stringResource(Res.string.sets_rename_title), l.name, onDismiss = { ask = null }) { name ->
+            TextInputDialog(stringResource(Res.string.sets_rename_title), l.name, onDismiss = { ask = null }, maxWidth = SHORT_WINDOW_W) { name ->
                 ask = null
                 if (name == l.name) return@TextInputDialog
                 if (SetStore.exists(name) && !name.equals(l.name, ignoreCase = true)) ask = SetAsk.Replace(name)

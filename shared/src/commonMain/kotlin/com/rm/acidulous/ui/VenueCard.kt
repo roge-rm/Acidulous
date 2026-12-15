@@ -31,7 +31,6 @@ import com.rm.acidulous.util.IO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jetbrains.compose.resources.stringResource
 
 /** The file types Venue's "open…" offers. The decoder checks the bytes, so this is a hint. */
 private val IMPULSE_TYPES = arrayOf(

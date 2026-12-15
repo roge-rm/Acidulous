@@ -48,8 +48,15 @@ import com.rm.acidulous.res.*
 import com.rm.acidulous.ui.theme.Acid
 import com.rm.acidulous.ui.theme.AcidText
 
-/** A name cut to fit the header. */
-private fun short(name: String) = if (name.length <= 18) name else name.take(17) + "…"
+/** A name cut to fit the header, to [most] letters. */
+private fun short(name: String, most: Int = 18) = if (name.length <= most) name else name.take(most - 1) + "…"
+
+/** Whether the queued song's tag shows in the header; see [QueueTag]. */
+internal fun showsQueueTag(queue: SongQueue): Boolean =
+    queue.queued != null || queue.loading != null || queue.waitingName != null || queue.set != null
+
+/** A window narrower than this, a phone upright, gets the short tag so the header stays beside the camera hole. */
+private val NARROW_HEADER_W = 480.dp
 
 /**
  * "next: name" in the song screen's header while a song is queued, with a
@@ -61,18 +68,32 @@ internal fun QueueTag(queue: SongQueue, onChange: () -> Unit) {
     val reading = queue.loading
     val waiting = queue.waitingName
     val set = queue.set
-    if (q == null && reading == null && waiting == null && set == null) return
+    if (!showsQueueTag(queue)) return
     var menu by remember { mutableStateOf(false) }
+    val narrow = with(androidx.compose.ui.platform.LocalDensity.current) {
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp()
+    } < NARROW_HEADER_W
+    val nextRes = if (narrow) Res.string.queue_next_short else Res.string.queue_next
+    val most = if (narrow) 12 else 18
     Box {
         // While a set plays: the open song's place in it first, "3/9 next: name".
         val place = set?.takeIf { it.position >= 0 }?.let { stringResource(Res.string.sets_position, it.position + 1, it.list.songs.size) }
+        // A queued song already playing by hand isn't next; in a set the row after it is.
+        val afterSounding = if (q != null && queue.queuedSounding) {
+            set?.list?.let { l -> l.indexOf(q.setEntry).takeIf { it >= 0 }?.let { l.songs.getOrNull(it + 1) } }
+        } else {
+            null
+        }
         val next = when {
-            reading != null -> stringResource(Res.string.queue_reading, short(reading))
+            reading != null -> stringResource(Res.string.queue_reading, short(reading, most))
             // Loads once the song playing out has gone.
-            waiting != null -> stringResource(Res.string.queue_next, short(waiting)) + " …"
-            q != null -> stringResource(Res.string.queue_next, short(q.name))
+            waiting != null -> stringResource(nextRes, short(waiting, most)) + " …"
+            afterSounding != null -> stringResource(nextRes, short(afterSounding.song, most))
+            q != null && queue.queuedSounding -> null
+            q != null -> stringResource(nextRes, short(q.name, most))
             else -> null
         }
+        if (place == null && next == null) return@Box
         val label = listOfNotNull(place, next).joinToString(" ") + " ▾"
         HeaderTextButton(label, color = Acid.colors.teal) { menu = true }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -109,6 +130,7 @@ internal fun ChangeDialog(
     PlainDialog(
         title = stringResource(Res.string.queue_change_title, name),
         onDismiss = onDismiss, dismissLabel = stringResource(Res.string.done),
+        maxWidth = SHORT_WINDOW_W,
     ) {
         Section(stringResource(Res.string.queue_starts)) {
             Choice(stringResource(Res.string.queue_straight), s.change == Change.Straight) { set { it.copy(change = Change.Straight) } }
@@ -168,17 +190,31 @@ internal fun changeSummary(s: ChangeSettings, transpose: Int): String {
 }
 
 /**
+ * True where the song screen's crossfader row is showing, so the mixer and
+ * live page under the grid leave theirs out instead of showing two.
+ */
+/** The width of a short settings window, like how a song comes in or a set's name. */
+internal val SHORT_WINDOW_W = 560.dp
+
+internal val LocalCrossfaderRow = androidx.compose.runtime.compositionLocalOf { false }
+
+/**
  * The set's crossfader, a slim row above the bottom bar while two songs are
  * loaded: the open song (A) on the left, the queued one or the one playing
- * out (B) on the right.
+ * out (B) on the right. Taller on a tablet, where it's played with a finger.
  */
 @Composable
 internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
     if (queue.otherName == null) return
-    CrossfaderLine(queue, playingName, Modifier.fillMaxWidth().background(Acid.colors.bar).padding(horizontal = 8.dp).height(26.dp))
+    val h = if (largeScreen()) 40.dp else 26.dp
+    CrossfaderLine(queue, playingName, Modifier.fillMaxWidth().background(Acid.colors.bar).padding(horizontal = 8.dp).height(h))
 }
 
-/** The crossfader between the two songs' names, as the song screen and the live page show it. */
+/**
+ * The crossfader between the two songs' names, as the song screen and the
+ * live page show it. The track takes most of the width and the names share
+ * the rest.
+ */
 @Composable
 internal fun CrossfaderLine(queue: SongQueue, playingName: String, modifier: Modifier) {
     val other = queue.otherName ?: return
@@ -187,7 +223,7 @@ internal fun CrossfaderLine(queue: SongQueue, playingName: String, modifier: Mod
             short(playingName), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f),
         )
-        CrossfaderBar(queue, Modifier.width(210.dp).fillMaxHeight())
+        CrossfaderBar(queue, Modifier.weight(4f).fillMaxHeight())
         Text(
             short(other), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
@@ -207,7 +243,9 @@ internal fun CrossfaderBar(queue: SongQueue, modifier: Modifier) {
     Row(modifier.mappable(MapTargets.crossfader), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("A", color = Acid.colors.textMid, fontSize = AcidText.label)
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-            val handle = 14.dp
+            // The handle grows with the row, from 14 by 18 dp in a slim row.
+            val handleH = (maxHeight - 4.dp).coerceIn(18.dp, 32.dp)
+            val handle = if (handleH > 24.dp) 20.dp else 14.dp
             val travel = maxWidth - handle
             val travelPx = with(LocalDensity.current) { travel.toPx() }.coerceAtLeast(1f)
             val line = Acid.colors.line
@@ -226,7 +264,7 @@ internal fun CrossfaderBar(queue: SongQueue, modifier: Modifier) {
                 Modifier
                     .offset(x = travel * x)
                     .align(Alignment.CenterStart)
-                    .size(handle, 18.dp)
+                    .size(handle, handleH)
                     .clip(RoundedCornerShape(3.dp))
                     .background(Acid.colors.textHi)
                     .pointerInput(Unit) {

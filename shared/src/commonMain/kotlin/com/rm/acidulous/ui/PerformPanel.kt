@@ -427,8 +427,8 @@ private fun LivePageIn(song: Song, editor: SongEditor, playing: Boolean, scene: 
             }
         }
     }
-    // The set's crossfader, the same one as the song screen's.
-    if (queue.twoSongs) {
+    // The set's crossfader, the same one as the song screen's, unless that row is showing.
+    if (queue.twoSongs && !LocalCrossfaderRow.current) {
         CrossfaderLine(
             queue, com.rm.acidulous.AppState.song.value.name,
             Modifier.fillMaxWidth().height(LocalChipH.current).clip(RoundedCornerShape(4.dp)).background(c.raised).padding(horizontal = 6.dp),
