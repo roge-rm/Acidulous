@@ -1,7 +1,9 @@
 // The engine's two decks. A busy song (as in song_fingerprint) rendered on
 // deck 0, then on deck 1 alone, then on both at once, through the mount queue
 // as the app loads a song. Deck 1 alone must be the same to the bit as deck
-// 0, and both together exactly the sum of the two.
+// 0, and both together exactly the sum of the two. Then song-end changes,
+// and the set's transport (metronome, MIDI clock, count-in, recording)
+// following the open deck after one.
 //
 //   deck_test [seconds]
 #include <engine/core/Constants.h>
@@ -15,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <memory>
 #include <vector>
 #include <xmmintrin.h>
@@ -268,6 +271,135 @@ bool stopCancels() {
     return ok;
 }
 
+/** MIDI out from the transport, drained each block: start, continue and stop counts and the widest gap between clock pulses. */
+struct MidiSeen {
+    int32_t starts = 0, continues = 0, stops = 0;
+    int64_t lastPulse = -1, widestGap = 0;
+    void drain(Engine &e) {
+        MidiOutEvent ev;
+        while (e.midiOut.pop(ev)) {
+            if (ev.rack != 0xff) continue;
+            if (ev.status == 0xfa) ++starts;
+            if (ev.status == 0xfb) ++continues;
+            if (ev.status == 0xfc) ++stops;
+            if (ev.status == 0xf8) {
+                if (lastPulse >= 0) widestGap = std::max(widestGap, ev.frame - lastPulse);
+                lastPulse = ev.frame;
+            }
+        }
+    }
+};
+
+/**
+ * The set's transport after a change into deck 1, two beats after deck 0's
+ * end so the two songs' bar lines differ: the metronome counts deck 1's
+ * bars, MIDI clock out runs through without a stop or start, clock in and
+ * a stop reach both decks, a count-in plays on deck 1 and recording takes
+ * its tracks.
+ */
+bool setTransport(int64_t songEnd) {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    e.decks[1].songTempo.store(100.0f);
+    e.transport.setClockOut(true);
+    // The click on deck 0's master, as the app sets it on the open song's, on the bar.
+    e.decks[0].master.params().jump(MasterBus::ClickOn, 1.0f);
+    e.decks[0].master.params().jump(MasterBus::ClickDiv, 0.0f);
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    const int64_t gap = 2 * kPPQN;
+    e.setFollow(1, 0, gap, 0);
+    e.decks[0].transport.requestPlay(0);
+    MidiSeen midi;
+    std::vector<int64_t> bars;
+    int64_t clicks = 0, origin = -1;
+    for (int32_t b = 0; b < 40000; ++b) {
+        e.renderBlock(nullptr, scratch);
+        midi.drain(e);
+        if (e.clicksSounded != clicks) { clicks = e.clicksSounded; bars.push_back(e.lastBarClick); }
+        if (origin < 0 && e.deckPlaying(1)) origin = -e.decks[1].scheduler.songTickOffset();
+        if (origin >= 0 && e.clock.blockStart() > origin + 3 * kBar + kBar / 2) break;
+    }
+    bool deck0Bars = !bars.empty(), deck1Bars = true;
+    int32_t after = 0;
+    for (int64_t t : bars) {
+        if (t < origin) deck0Bars = deck0Bars && t % kBar == 0 && t < songEnd;
+        else { deck1Bars = deck1Bars && (t - origin) % kBar == 0; ++after; }
+    }
+    std::printf("  set: deck 1 from %lld, %zu bar clicks, %d after; MIDI %d start %d stop, widest pulse gap %lld frames\n",
+                (long long)origin, bars.size(), after, midi.starts, midi.stops, (long long)midi.widestGap);
+    check(origin == songEnd + gap && e.openDeck == 1, "a change makes deck 1 the open deck");
+    check(deck0Bars && deck1Bars && after >= 4 && bars.back() >= origin + 3 * kBar,
+          "the metronome counts deck 0's bars, then deck 1's from its first tick");
+    check(midi.starts == 1 && midi.stops == 0 && midi.continues == 0 && midi.widestGap > 0 && midi.widestGap <= 1300,
+          "MIDI clock out runs through the change without a stop or start");
+
+    // MIDI clock in: stop stops the set, start starts the open deck.
+    e.transport.setExternalSync(true);
+    e.pushClock({e.framesOut.load(), 0xfc, 0, 0});
+    for (int32_t b = 0; b < 3; ++b) { e.renderBlock(nullptr, scratch); midi.drain(e); }
+    const bool clockStopped = !e.deckPlaying(0) && !e.deckPlaying(1) && midi.stops == 1;
+    e.pushClock({e.framesOut.load(), 0xfa, 0, 0});
+    for (int32_t b = 0; b < 3; ++b) { e.renderBlock(nullptr, scratch); midi.drain(e); }
+    const bool clockStarted = e.deckPlaying(1) && !e.deckPlaying(0) && midi.starts == 2;
+    check(clockStopped && clockStarted, "MIDI clock in stops the set and starts the open deck");
+    e.transport.setExternalSync(false);
+
+    // The app's stop: both decks, one MIDI stop.
+    e.cancelFollows();
+    e.decks[0].transport.requestStop();
+    e.decks[1].transport.requestStop();
+    for (int32_t b = 0; b < 3; ++b) { e.renderBlock(nullptr, scratch); midi.drain(e); }
+    check(!e.deckPlaying(1) && midi.stops == 2, "a set stop sends MIDI stop once");
+
+    // Record armed with a bar's count-in, played on deck 1.
+    e.transport.setRecordArmed(true);
+    e.transport.setCountInBars(1);
+    const uint32_t notesBefore = e.racks[kRackCount].clipPlayer.notesOn();
+    e.decks[1].transport.requestPlay(0);
+    e.renderBlock(nullptr, scratch);
+    midi.drain(e);
+    const bool counting = e.transport.countInRemaining() > 0 && midi.starts == 3;
+    bool silentWhileCounting = true;
+    int32_t guard = 0;
+    while (e.transport.countInRemaining() > 0 && guard++ < 20000) {
+        silentWhileCounting = silentWhileCounting && e.racks[kRackCount].clipPlayer.notesOn() == notesBefore;
+        e.renderBlock(nullptr, scratch);
+    }
+    for (int32_t b = 0; b < 400; ++b) e.renderBlock(nullptr, scratch);
+    check(counting && silentWhileCounting && e.racks[kRackCount].clipPlayer.notesOn() != notesBefore,
+          "a count-in plays on the open deck before its song starts");
+
+    seq::RecordedEvent ev;
+    while (e.recordQueue.pop(ev)) {}
+    e.onModifiedNote(0, 0x90, 127, 1);              // deck 0's first track: not the open song
+    e.onModifiedNote(kRackCount, 0x90, 127, 1);     // deck 1's
+    int32_t found = 0;
+    bool right = true;
+    while (e.recordQueue.pop(ev)) {
+        if (ev.p1 != 127 || ev.p2 != 1) continue;
+        ++found;
+        right = right && ev.rack == 0 && ev.tickInIteration == e.decks[1].scheduler.rackTick(0);
+    }
+    check(found == 1 && right, "recording takes the open deck's tracks");
+
+    for (Rack &rack : e.racks) {
+        for (int32_t s = 0; s < kEffectSlots; ++s) delete rack.swapEffect(s, nullptr);
+        delete rack.swapMachine(nullptr);
+    }
+    for (Engine::Deck &deck : e.decks) {
+        for (int32_t s = 0; s < kMasterInsertSlots; ++s) delete deck.master.swapInsert(s, nullptr);
+        delete deck.scheduler.swapSnapshot(nullptr);
+    }
+    return failures == 0;
+}
+
 float peakOf(const std::vector<float> &v) {
     float p = 0.0f;
     for (float x : v) p = std::fmax(p, std::fabs(x));
@@ -371,6 +503,8 @@ int main(int argc, char **argv) {
     }
 
     check(stopCancels(), "a stop during an overlap calls the change off and gives the tempo back");
+
+    setTransport(songEnd);
 
     std::printf("%s\n", failures == 0 ? "PASS deck" : "FAIL deck");
     return failures == 0 ? 0 : 1;

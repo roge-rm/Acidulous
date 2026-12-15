@@ -128,7 +128,7 @@ class Engine : public Rack::ModifiedNoteSink {
         }
         float songTuningTables[2][128]{};
         std::atomic<int> songTuningIndex{-1};
-        /** Playing, for decks past 0 (deck 0 uses Engine::playing, which has the count-in and Link). */
+        /** Playing, for every deck but the open one (that one uses Engine::playing, which has the count-in and Link). */
         bool playing = false;
         /**
          * Blocks the deck's output has been near silent with no machine on
@@ -177,6 +177,23 @@ class Engine : public Rack::ModifiedNoteSink {
     std::atomic<int32_t> leadWanted{-1};
     /** Audio thread: the deck that leads the tempo while it plays. */
     int32_t leadDeck = 0;
+    /**
+     * Audio thread: the open song's deck. The set's transport is its: play
+     * and stop with the count-in and Link's wait, MIDI clock start and stop
+     * in and out, the metronome and recording. Follows leadDeck (moveOpenDeck).
+     */
+    int32_t openDeck = 0;
+    /** Makes leadDeck the open deck, unless a start is under way (count-in, Link's wait). */
+    void moveOpenDeck();
+    /** A deck plays, or a change is waiting out its gap. Audio thread. */
+    bool setRunning() const;
+    /** MIDI stop went out this block, from a stop request. */
+    bool stopSent = false;
+    /** Stops every deck, for a stop from outside (MIDI clock, Link); a change under way is called off but stays armed. */
+    void requestSetStop();
+    /** For tests: clicks the metronome has sounded, and the clock tick of the last one on a bar line. */
+    int64_t clicksSounded = 0;
+    int64_t lastBarClick = -1;
     /** Audio thread: the tick each deck started at by following this block, or -1. */
     int64_t followFrom[kDeckCount] = {};
     /** Starts decks whose leader's song ends in this block, after the transport and before the schedulers. */
@@ -193,7 +210,11 @@ class Engine : public Rack::ModifiedNoteSink {
     /** Every deck's racks, deck * kRackCount + track. */
     Rack racks[kEngineRacks];
     Deck decks[kDeckCount];
-    /** Deck 0's, which is everything the app used before there were decks. */
+    /**
+     * Deck 0's, which is everything the app used before there were decks.
+     * The set's settings stay on deck 0's transport whichever deck is open:
+     * record arm and modes, count-in bars, sync source and MIDI clock out.
+     */
     MasterBus &master = decks[0].master;
     seq::SceneScheduler &scheduler = decks[0].scheduler;
     seq::Transport &transport = decks[0].transport;
@@ -212,7 +233,7 @@ class Engine : public Rack::ModifiedNoteSink {
     dsp::Limiter<kBlockFrames> setLimiter;
     float setLimitL[kBlockFrames] = {}, setLimitR[kBlockFrames] = {};
     bool setLimiting = false;
-    bool deckPlaying(int32_t d) const { return d == 0 ? playing : decks[d].playing; }
+    bool deckPlaying(int32_t d) const { return d == openDeck ? playing : decks[d].playing; }
 
     // --- MPE ----------------------------------------------------------------
     /**
@@ -366,9 +387,9 @@ class Engine : public Rack::ModifiedNoteSink {
     void settleRouting();
     /** Runs a deck's master on its racks into [out], with its sends', inserts' and groups' keys and transport. */
     void renderMaster(int32_t deck, float *out, float fade);
-    /** Starts deck [d] (past 0) from [scene], on the running clock, or from its top if no other deck plays. */
+    /** Starts deck [d] (not the open one) from [scene], on the running clock, or from its top if no other deck plays. */
     void startDeck(int32_t d, int32_t scene);
-    /** Stops deck [d] (past 0): notes off, its launcher cleared, back to the top in song mode. */
+    /** Stops deck [d] (not the open one): notes off, its launcher cleared, back to the top in song mode. */
     void stopDeck(int32_t d);
     /** Which playing deck's scheduler sets the tempo: deck 0, unless it's stopped and another plays. */
     void updateTempoLead();
@@ -453,11 +474,15 @@ class Engine : public Rack::ModifiedNoteSink {
     /**
      * Armed, running, and past the count-in.
      *
-     * transport.isRecording() is just playing and armed. During a count-in the
+     * setRecording() is just playing and armed. During a count-in the
      * transport is playing but the scheduler hasn't started, so notes would be
      * recorded at the wrong position.
      */
-    bool recordingNow() const { return transport.isRecording() && countInFrames <= 0.0; }
+    bool recordingNow() const { return setRecording() && countInFrames <= 0.0; }
+    /** The open deck's transport is playing (counting in too) and record is armed. */
+    bool setRecording() const {
+        return decks[openDeck].transport.isPlaying() && transport.isRecordArmed();
+    }
     /**
      * The last moments of the count-in, where a note is early rather than
      * unwanted.
@@ -469,7 +494,7 @@ class Engine : public Rack::ModifiedNoteSink {
      * A thirty-second note before the downbeat, so it scales with tempo.
      */
     bool countInPreRoll() const {
-        return transport.isRecording() && countInFrames > 0.0 && countInFrames <= preRollFrames;
+        return setRecording() && countInFrames > 0.0 && countInFrames <= preRollFrames;
     }
     /**
      * An early note, held until the scheduler has started.
@@ -539,7 +564,8 @@ class Engine : public Rack::ModifiedNoteSink {
     void drainClockIn();
     void followExternal();
     void followTimebase();
-    void emitTransport(bool nowPlaying);
+    /** MIDI start (from deck [d]'s position) or stop. */
+    void emitTransport(bool nowPlaying, int32_t d);
 
     bool playing = false;
     bool startPending = false;

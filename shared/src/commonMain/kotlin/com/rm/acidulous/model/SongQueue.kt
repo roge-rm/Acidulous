@@ -130,8 +130,9 @@ class SongQueue(
 
     /**
      * Reads song [name] off the main thread and loads it on the free deck,
-     * replacing whatever was queued. A failure if it couldn't be read, null
-     * if a newer queue or an unload came in while it was being read.
+     * replacing whatever was queued (if that had changes they wait in
+     * [asking]). A failure if it couldn't be read, null if a newer queue or
+     * an unload came in while it was being read.
      */
     suspend fun queue(name: String): Result<QueuedSong?> {
         val mine = ++asked
@@ -141,7 +142,7 @@ class SongQueue(
         loading = null
         val loaded = song.getOrElse { return Result.failure(it) }
         val deck = freeDeck
-        queued?.let { drop(it) }
+        queued?.let { dropAsking(it) }
         var lastPushMs = 0L
         val q = QueuedSong(deck, name, loaded) { edited, pushNow ->
             // As the open song: taps push at once, gestures at about 15 Hz.
@@ -166,6 +167,11 @@ class SongQueue(
         loading = null
         val q = queued ?: return
         queued = null
+        dropAsking(q)
+    }
+
+    /** [drop], and a changed song waits in [asking]. */
+    private fun dropAsking(q: QueuedSong) {
         drop(q)
         if (q.editor.dirty) asking += q.song
     }

@@ -3188,7 +3188,7 @@ void EngineHost::stopCapture() { sEngine.capture.stop(); }
 
 void EngineHost::armCapture(int rack) {
     sEngine.marks.reset();
-    // Recording is deck 0's.
+    // A track of the open song, on whichever deck is open.
     sEngine.armedRack.store(rack >= 0 && rack < kRackCount ? rack : Engine::kNoRack,
                             std::memory_order_relaxed);
 }

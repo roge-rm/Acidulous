@@ -45,7 +45,8 @@ void Engine::updateTempoLead() {
             if (deckPlaying(d)) { lead = d; break; }
         }
     }
-    // Only deck 0's transport knows about an external clock.
+    // Only deck 0's transport knows about an external clock, and only deck 0's
+    // scheduler checks it, so another deck never leads against one.
     const bool external = transport.externalSync();
     for (int32_t d = 0; d < kDeckCount; ++d) decks[d].scheduler.setTempoLead(d == lead && (d == 0 || !external));
 }
@@ -71,8 +72,8 @@ void Engine::startDeck(int32_t d, int32_t scene) {
     for (int32_t o = 0; o < kDeckCount; ++o) others = others || (o != d && deckPlaying(o));
     deck.playing = true;
     updateTempoLead();
-    // Alone, it starts the clock from the top as deck 0's play does; with
-    // another deck playing it joins the clock where it is.
+    // Alone, it starts the clock from the top as the open deck's play does;
+    // with another deck playing it joins the clock where it is.
     if (!others) clock.reset();
     deck.modTransport.started = true;
     if (deck.transport.takeContinued()) {
@@ -80,6 +81,7 @@ void Engine::startDeck(int32_t d, int32_t scene) {
     } else {
         deck.scheduler.start(scene);
     }
+    if (!others) emitTransport(true, d);
 }
 
 void Engine::stopDeck(int32_t d) {
@@ -92,6 +94,33 @@ void Engine::stopDeck(int32_t d) {
     for (int32_t r = 0; r < kRackCount; ++r) pendingParams[d * kRackCount + r].waiting = false;
     if (!deck.transport.launcherMode()) deck.scheduler.start(0);
     updateTempoLead();
+}
+
+void Engine::moveOpenDeck() {
+    if (leadDeck == openDeck || countInFrames > 0.0 || linkWaiting || startPending || noteStart) return;
+    Deck &from = decks[openDeck];
+    Deck &to = decks[leadDeck];
+    from.playing = playing;
+    playing = to.playing;
+    from.master.setCountingIn(false);
+    // The metronome's settings go with it, since the app sets them on the open song's master.
+    for (int32_t i : {MasterBus::ClickOn, MasterBus::ClickVolume, MasterBus::ClickVoice, MasterBus::ClickDiv,
+                      MasterBus::ClickWhen}) {
+        to.master.params().jump(i, from.master.params().normalized(i));
+    }
+    openDeck = leadDeck;
+}
+
+bool Engine::setRunning() const {
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (deckPlaying(d) || decks[d].followAt >= 0) return true;
+    }
+    return false;
+}
+
+void Engine::requestSetStop() {
+    for (Deck &deck : decks) deck.transport.requestStop();
+    followCancel.store(true, std::memory_order_release);
 }
 
 int64_t Engine::packFollow(int32_t leader, int64_t offset, int64_t glide) {
@@ -122,6 +151,12 @@ void Engine::followDecks() {
     }
     // A stop: a change that hasn't finished is off, and the tempo goes back to the deck it came from.
     if (followCancel.exchange(false, std::memory_order_acquire)) {
+        // Stopped in a change's gap, where no deck plays but the set runs on.
+        if (!stopSent && setRunning()) {
+            bool any = false;
+            for (int32_t d = 0; d < kDeckCount; ++d) any = any || deckPlaying(d);
+            if (!any) emitTransport(false, openDeck);
+        }
         for (Deck &deck : decks) {
             deck.followAt = -1;
             const int32_t state = deck.followState.load(std::memory_order_relaxed);
@@ -131,6 +166,7 @@ void Engine::followDecks() {
         }
         updateTempoLead();
     }
+    moveOpenDeck();
     for (Deck &deck : decks) deck.scheduler.setEndForFollow(false);
     for (int32_t d = 0; d < kDeckCount; ++d) {
         Deck &deck = decks[d];
@@ -152,12 +188,16 @@ void Engine::followDecks() {
         deck.followLeader = leader;
         // While the leader rolls its end is worked out again each block; once
         // it has ended the start found then stands, through a gap.
-        const bool rolling = leader == 0 ? playing && countInFrames <= 0.0 && !linkWaiting && !startPending : lead.playing;
+        const bool rolling =
+            leader == openDeck ? playing && countInFrames <= 0.0 && !linkWaiting && !startPending : lead.playing;
         if (rolling) {
             lead.scheduler.setEndForFollow(true);
             const int64_t end = lead.scheduler.songEndTick();
             deck.followAt = end < 0 ? -1 : end + offset;
             deck.followGlide = glide;
+        } else if ((state & kLeaderEnded) == 0) {
+            // Stopped rather than ended: its end isn't coming.
+            deck.followAt = -1;
         }
         if (deck.followAt >= 0 && deck.followAt < clock.blockEnd()) {
             followStart(d, deck.followAt, deck.followGlide);
@@ -169,17 +209,14 @@ void Engine::followDecks() {
 void Engine::followStart(int32_t d, int64_t at, int64_t glide) {
     Deck &deck = decks[d];
     const float from = clock.bpm();
-    if (d == 0) {
-        playing = true;
-        transport.startFromAudioThread();
-        playedFrames = 0;
-        timing = true;
-    } else {
-        deck.playing = true;
-        deck.transport.startFromAudioThread();
-    }
+    if (d == openDeck) playing = true;
+    else deck.playing = true;
+    deck.transport.startFromAudioThread();
     deck.modTransport.started = true;
+    // It becomes the open deck now, so the metronome and recording go with
+    // it from its first tick. The elapsed time runs on through the change.
     leadDeck = d;
+    moveOpenDeck();
     updateTempoLead();
     // The first scene sets its tempo, which is the jump. A glide starts back
     // at the old tempo and arrives [glide] ticks after the start.
@@ -219,7 +256,7 @@ void Engine::runInputChain() {
     }
     bool stereo = true;
     // Last block's transport, as the clock range is.
-    ModTransport inputMod = modTransport;
+    ModTransport inputMod = decks[openDeck].modTransport;
     inputMod.started = inputModStart;
     inputModStart = false;
     for (int32_t s = 0; s < kInputSlots; ++s) {
@@ -336,12 +373,21 @@ void Engine::renderBlock(const float *in, float *out) {
     }
 
     // Transport: apply a play/stop the UI asked for, only between blocks.
-    // Another deck is playing on the clock, so deck 0 joins it rather than
-    // starting it from the top. False with one song loaded.
+    // The open deck's has the count-in and Link's wait. Another deck is
+    // playing on the clock, so the open deck joins it rather than starting
+    // it from the top. False with one song loaded.
+    moveOpenDeck();
+    Deck &open = decks[openDeck];
+    seq::Transport &openTransport = open.transport;
+    seq::SceneScheduler &openScheduler = open.scheduler;
     bool othersPlaying = false;
-    for (int32_t d = 1; d < kDeckCount; ++d) othersPlaying = othersPlaying || decks[d].playing;
-    if (transport.applyRequests()) {
-        if (transport.isPlaying()) {
+    for (int32_t d = 0; d < kDeckCount; ++d) othersPlaying = othersPlaying || (d != openDeck && decks[d].playing);
+    // The set was playing before this block's requests: a stop that leaves
+    // nothing playing sends MIDI stop once, after every deck's.
+    const bool setWasPlaying = playing || othersPlaying;
+    bool stopApplied = false;
+    if (openTransport.applyRequests()) {
+        if (openTransport.isPlaying()) {
             if (!othersPlaying) clock.reset();
             playedFrames = 0;
             // A count-in is some bars of clicks before the song moves. The
@@ -354,7 +400,7 @@ void Engine::renderBlock(const float *in, float *out) {
             // Started by a note (Transport::startsOnNote), the note was the
             // downbeat: no count-in, and the notes waiting are kept.
             const int32_t bars = transport.isRecordArmed() && !noteStart ? transport.countInBarsWanted() : 0;
-            const int64_t ticks = bars > 0 ? static_cast<int64_t>(bars) * scheduler.songTicksPerBar() : 0;
+            const int64_t ticks = bars > 0 ? static_cast<int64_t>(bars) * openScheduler.songTicksPerBar() : 0;
             // Counted in frames, as a double. A block is 0.64 ticks at 120 bpm,
             // so counting whole ticks per block would drain the count too fast
             // and at some tempos never drain at all.
@@ -378,16 +424,16 @@ void Engine::renderBlock(const float *in, float *out) {
                            (transport.followingHost() && !hostAside));
             if (linkWaiting) startPending = false;
         } else {
-            scheduler.allNotesOff();
-            scheduler.stopLauncher();
-            transport.clearLaunchRequests();
+            openScheduler.allNotesOff();
+            openScheduler.stopLauncher();
+            openTransport.clearLaunchRequests();
             linkWaiting = false;
             timing = false;
             // If a lane pressed repeat and playback stopped before release, the
             // song would keep looping a beat in silence.
-            master.perform.release();
+            open.master.perform.release();
             // And any mute waiting for a bar that won't come now.
-            for (int32_t r = 0; r < kRackCount; ++r) pendingParams[r].waiting = false;
+            for (int32_t r = 0; r < kRackCount; ++r) pendingParams[openDeck * kRackCount + r].waiting = false;
             noteStart = false;
             passEnd = -1;
             // Stop goes back to the start of the song. There's no separate
@@ -396,14 +442,15 @@ void Engine::renderBlock(const float *in, float *out) {
             // Not in clip mode: every track is somewhere different so there's no
             // start to go back to, and stopping there has its own two-step
             // behaviour.
-            if (!transport.launcherMode()) {
+            if (!openTransport.launcherMode()) {
                 if (!othersPlaying) clock.reset();
-                scheduler.start(0);
+                openScheduler.start(0);
             }
+            stopApplied = true;
         }
-        playing = transport.isPlaying();
+        playing = openTransport.isPlaying();
         updateTempoLead();
-        emitTransport(playing);
+        if (playing && !othersPlaying) emitTransport(true, openDeck);
     }
     // Counting in. The clock is advanced by hand here because the
     // scheduler, which normally drives it, isn't running yet.
@@ -422,31 +469,32 @@ void Engine::renderBlock(const float *in, float *out) {
     // A rewind while stopped: move the playhead to the start of the song so
     // the readout shows it. Before the start below, so a play in the same
     // block starts from there.
-    if (transport.takeRewind()) {
+    if (openTransport.takeRewind()) {
         if (!othersPlaying) clock.reset();
-        scheduler.start(0);
+        openScheduler.start(0);
     }
 
     bool startedInLauncher = false;
-    modTransport.started = false;
+    open.modTransport.started = false;
     if (startPending) {
-        startedInLauncher = transport.launcherMode();
-        modTransport.started = true;
+        startedInLauncher = openTransport.launcherMode();
+        open.modTransport.started = true;
         inputModStart = true;
-        if (transport.takeContinued()) {
-            scheduler.resume();
+        if (openTransport.takeContinued()) {
+            openScheduler.resume();
         } else {
-            scheduler.start(transport.requestedStartScene());
+            openScheduler.start(openTransport.requestedStartScene());
             playedFrames = 0;
         }
         timing = true;
         startPending = false;
     }
 
-    // The other decks' play and stop, after deck 0's so a play on every deck
-    // in one block starts them all on the same tick. No count-in or Link wait:
-    // those are the set's, on deck 0.
-    for (int32_t d = 1; d < kDeckCount; ++d) {
+    // The other decks' play and stop, after the open deck's so a play on
+    // every deck in one block starts them all on the same tick. No count-in
+    // or Link wait: those are the set's, on the open deck.
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (d == openDeck) continue;
         Deck &deck = decks[d];
         deck.modTransport.started = false;
         if (deck.transport.applyRequests()) {
@@ -454,10 +502,15 @@ void Engine::renderBlock(const float *in, float *out) {
                 startDeck(d, deck.transport.requestedStartScene());
             } else {
                 stopDeck(d);
+                stopApplied = true;
             }
         }
         if (deck.transport.takeRewind() && !deck.playing) deck.scheduler.start(0);
     }
+    bool setPlaying = playing;
+    for (int32_t d = 0; d < kDeckCount; ++d) setPlaying = setPlaying || (d != openDeck && decks[d].playing);
+    stopSent = stopApplied && setWasPlaying && !setPlaying;
+    if (stopSent) emitTransport(false, openDeck);
 
     drainClockIn();
     followExternal();
@@ -481,7 +534,8 @@ void Engine::renderBlock(const float *in, float *out) {
 
     // Which decks take part this block. Deck 0 always does. Another is
     // rendered while a machine is on it or its tails ring, and sequenced
-    // while it plays too, so an empty deck costs nothing.
+    // while it plays too, so an empty deck costs nothing. The open deck is
+    // sequenced for its count-in.
     bool sequenced[kDeckCount];
     for (int32_t d = 0; d < kDeckCount; ++d) {
         Deck &deck = decks[d];
@@ -491,7 +545,7 @@ void Engine::renderBlock(const float *in, float *out) {
             if (any) deck.quietBlocks = 0;
             deck.live = any || deck.quietBlocks < kQuietBlocks;
         }
-        sequenced[d] = deck.live || deck.playing || d == 0;
+        sequenced[d] = deck.live || deckPlaying(d) || d == 0 || d == openDeck;
     }
 
     // Does any rack play frozen audio? Decided before the scheduler fires,
@@ -504,8 +558,8 @@ void Engine::renderBlock(const float *in, float *out) {
         // The song is moving: not counting in and not waiting on Link's
         // downbeat. A start found by followTimebase() above is taken at the
         // top of the next block, so it rolls from there with the scheduler.
-        // Only deck 0 counts in or waits.
-        const bool rolling = d == 0 ? playing && countInFrames <= 0.0 && !linkWaiting && !startPending : on;
+        // Only the open deck counts in or waits.
+        const bool rolling = d == openDeck ? playing && countInFrames <= 0.0 && !linkWaiting && !startPending : on;
         // Where this block starts in the bar, as the metronome counts it: from
         // the transport's zero in clip mode, from the scene's start otherwise.
         const bool launching = sched.launcherActive();
@@ -516,7 +570,7 @@ void Engine::renderBlock(const float *in, float *out) {
         deck.modTransport.rolling = rolling;
         deck.modTransport.swingPair = pair;
         const double countInTicks =
-            d == 0 && countInAtStart > 0.0 && countInPerTick > 0.0 ? countInAtStart / countInPerTick : 0.0;
+            d == openDeck && countInAtStart > 0.0 && countInPerTick > 0.0 ? countInAtStart / countInPerTick : 0.0;
         // Per rack, because in clip mode racks can be on different scenes
         // and frozen audio is stored per track and scene.
         for (int32_t r = 0; r < kRackCount; ++r) {
@@ -541,8 +595,10 @@ void Engine::renderBlock(const float *in, float *out) {
         scenesBefore[d] = decks[d].scheduler.currentSceneInfo();
         repeatsBefore[d] = decks[d].scheduler.currentRepeat();
     }
-    const int64_t tickStart = tickStarts[0];
-    const seq::SceneInfo *sceneBefore = scenesBefore[0];
+    // The open deck may have moved at a change in followDecks above.
+    Deck &openNow = decks[openDeck];
+    const int64_t tickStart = tickStarts[openDeck];
+    const seq::SceneInfo *sceneBefore = scenesBefore[openDeck];
 
     // While counting in, the transport is playing (the clock runs and
     // counts the clicks) but the scheduler mustn't, or the song would
@@ -550,26 +606,26 @@ void Engine::renderBlock(const float *in, float *out) {
     const bool counting = countInFrames > 0.0;
     // The bus renders count-in clicks even with the metronome off, and
     // borrows the limiter's headroom for them.
-    master.setCountingIn(counting);
+    openNow.master.setCountingIn(counting);
     // What the scheduler sends each rack is queued for the rack's own job.
     for (int32_t d = 0; d < kDeckCount; ++d) {
         if (!sequenced[d]) continue;
         for (int32_t r = 0; r < kRackCount; ++r) decks[d].racks[r].queue();
     }
     if (playing && !counting) {
-        scheduler.setSwingPair(swingPair.load(std::memory_order_relaxed));
-        if (!scheduler.process(followFrom[0] >= 0 ? followFrom[0] : clock.blockStart(), clock.blockEnd())) {
-            scheduler.allNotesOff();
-            transport.stopFromAudioThread();
+        openNow.scheduler.setSwingPair(openNow.swingPair.load(std::memory_order_relaxed));
+        if (!openNow.scheduler.process(followFrom[openDeck] >= 0 ? followFrom[openDeck] : clock.blockStart(), clock.blockEnd())) {
+            openNow.scheduler.allNotesOff();
+            openNow.transport.stopFromAudioThread();
             playing = false;
-            markLeaderEnded(0);
+            markLeaderEnded(openDeck);
             updateTempoLead();
         }
     } else if (!counting) {
-        scheduler.applyIdleTempo();
+        openNow.scheduler.applyIdleTempo();
     }
-    for (int32_t d = 1; d < kDeckCount; ++d) {
-        if (!sequenced[d]) continue;
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (d == openDeck || !sequenced[d]) continue;
         Deck &deck = decks[d];
         if (deck.playing) {
             deck.scheduler.setSwingPair(deck.swingPair.load(std::memory_order_relaxed));
@@ -590,21 +646,21 @@ void Engine::renderBlock(const float *in, float *out) {
     // start: the start scene's tick, less the ticks the count-in has left so
     // its last click lands on the song's phase. Clip mode has none, so it
     // keeps the one it had: 0 from a start, or the song's where it took over.
-    if (!scheduler.launcherActive() && !transport.launcherMode()) {
+    if (!openNow.scheduler.launcherActive() && !openNow.transport.launcherMode()) {
         if (playing && !counting && !linkWaiting) {
-            modTransport.songOffset = scheduler.songTickOffset();
+            openNow.modTransport.songOffset = openNow.scheduler.songTickOffset();
         } else {
-            const int64_t from = scheduler.songTickAtStartOf(transport.requestedStartScene());
+            const int64_t from = openNow.scheduler.songTickAtStartOf(openNow.transport.requestedStartScene());
             const double left = counting && countInPerTick > 0.0 ? countInFrames / countInPerTick : 0.0;
-            modTransport.songOffset = counting ? from - std::llround(clock.phase() + left) : from;
+            openNow.modTransport.songOffset = counting ? from - std::llround(clock.phase() + left) : from;
         }
     } else if (startedInLauncher) {
-        modTransport.songOffset = 0;
+        openNow.modTransport.songOffset = 0;
     }
     // The same for the other decks, which have no count-in or Link wait.
-    for (int32_t d = 1; d < kDeckCount; ++d) {
+    for (int32_t d = 0; d < kDeckCount; ++d) {
         Deck &deck = decks[d];
-        if (!sequenced[d]) continue;
+        if (d == openDeck || !sequenced[d]) continue;
         if (!deck.scheduler.launcherActive() && !deck.transport.launcherMode()) {
             deck.modTransport.songOffset = deck.playing ? deck.scheduler.songTickOffset()
                                                         : deck.scheduler.songTickAtStartOf(deck.transport.requestedStartScene());
@@ -621,19 +677,27 @@ void Engine::renderBlock(const float *in, float *out) {
     // Metronome: every click boundary this block crossed, at its own sample
     // offset. The step is a bar or a division of the beat, and the accent
     // marks which, so fast divisions don't hide the beat.
-    // A count-in always clicks, even with the metronome off.
-    if ((playing && master.clickEnabled() && master.clickAllowed(transport.isRecordArmed())) || counting) {
-        const int64_t stepTicks = master.clickStepTicks();
+    // A count-in always clicks, even with the metronome off. The open deck
+    // counts the bars and its master sounds the click.
+    MasterBus &openMaster = openNow.master;
+    seq::SceneScheduler &openSched = openNow.scheduler;
+    if ((playing && openMaster.clickEnabled() && openMaster.clickAllowed(transport.isRecordArmed())) || counting) {
+        const int64_t stepTicks = openMaster.clickStepTicks();
         auto accentFor = [](int64_t tickInBar, int64_t ticksPerBar) {
             if (ticksPerBar > 0 && tickInBar % ticksPerBar == 0) return static_cast<int32_t>(dsp::Click::Bar);
             if (tickInBar % kPPQN == 0) return static_cast<int32_t>(dsp::Click::Beat);
             return static_cast<int32_t>(dsp::Click::Division);
         };
+        auto sound = [&](int32_t accent, double at, int64_t tick) {
+            openMaster.clickAt(accent, static_cast<int32_t>(at < 0.0 ? 0.0 : at));
+            ++clicksSounded;
+            if (accent == dsp::Click::Bar) lastBarClick = tick;
+        };
 
-        if (counting || scheduler.launcherActive()) {
+        if (counting || openSched.launcherActive()) {
             // No scene owns the bar line in clip mode, so the song's
             // signature counts from the transport's zero.
-            const int64_t ticksPerBar = scheduler.songTicksPerBar();
+            const int64_t ticksPerBar = openSched.songTicksPerBar();
             // A count-in counts beats, whatever the metronome is set to.
             const int64_t step = counting ? kPPQN
                                           : (stepTicks > 0 ? stepTicks : (ticksPerBar > 0 ? ticksPerBar : kPPQN));
@@ -641,27 +705,25 @@ void Engine::renderBlock(const float *in, float *out) {
             int64_t t = (from / step) * step;
             if (t < from) t += step;
             for (; t < to; t += step) {
-                const double at = clock.frameOffsetOfTick(t, kBlockFrames);
-                master.clickAt(accentFor(t % ticksPerBar, ticksPerBar),
-                               static_cast<int32_t>(at < 0.0 ? 0.0 : at));
+                sound(accentFor(t % ticksPerBar, ticksPerBar), clock.frameOffsetOfTick(t, kBlockFrames), t);
             }
         } else if (sceneBefore != nullptr) {
-            const int64_t tickEnd = scheduler.currentTickInIteration();
+            const int64_t tickEnd = openSched.currentTickInIteration();
             const int64_t ticksPerBar = sceneBefore->ticksPerBar;
             const int64_t iterLen = sceneBefore->iterationTicks() > 0 ? sceneBefore->iterationTicks() : ticksPerBar;
             const int64_t step = stepTicks > 0 ? stepTicks : (ticksPerBar > 0 ? ticksPerBar : kPPQN);
             // The offset comes from the clock, which knows the sub-tick
             // phase. Working it out from the block start would make clicks
             // up to a tick late (2 ms at 120 bpm). An offset past this block
-            // carries into the next one, which fast divisions need.
-            const int64_t absStart = clock.blockStart();
+            // carries into the next one, which fast divisions need. A deck
+            // a change started this block counts from its first tick.
+            const int64_t absStart = followFrom[openDeck] >= 0 ? followFrom[openDeck] : clock.blockStart();
             auto clicksIn = [&](int64_t from, int64_t to, int64_t baseOffsetTicks) {
                 int64_t t = (from / step) * step;
                 if (t < from) t += step;
                 for (; t < to; t += step) {
-                    const double at = clock.frameOffsetOfTick(absStart + baseOffsetTicks + t - from, kBlockFrames);
-                    master.clickAt(accentFor(t % ticksPerBar, ticksPerBar),
-                                   static_cast<int32_t>(at < 0.0 ? 0.0 : at));
+                    const int64_t abs = absStart + baseOffsetTicks + t - from;
+                    sound(accentFor(t % ticksPerBar, ticksPerBar), clock.frameOffsetOfTick(abs, kBlockFrames), abs);
                 }
             };
             if (tickEnd >= tickStart) {
@@ -868,8 +930,8 @@ void Engine::renderBlock(const float *in, float *out) {
         if (armed >= 0 && armed < kRackCount) {
             if (playing && !counting) {
                 if (capture.overflowed()) marks.poison();
-                marks.observe(framesBefore, scheduler.rackSceneId(armed),
-                              scheduler.rackCycleTick(armed), scheduler.rackCycleTicks(armed),
+                marks.observe(framesBefore, openNow.scheduler.rackSceneId(armed),
+                              openNow.scheduler.rackCycleTick(armed), openNow.scheduler.rackCycleTicks(armed),
                               clock.bpm(), clock.frameOffsetOfTick(clock.blockEnd(), kBlockFrames),
                               clock.samplesPerTickNow());
             } else {
@@ -1159,17 +1221,17 @@ void Engine::emitClock(int64_t blockStartTick, int64_t blockEndTick) {
  * Position Pointer followed by Continue, so a hardware sequencer joins at
  * the right bar.
  */
-void Engine::emitTransport(bool nowPlaying) {
+void Engine::emitTransport(bool nowPlaying, int32_t d) {
     if (!transport.clockOut()) return;
     if (!nowPlaying) {
         midiOut.push({framesRendered, 0xfc, 0, 0, 0xff});
         return;
     }
+    const seq::SceneScheduler &sched = decks[d].scheduler;
     int64_t songTick = 0;
-    const seq::SongSnapshot *snap = scheduler.snapshot();
-    if (snap != nullptr && !transport.launcherMode()) {
-        songTick = snap->songTickAt(scheduler.currentScene(), scheduler.currentRepeat(),
-                                    scheduler.currentTickInIteration());
+    const seq::SongSnapshot *snap = sched.snapshot();
+    if (snap != nullptr && !decks[d].transport.launcherMode()) {
+        songTick = snap->songTickAt(sched.currentScene(), sched.currentRepeat(), sched.currentTickInIteration());
     }
     // A MIDI beat is a sixteenth: 60 ticks at 240 PPQN.
     const int64_t beats = songTick / (kPPQN / 4);
@@ -1185,8 +1247,11 @@ void Engine::emitTransport(bool nowPlaying) {
 /**
  * Incoming MIDI clock. Each byte's frame was worked out from the audio
  * stream's anchor, so it's on the same timeline the clock counts in.
+ * Start, continue and song position go to the open deck; stop stops the set.
  */
 void Engine::drainClockIn() {
+    seq::Transport &openTransport = decks[openDeck].transport;
+    seq::SceneScheduler &openScheduler = decks[openDeck].scheduler;
     MidiInEvent e;
     while (clockIn.pop(e)) {
         switch (e.status) {
@@ -1196,18 +1261,18 @@ void Engine::drainClockIn() {
         case 0xfa: // start: from the top
             follower.relocate(0);
             if (transport.followingMidi()) {
-                scheduler.locateTo(0);
-                transport.requestPlay(0);
+                openScheduler.locateTo(0);
+                openTransport.requestPlay(0);
             }
             break;
         case 0xfb: // continue: from wherever the Song Position Pointer left us
             if (transport.followingMidi()) {
-                transport.requestContinue();
+                openTransport.requestContinue();
             }
             break;
         case 0xfc:
             if (transport.followingMidi()) {
-                transport.requestStop();
+                requestSetStop();
             }
             break;
         case 0xf2: { // song position, in sixteenths
@@ -1215,7 +1280,7 @@ void Engine::drainClockIn() {
             const int64_t songTick = beats * (kPPQN / 4);
             follower.relocate(songTick);
             if (transport.followingMidi()) {
-                scheduler.locateTo(songTick);
+                openScheduler.locateTo(songTick);
             }
             break;
         }
@@ -1303,9 +1368,12 @@ void Engine::followTimebase() {
         linkInSession = false;
         return;
     }
+    // The open deck's song, and the set as running through a change's gap.
+    const seq::SceneScheduler &openScheduler = decks[openDeck].scheduler;
+    const bool running = setRunning();
     // Our bar length, before asking the session anything, since a phase only
     // means something against a bar both sides agree on.
-    const double barTicks = static_cast<double>(scheduler.barTicks());
+    const double barTicks = static_cast<double>(openScheduler.barTicks());
     if (barTicks > 0.0) tb->setQuantum(barTicks / static_cast<double>(kPPQN));
 
     const Timebase::State s = tb->capture(framesRendered);
@@ -1347,13 +1415,13 @@ void Engine::followTimebase() {
     linkInSession = host || seq::LinkFollower::waitsForDownbeat(s);
 
     const double perTick = clock.framesPerTickAt(s.bpm);
-    double ourTick = static_cast<double>(scheduler.currentTickInIteration());
+    double ourTick = static_cast<double>(openScheduler.currentTickInIteration());
     bool pulling = playing && !linkWaiting;
     // Stopped and following the host, the free-running tick (arps, synced
     // LFOs and delays) is pulled instead. The pull is too slow to close a
     // beat, so the first time the host's phase is seen, or if it drifts more
     // than a quarter beat, the tick jumps forward onto it in one go.
-    if (host && !playing && !linkWaiting && barTicks > 0.0 && s.quantum > 0.0) {
+    if (host && !running && !linkWaiting && barTicks > 0.0 && s.quantum > 0.0) {
         clock.setExternalFramesPerTick(perTick);
         double theirs = std::fmod(s.beat, s.quantum) / s.quantum * barTicks;
         if (theirs < 0.0) theirs += barTicks;
@@ -1389,7 +1457,7 @@ void Engine::followTimebase() {
     //
     // Waiting for the downbeat isn't playing yet, so it isn't announced, or a
     // peer following it would start a bar before we did.
-    const bool reallyPlaying = playing && !linkWaiting;
+    const bool reallyPlaying = running && !linkWaiting;
     // The host never says whether it's playing; the plugin starts and stops us.
     if (!host) {
         if (!linkSeen) {
@@ -1403,10 +1471,10 @@ void Engine::followTimebase() {
                 linkToldPlaying = reallyPlaying;
             }
             if (s.playing != linkSawPlaying) {
-                if (s.playing && !playing) {
-                    transport.requestPlay(seq::Transport::kCurrentScene);
-                } else if (!s.playing && playing) {
-                    transport.requestStop();
+                if (s.playing && !running) {
+                    decks[openDeck].transport.requestPlay(seq::Transport::kCurrentScene);
+                } else if (!s.playing && running) {
+                    requestSetStop();
                 }
             }
         } else {
@@ -1430,11 +1498,12 @@ void Engine::endPassIfDone() {
     // ends: one pass of the scene in song mode; in clip mode it's known at
     // the first note (onModifiedNote), from that track's clip.
     const bool rec = recordingNow();
+    const seq::SceneScheduler &openScheduler = decks[openDeck].scheduler;
     if (rec && !wasRecording) {
         recordFrom = clock.position();
         passEnd = -1;
-        if (transport.recordsOnce() && !scheduler.launcherActive()) {
-            if (const seq::SceneInfo *sc = scheduler.currentSceneInfo()) {
+        if (transport.recordsOnce() && !openScheduler.launcherActive()) {
+            if (const seq::SceneInfo *sc = openScheduler.currentSceneInfo()) {
                 passEnd = recordFrom + std::max<int64_t>(1, sc->iterationTicks());
             }
         }
@@ -1454,7 +1523,7 @@ void Engine::drainMidi() {
             const EarlyNote &e = earlyNotes[i];
             seq::RecordedEvent ev;
             ev.absTick = clock.position();
-            ev.sceneId = scheduler.rackSceneId(e.rack);
+            ev.sceneId = decks[openDeck].scheduler.rackSceneId(e.rack);
             ev.tickInIteration = 0;
             ev.rack = e.rack;
             ev.cmd = e.status;
@@ -1525,8 +1594,11 @@ void Engine::drainMidi() {
  * produces arrives here (the key itself, each note of a chord, each step
  * of an arpeggio) and while recording that's what goes into the clip.
  */
-void Engine::onModifiedNote(int32_t rack, uint8_t status, uint8_t d1, uint8_t d2) {
-    if (rack < 0 || rack >= kRackCount) return;
+void Engine::onModifiedNote(int32_t engineRack, uint8_t status, uint8_t d1, uint8_t d2) {
+    // Recording is the open deck's. Its events name the track in its song.
+    if (engineRack / kRackCount != openDeck || engineRack < 0) return;
+    const int32_t rack = engineRack % kRackCount;
+    Deck &open = decks[openDeck];
     // Played just before the downbeat while the scheduler isn't running yet:
     // hold it rather than lose it. Flushed at the start of the first block
     // that's actually recording, when the scene is known.
@@ -1536,7 +1608,7 @@ void Engine::onModifiedNote(int32_t rack, uint8_t status, uint8_t d1, uint8_t d2
         const bool on = (status & 0xf0) == 0x90 && d2 > 0;
         if (on && !noteStart && !playing && transport.isRecordArmed() && transport.startsOnNote()) {
             noteStart = true;
-            transport.requestPlay();
+            open.transport.requestPlay();
         }
         if ((countInPreRoll() || noteStart) && earlyCount < kMaxEarlyNotes) {
             earlyNotes[earlyCount++] = {rack, status, d1, d2};
@@ -1545,15 +1617,15 @@ void Engine::onModifiedNote(int32_t rack, uint8_t status, uint8_t d1, uint8_t d2
     }
     // Recording once in clip mode: one pass of the clip the first note goes
     // into, counted from when recording started.
-    if (transport.recordsOnce() && passEnd < 0 && scheduler.launcherActive()) {
-        passEnd = recordFrom + std::max<int64_t>(1, scheduler.rackCycleTicks(rack));
+    if (transport.recordsOnce() && passEnd < 0 && open.scheduler.launcherActive()) {
+        passEnd = recordFrom + std::max<int64_t>(1, open.scheduler.rackCycleTicks(rack));
     }
     seq::RecordedEvent ev;
     ev.absTick = clock.position();
     // The rack's own clip, not the scheduler's, so in clip mode a take lands
     // in the launched clip's cell.
-    ev.sceneId = scheduler.rackSceneId(rack);
-    ev.tickInIteration = scheduler.rackTick(rack);
+    ev.sceneId = open.scheduler.rackSceneId(rack);
+    ev.tickInIteration = open.scheduler.rackTick(rack);
     ev.rack = rack;
     ev.cmd = status;
     ev.p1 = d1;
@@ -1569,10 +1641,11 @@ void Engine::onModifiedNote(int32_t rack, uint8_t status, uint8_t d1, uint8_t d2
  * them (bend in semitones scaled to MPE's maximum, not raw 14-bit), so a
  * take made with a 24-semitone controller plays back the same anywhere.
  */
-void Engine::recordExpression(int32_t rack, uint8_t channel, uint8_t note, uint8_t status, uint8_t d1,
+void Engine::recordExpression(int32_t engineRack, uint8_t channel, uint8_t note, uint8_t status, uint8_t d1,
                               uint8_t d2) {
-    // Recording is deck 0's.
-    if (rack >= kRackCount || !recordingNow()) return;
+    // Recording is the open deck's, by the track in its song.
+    if (engineRack / kRackCount != openDeck || !recordingNow()) return;
+    const int32_t rack = engineRack % kRackCount;
     Expr kind;
     float value;
     switch (status) {
@@ -1603,8 +1676,8 @@ void Engine::recordExpression(int32_t rack, uint8_t channel, uint8_t note, uint8
     }
     seq::RecordedEvent ev;
     ev.absTick = clock.position();
-    ev.sceneId = scheduler.rackSceneId(rack);
-    ev.tickInIteration = scheduler.rackTick(rack);
+    ev.sceneId = decks[openDeck].scheduler.rackSceneId(rack);
+    ev.tickInIteration = decks[openDeck].scheduler.rackTick(rack);
     ev.rack = rack;
     ev.cmd = seq::kRecNoteExpression;
     ev.p1 = note;
@@ -1669,14 +1742,15 @@ void Engine::drainParams() {
 
 void Engine::applyRackParam(const ParamMessage &p) {
     racks[p.rack].setParam(p.unit, p.index, p.value);
-    // Recording is deck 0's.
-    if (p.record && p.rack < kRackCount && recordingNow()) {
+    // Recording is the open deck's, by the track in its song.
+    if (p.record && p.rack / kRackCount == openDeck && recordingNow()) {
         racks[p.rack].touch(p.unit, p.index);
+        const int32_t track = p.rack % kRackCount;
         seq::RecordedEvent ev;
         ev.absTick = clock.position();
-        ev.sceneId = scheduler.rackSceneId(p.rack);
-        ev.tickInIteration = scheduler.rackTick(p.rack);
-        ev.rack = p.rack;
+        ev.sceneId = decks[openDeck].scheduler.rackSceneId(track);
+        ev.tickInIteration = decks[openDeck].scheduler.rackTick(track);
+        ev.rack = track;
         ev.cmd = seq::kRecParam;
         ev.p1 = static_cast<uint8_t>(p.unit);
         ev.p2 = 0;

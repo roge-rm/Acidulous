@@ -97,6 +97,24 @@ class SongQueueTest {
     }
 
     @Test
+    fun replacingAChangedQueuedSongAsksToSaveIt() = withSongFile { dir, read ->
+        for (name in listOf("One", "Two", "Three")) songFile(dir, Fixtures.song().copy(name = name))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        // Unchanged, it's replaced without asking.
+        runBlocking { queue.queue("One") }
+        runBlocking { queue.queue("Two") }.getOrThrow()!!.editor.editSong { it.copy(tempo = 55f) }
+        assertTrue(queue.asking.isEmpty())
+        runBlocking { queue.queue("Three") }
+        assertEquals("Three", queue.queued!!.name)
+        assertEquals(listOf("Two"), queue.asking.map { it.name })
+        queue.answer(save = true)
+        assertEquals(55f, SongStore.decode(File(dir, "Two.json").readText()).tempo)
+        assertEquals(Fixtures.song().tempo, SongStore.decode(File(dir, "One.json").readText()).tempo)
+    }
+
+    @Test
     fun aSongThatWontReadQueuesNothing() = withSongFile { _, read ->
         val decks = FakeDecks()
         val queue = SongQueue(decks, read, Dispatchers.IO)
