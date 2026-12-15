@@ -29,6 +29,13 @@ namespace acidulous::seq {
 class SceneScheduler {
   public:
     /** Sixteenths or eighths: which notes the swing moves. Song-wide. */
+    /**
+     * Whether this scheduler sets the shared clock's tempo. With two decks
+     * only one leads; the other plays at whatever tempo the clock has. The
+     * engine sets it on the audio thread.
+     */
+    void setTempoLead(bool lead) { tempoLead = lead; }
+    bool leadsTempo() const { return tempoLead && !(transport != nullptr && transport->externalSync()); }
     void setSwingPair(int64_t pair) { swingPair = pair >= 2 ? pair : Swing::kSixteenths; }
 
     void bind(Rack *racks, int32_t rackCount, TickClock *clock, Transport *transport) {
@@ -299,7 +306,7 @@ class SceneScheduler {
 
     // While stopped the song tempo from the UI applies directly.
     void applyIdleTempo() {
-        if (transport != nullptr && transport->externalSync()) {
+        if (!leadsTempo()) {
             return; // something else controls the tempo
         }
         const float want = clock->songTempoRequested();
@@ -563,7 +570,7 @@ class SceneScheduler {
         // tempo. That tempo is latched when the launcher adopts the scene, so
         // the tempo doesn't jump in the middle of a bar, and held until the
         // player changes it.
-        if (!clock->isRamping() && !(transport != nullptr && transport->externalSync())) {
+        if (!clock->isRamping() && leadsTempo()) {
             const float song = clock->songTempoRequested();
             // Once the song tempo differs from when the latch was taken, the
             // player has changed it, so drop the latch.
@@ -688,7 +695,7 @@ class SceneScheduler {
      */
     void startRamp(const SceneInfo &sc, int64_t iterEnd, int64_t segEnd) {
         if (rampHeld || sc.rampToBpm <= 0.0f || sc.rampBars <= 0 || repeatIdx != sc.repeat - 1) return;
-        if (transport != nullptr && transport->externalSync()) return;
+        if (!leadsTempo()) return;
         const int64_t length = std::min<int64_t>(sc.iterationTicks(), static_cast<int64_t>(sc.rampBars) * sc.ticksPerBar);
         if (segEnd <= iterEnd - length) return;
         rampHeld = true;
@@ -701,7 +708,7 @@ class SceneScheduler {
         repeatIdx = 0;
         pointClipPlayers();
         const SceneInfo &sc = snap->scenes[idx];
-        if (transport != nullptr && transport->externalSync()) {
+        if (!leadsTempo()) {
             return; // something else controls the tempo
         }
         const float want = sc.bpmOverride > 0.0f ? sc.bpmOverride : clock->songTempoRequested();
@@ -717,7 +724,7 @@ class SceneScheduler {
         // Four places set the tempo every block: here, applyIdleTempo, the
         // launcher and enterScene. Each must skip when synced to an external
         // clock, or it overwrites the follower every block.
-        if (transport != nullptr && transport->externalSync()) {
+        if (!leadsTempo()) {
             return;
         }
         if (clock->isRamping()) {
@@ -805,6 +812,7 @@ class SceneScheduler {
     bool rampHeld = false;
     int64_t swingPair = Swing::kSixteenths;
     int64_t lastTickInIteration = 0;
+    bool tempoLead = true;
 };
 
 } // namespace acidulous::seq

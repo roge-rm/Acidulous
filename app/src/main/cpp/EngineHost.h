@@ -35,16 +35,23 @@ class EngineHost {
     void stop();
     bool isRunning() const { return running; }
 
+    // Decks: two songs can be loaded at once. A call that takes a rack takes
+    // an engine rack, deck * kRackCount + track, so 0..15 are deck 0's as
+    // they always were. The song-level calls (sends, groups, master, its
+    // meters, the song's transport and snapshot) take a deck, 0 by default.
+    // A song-level unit given with a rack (setParam, paramNormalized, the
+    // formula and impulse loaders) is on that rack's deck.
+
     // Builds the machine here, hands it to the audio thread through a Mount.
     bool mountMachine(int rack, const std::string &typeName);
     void unmountMachine(int rack);
     // Insert effects: two slots per rack. An empty type name clears the slot.
     bool mountEffect(int rack, int slot, const std::string &typeName);
-    bool mountSend(int slot, const std::string &typeName);
-    bool mountMasterInsert(int slot, const std::string &typeName);
+    bool mountSend(int slot, const std::string &typeName, int deck = 0);
+    bool mountMasterInsert(int slot, const std::string &typeName, int deck = 0);
     /** Group [group]'s insert [slot], in the mixer. */
-    bool mountGroupInsert(int group, int slot, const std::string &typeName);
-    float groupPeak(int group);
+    bool mountGroupInsert(int group, int slot, const std::string &typeName, int deck = 0);
+    float groupPeak(int group, int deck = 0);
     /**
      * An effect on the input, before anything hears it. Unlike a track's
      * insert it's recorded into the take, since it runs before the capture.
@@ -253,7 +260,8 @@ class EngineHost {
     std::string sampleInfo(int rack, int slot) const;
     const char *mountedMachine(int rack) const;
     // Resolves a parameter name for a unit; -1 if unknown. UI thread.
-    int paramIndex(const std::string &machineType, const std::string &unit, const std::string &name) const;
+    int paramIndex(const std::string &machineType, const std::string &unit, const std::string &name,
+                   int deck = 0) const;
 
     // --- Offline render ---------------------------------------------------------
     /** One file of a render: the master mix, or one rack on its own. */
@@ -302,33 +310,41 @@ class EngineHost {
                   int quantise = 0);
 
     // --- Transport -----------------------------------------------------------
-    void transportPlay(int sceneIdx);
-    void transportStop();
-    void transportRewind();
-    bool isPlaying() const;
-    void setLoopScene(bool on);
-    void setLoopSong(bool on);
+    // Each deck has its own song transport. Deck 0's is also the set's: the
+    // count-in, recording, sync and MIDI clock go through it. Another deck's
+    // play joins the running clock, or starts it from the top if nothing
+    // else plays.
+    void transportPlay(int sceneIdx, int deck = 0);
+    void transportStop(int deck = 0);
+    void transportRewind(int deck = 0);
+    bool isPlaying(int deck = 0) const;
+    void setLoopScene(bool on, int deck = 0);
+    void setLoopSong(bool on, int deck = 0);
     void setRecordArmed(bool on);
-    void setStopAtEnd(bool on);
-    bool isStopAtEndArmed() const;
-    void queueScene(int idx);
-    int queuedScene() const;
+    void setStopAtEnd(bool on, int deck = 0);
+    bool isStopAtEndArmed(int deck = 0) const;
+    void queueScene(int idx, int deck = 0);
+    int queuedScene(int deck = 0) const;
     bool isRecordArmed() const;
     void setTempo(float bpm);
     float tempo() const;
-    int64_t positionPacked() const;
+    int64_t positionPacked(int deck = 0) const;
+    /** The set's crossfader, 0 deck 0 to 1 deck 1; 0.5 has both at unity. */
+    void setCrossfader(float x);
+    float crossfader() const;
 
     // Clip mode: the grid as a launcher instead of an arranger.
-    void setLauncher(bool on);
+    void setLauncher(bool on, int deck = 0);
     /** Whether Fill trigs play. Set while the Fill button is held. */
-    void setFill(bool on);
-    void setLaunchQuantise(int32_t ticks);
+    void setFill(bool on, int deck = 0);
+    void setLaunchQuantise(int32_t ticks, int deck = 0);
     void launchClip(int32_t rack, int64_t sceneId);
     /** Clip mode: starts a scene's clips and stops every other track on the same tick. */
-    void launchScene(int64_t sceneId);
-    void stopAllClips();
+    void launchScene(int64_t sceneId, int deck = 0);
+    void stopAllClips(int deck = 0);
     void cancelLaunch(int32_t rack);
-    void launchStates(int64_t *out, int32_t count) const;
+    /** One deck's tracks, kRackCount at most. */
+    void launchStates(int64_t *out, int32_t count, int deck = 0) const;
 
     // MIDI out: the queue the audio thread fills, and the anchor that turns
     // a frame into a time Android can schedule.
@@ -336,8 +352,10 @@ class EngineHost {
     int drainMidiOut(int64_t *out, int maxEvents);
     bool audioAnchor(int64_t &frame, int64_t &nanos, int32_t &sampleRate) const;
     void setExternalSync(bool on);
-    /** A track's tuning: 128 ratios to equal temperament, or null for none. */
+    /** A track's tuning: 128 ratios to equal temperament, or null for none. -1 is deck 0's song tuning. */
     void setTuning(int rack, const float *ratios);
+    /** A deck's song tuning, for its group, master and send inserts. */
+    void setSongTuning(const float *ratios, int deck);
     /**
      * A rack's macro knob names, eight lines joined by newlines. Kept for
      * whoever shows the knobs (the norns reads them); no sound depends on it.
@@ -403,7 +421,8 @@ class EngineHost {
     bool snapshotSetLane(int64_t handle, int rack, int scene, const std::string &machineType,
                          const std::string &unit, const std::string &name, bool linear,
                          const float *points, int pointCount);
-    bool snapshotCommit(int64_t handle);
+    /** Hands the snapshot to [deck]'s scheduler. A bad deck abandons it. */
+    bool snapshotCommit(int64_t handle, int deck = 0);
     void snapshotAbandon(int64_t handle);
 
     /**
@@ -465,7 +484,7 @@ class EngineHost {
     // --- Freeze ---------------------------------------------------------
   private:
     mutable std::mutex macroNamesLock_;
-    std::string macroNames_[16];
+    std::string macroNames_[kEngineRacks];
     bool renderTargets(const std::vector<RenderTarget> &targets, float tailSeconds, AudioFormat format,
                        int32_t bits, std::string &error, int32_t startScene, float maxSeconds,
                        dsp::Loudness *measure = nullptr);
@@ -577,12 +596,12 @@ class EngineHost {
     int64_t lateCallbacks() const;
     int64_t stalledCallbacks() const;
     int32_t callbackBudgetUs() const;
-    float peakLevel() const;
+    float peakLevel(int deck = 0) const;
     /** Momentary, short-term and integrated LUFS and true peak dBTP; see MasterBus::readLoudness. */
-    void loudness(float *out4);
-    void resetLoudness();
+    void loudness(float *out4, int deck = 0);
+    void resetLoudness(int deck = 0);
     float rackPeak(int rack) const;
-    float masterFade() const;
+    float masterFade(int deck = 0) const;
     // --- Audio in -------------------------------------------------------
     /** [deviceId] from the platform's list, or 0 for the default. */
     bool startInput(int32_t deviceId = 0);
@@ -603,7 +622,7 @@ class EngineHost {
     void setInputGain(float gain);
     void setMonitorLevel(float level);
     /** Sixteenths (0) or eighths (1): which pair the swing bends. */
-    void setSwingUnit(int32_t unit);
+    void setSwingUnit(int32_t unit, int deck = 0);
     /**
      * The tuner, on while the record window shows it. `tunerHz` runs the
      * analysis on the calling thread. Never call it from the audio thread.
@@ -701,21 +720,21 @@ class EngineHost {
 
     // What each slot was last mounted with, by the name the mount took; "" when empty. Any thread but audio.
     const char *mountedModifier(int rack, int slot) const;
-    const char *mountedSend(int slot) const;
-    const char *mountedMasterInsert(int slot) const;
-    const char *mountedGroupInsert(int group, int slot) const;
+    const char *mountedSend(int slot, int deck = 0) const;
+    const char *mountedMasterInsert(int slot, int deck = 0) const;
+    const char *mountedGroupInsert(int group, int slot, int deck = 0) const;
     /** Like paramNormalized, for send [slot]'s effect: 0..1, bypass 0 or 1, or -1. UI thread. */
-    float sendParamNormalized(int slot, const std::string &name) const;
+    float sendParamNormalized(int slot, const std::string &name, int deck = 0) const;
     /**
      * The master section's parameter [name] ("volume", "limiteron", "limiterdrive", the click, the
      * group strips...) as setParam's unit "master" takes it: 0..1, or -1. UI thread.
      */
-    float masterParamNormalized(const std::string &name) const;
+    float masterParamNormalized(const std::string &name, int deck = 0) const;
     /** Like sendParamNormalized, for master insert [slot]'s effect: 0..1, bypass 0 or 1, or -1. UI thread. */
-    float masterInsertParamNormalized(int slot, const std::string &name) const;
-    bool loopSong() const;
+    float masterInsertParamNormalized(int slot, const std::string &name, int deck = 0) const;
+    bool loopSong(int deck = 0) const;
     /** 1 for eighths, 0 for sixteenths, as setSwingUnit takes it. */
-    int32_t swingUnit() const;
+    int32_t swingUnit(int deck = 0) const;
     /**
      * Bytes of decoded audio [rack] holds: its machine's samples, takes,
      * SoundFont, voice or reel (resident sources only) and its frozen clips.
@@ -756,17 +775,17 @@ class EngineHost {
     bool running = false;
     /** The cores setting, kept so a restart of the stream keeps it. */
     int32_t coresWanted = 0;
-    std::string mountedType[16];
+    std::string mountedType[kEngineRacks];
     // The type last queued per rack, ahead of the audio thread; object mounts are stamped with it.
-    const char *queuedType[16] = {};
+    const char *queuedType[kEngineRacks] = {};
     std::atomic<bool> rendering{false}, renderCancel{false};
     // The zone, read on the MIDI thread and written from the UI.
     std::atomic<int> mpeZoneKind{0};
     std::atomic<int> mpeZoneMembers{15};
     std::atomic<float> renderSeconds{0.0f}, renderPeak{0.0f};
-    std::string mountedEffectType[kRackCount][kEffectSlots];
+    std::string mountedEffectType[kEngineRacks][kEffectSlots];
     /** The formula last loaded into each insert, kept for rackPatch. Cleared when the slot is mounted again. */
-    std::string effectFormula_[kRackCount][kEffectSlots];
+    std::string effectFormula_[kEngineRacks][kEffectSlots];
     // Each Venue slot's impulse as read and normalised, by (rack, unit), for
     // building again with another shape.
     struct ImpulseSource {
@@ -776,20 +795,21 @@ class EngineHost {
     mutable std::mutex impulseMtx_;
     std::map<std::pair<int, int>, ImpulseSource> impulses_;
     /** The impulse path last loaded into each track insert, kept for rackPatch. Cleared when the slot is mounted again. Under impulseMtx_. */
-    std::string effectImpulse_[kRackCount][kEffectSlots];
+    std::string effectImpulse_[kEngineRacks][kEffectSlots];
     /** The last machine and inserts queued per rack, to tell when the audio thread has them. Never dereferenced. */
-    const void *queuedMachine_[16] = {};
-    const void *queuedEffect_[kRackCount][kEffectSlots] = {};
+    const void *queuedMachine_[kEngineRacks] = {};
+    const void *queuedEffect_[kEngineRacks][kEffectSlots] = {};
     /** Whether the audio thread has the rack's last queued machine and inserts. */
     bool mountsLanded(int rack) const;
     /** What is on each send bus, for resolving its parameters by name. */
-    std::string mountedSendType[2];
-    std::string mountedMasterInsertType[2];
-    std::string mountedGroupInsertType[4][2];
+    std::string mountedSendType[kDeckCount][2];
+    std::string mountedMasterInsertType[kDeckCount][2];
+    std::string mountedGroupInsertType[kDeckCount][4][2];
     /** What is on each input slot, for resolving its parameters by name. */
     std::string mountedInputType[2];
-    std::string mountedModifierType[16][kInputModSlots];
-    std::unordered_map<int64_t, std::shared_ptr<const seq::Clip>> clipCache;
+    std::string mountedModifierType[kEngineRacks][kInputModSlots];
+    /** Each deck's clips from its last snapshot, by rev, for snapshotSetClipCached. */
+    std::unordered_map<int64_t, std::shared_ptr<const seq::Clip>> clipCache[kDeckCount];
 };
 
 } // namespace acidulous

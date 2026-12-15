@@ -7,6 +7,10 @@ namespace acidulous {
 constexpr int32_t kSampleRate = 48000; // Oboe resamples if the device disagrees
 constexpr int32_t kBlockFrames = 64;   // one render block; the sequencer's event resolution
 constexpr int32_t kRackCount = 16;     // one per MIDI channel; a 4x4 picker
+// Two songs loaded at once for a live set. Each deck has kRackCount racks, so
+// the engine has kEngineRacks, numbered deck * kRackCount + track.
+constexpr int32_t kDeckCount = 2;
+constexpr int32_t kEngineRacks = kDeckCount * kRackCount;
 constexpr int32_t kPPQN = 240;         // ticks per quarter note
 constexpr int32_t kEffectSlots = 4;    // per rack
 // A patch brings at most this many inserts, and they go in the first slots.

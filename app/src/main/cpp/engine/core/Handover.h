@@ -29,6 +29,12 @@ struct Mount {
     void (*deleter)(void *) = nullptr;
     // Object mounts: the machine type the object was built for; refused if the rack now holds another.
     const char *machineType = nullptr;
+    /**
+     * The deck for the song-level kinds (Song, Send, MasterInsert,
+     * GroupInsert, and EffectObject on one of those). A track's rack is
+     * already an engine rack, deck * kRackCount + track.
+     */
+    int32_t deck = 0;
 };
 
 struct Retire {

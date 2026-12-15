@@ -11,17 +11,75 @@ namespace acidulous {
 
 Engine::Engine() {
     clock.setSampleRate(kSampleRate);
-    scheduler.bind(racks, kRackCount, &clock, &transport);
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        Deck &deck = decks[d];
+        deck.racks = racks + d * kRackCount;
+        deck.scheduler.bind(deck.racks, kRackCount, &clock, &deck.transport);
+        // Deck 0 leads the tempo until another deck plays alone.
+        deck.scheduler.setTempoLead(d == 0);
+        deck.live = d == 0;
+        deck.quietBlocks = d == 0 ? 0 : kQuietBlocks;
+        for (int32_t r = 0; r < kRackCount; ++r) deck.racks[r].performSink = &deck.master.perform.params();
+    }
     // Every rack reports what leaves its modifier chain, so a recording keeps
     // what was heard rather than what was pressed.
-    for (int32_t r = 0; r < kRackCount; ++r) racks[r].setModifiedNoteSink(this);
-    for (int32_t r = 0; r < kRackCount; ++r) racks[r].performSink = &master.perform.params();
+    for (int32_t r = 0; r < kEngineRacks; ++r) racks[r].setModifiedNoteSink(this);
+}
+
+void Engine::crossfadeGains(float x, float &gain0, float &gain1) {
+    x = x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);
+    // Equal power with a flat top: sqrt 2 times cos and sin of a quarter
+    // turn, held at 1 from the centre to each deck's own end.
+    const float turn = x * 1.57079633f;
+    gain0 = x <= 0.5f ? 1.0f : 1.41421356f * std::cos(turn);
+    gain1 = x >= 0.5f ? 1.0f : 1.41421356f * std::sin(turn);
+}
+
+void Engine::updateTempoLead() {
+    int32_t lead = 0;
+    if (!playing) {
+        for (int32_t d = 1; d < kDeckCount; ++d) {
+            if (decks[d].playing) { lead = d; break; }
+        }
+    }
+    // Only deck 0's transport knows about an external clock.
+    const bool external = transport.externalSync();
+    for (int32_t d = 0; d < kDeckCount; ++d) decks[d].scheduler.setTempoLead(d == lead && (d == 0 || !external));
+}
+
+void Engine::startDeck(int32_t d, int32_t scene) {
+    Deck &deck = decks[d];
+    bool others = false;
+    for (int32_t o = 0; o < kDeckCount; ++o) others = others || (o != d && deckPlaying(o));
+    deck.playing = true;
+    updateTempoLead();
+    // Alone, it starts the clock from the top as deck 0's play does; with
+    // another deck playing it joins the clock where it is.
+    if (!others) clock.reset();
+    deck.modTransport.started = true;
+    if (deck.transport.takeContinued()) {
+        deck.scheduler.resume();
+    } else {
+        deck.scheduler.start(scene);
+    }
+}
+
+void Engine::stopDeck(int32_t d) {
+    Deck &deck = decks[d];
+    deck.playing = false;
+    deck.scheduler.allNotesOff();
+    deck.scheduler.stopLauncher();
+    deck.transport.clearLaunchRequests();
+    deck.master.perform.release();
+    for (int32_t r = 0; r < kRackCount; ++r) pendingParams[d * kRackCount + r].waiting = false;
+    if (!deck.transport.launcherMode()) deck.scheduler.start(0);
+    updateTempoLead();
 }
 
 Engine::~Engine() { stop(); }
 
 void Engine::start() {
-    master.prepare(kSampleRate);
+    for (Deck &deck : decks) deck.master.prepare(kSampleRate);
     retirer.start();
 }
 void Engine::stop() { retirer.stop(); }
@@ -49,7 +107,7 @@ void Engine::runInputChain() {
     for (int32_t s = 0; s < kInputSlots; ++s) {
         if (inputFx[s] == nullptr) continue;
         inputFx[s]->setTransport(inputMod);
-        if (inputFx[s]->modActive()) inputFx[s]->setModKey(modKeyFor(inputFx[s]->modKeyTrack(), true), 240u + s, inputMod);
+        if (inputFx[s]->modActive()) inputFx[s]->setModKey(modKeyFor(0, inputFx[s]->modKeyTrack(), true), 240u + s, inputMod);
         inputFx[s]->block(clock.blockStart(), clock.blockEnd(), clock.bpm());
         inputFx[s]->setTuning(songTuning());
         stereo = inputFx[s]->run(L, R, kBlockFrames, stereo);
@@ -79,7 +137,7 @@ void Engine::renderBlock(const float *in, float *out) {
     // An export or freeze runs its frames faster than real time, so the host's
     // beat means nothing to it: the song's tempo rules, and play starts at once.
     hostAside = EngineSettings::get().offlineRender.load(std::memory_order_relaxed);
-    transport.setHostAside(hostAside);
+    for (Deck &deck : decks) deck.transport.setHostAside(hostAside);
     if (hostAside) {
         hostHeld = true;
         hostHeldStamp = hostTimebase.stamp();
@@ -89,7 +147,7 @@ void Engine::renderBlock(const float *in, float *out) {
     // input and the sequencer run, rather than after.
     {
         int32_t lastTotal = 0;
-        for (int32_t r = 0; r < kRackCount; ++r) lastTotal += lastRackUs[r];
+        for (int32_t r = 0; r < kEngineRacks; ++r) lastTotal += lastRackUs[r];
         if (lastTotal >= wakeFloorUs) pool.wakeEarly();
     }
 
@@ -113,18 +171,22 @@ void Engine::renderBlock(const float *in, float *out) {
 
     // Panic first, so the next thing out of the engine is silence.
     if (panicFlag.exchange(false, std::memory_order_acq_rel)) {
-        transport.stopFromAudioThread();
         playing = false;
         startPending = false;
-        scheduler.allNotesOff();
-        // Reset the clip players' pass count and free-roll seed. A render
-        // panics first, so this is where "from the beginning" happens.
-        scheduler.resetClipPlayers();
+        for (Deck &deck : decks) {
+            deck.transport.stopFromAudioThread();
+            deck.playing = false;
+            deck.scheduler.allNotesOff();
+            // Reset the clip players' pass count and free-roll seed. A render
+            // panics first, so this is where "from the beginning" happens.
+            deck.scheduler.resetClipPlayers();
+        }
+        updateTempoLead();
         // Panic means silence, so stop any audition and room tone or sweep too.
         audition.stop();
         roomSweep.cancel();
         for (auto &n : mpeChannelNote) n = -1;
-        for (int32_t r = 0; r < kRackCount; ++r) {
+        for (int32_t r = 0; r < kEngineRacks; ++r) {
             racks[r].allNotesOff();
             // The taps too, so a keyed mod or a sidechain on the first block
             // after hears silence rather than what played before.
@@ -151,13 +213,17 @@ void Engine::renderBlock(const float *in, float *out) {
                 if (InputMod *e = racks[r].currentInputMod(s)) e->reset();
             }
         }
-        master.panic();
+        for (Deck &deck : decks) deck.master.panic();
     }
 
     // Transport: apply a play/stop the UI asked for, only between blocks.
+    // Another deck is playing on the clock, so deck 0 joins it rather than
+    // starting it from the top. False with one song loaded.
+    bool othersPlaying = false;
+    for (int32_t d = 1; d < kDeckCount; ++d) othersPlaying = othersPlaying || decks[d].playing;
     if (transport.applyRequests()) {
         if (transport.isPlaying()) {
-            clock.reset();
+            if (!othersPlaying) clock.reset();
             playedFrames = 0;
             // A count-in is some bars of clicks before the song moves. The
             // clock runs through them (it counts the clicks) but the scheduler
@@ -202,7 +268,7 @@ void Engine::renderBlock(const float *in, float *out) {
             // song would keep looping a beat in silence.
             master.perform.release();
             // And any mute waiting for a bar that won't come now.
-            for (PendingParam &waiting : pendingParams) waiting.waiting = false;
+            for (int32_t r = 0; r < kRackCount; ++r) pendingParams[r].waiting = false;
             noteStart = false;
             passEnd = -1;
             // Stop goes back to the start of the song. There's no separate
@@ -212,11 +278,12 @@ void Engine::renderBlock(const float *in, float *out) {
             // start to go back to, and stopping there has its own two-step
             // behaviour.
             if (!transport.launcherMode()) {
-                clock.reset();
+                if (!othersPlaying) clock.reset();
                 scheduler.start(0);
             }
         }
         playing = transport.isPlaying();
+        updateTempoLead();
         emitTransport(playing);
     }
     // Counting in. The clock is advanced by hand here because the
@@ -237,7 +304,7 @@ void Engine::renderBlock(const float *in, float *out) {
     // the readout shows it. Before the start below, so a play in the same
     // block starts from there.
     if (transport.takeRewind()) {
-        clock.reset();
+        if (!othersPlaying) clock.reset();
         scheduler.start(0);
     }
 
@@ -257,14 +324,30 @@ void Engine::renderBlock(const float *in, float *out) {
         startPending = false;
     }
 
+    // The other decks' play and stop, after deck 0's so a play on every deck
+    // in one block starts them all on the same tick. No count-in or Link wait:
+    // those are the set's, on deck 0.
+    for (int32_t d = 1; d < kDeckCount; ++d) {
+        Deck &deck = decks[d];
+        deck.modTransport.started = false;
+        if (deck.transport.applyRequests()) {
+            if (deck.transport.isPlaying()) {
+                startDeck(d, deck.transport.requestedStartScene());
+            } else {
+                stopDeck(d);
+            }
+        }
+        if (deck.transport.takeRewind() && !deck.playing) deck.scheduler.start(0);
+    }
+
     drainClockIn();
     followExternal();
     followTimebase();
 
     if (racks[0].midiOutBound() == false) {
-        for (int32_t r = 0; r < kRackCount; ++r) racks[r].bindMidiOut(&midiOut, r);
+        for (int32_t r = 0; r < kEngineRacks; ++r) racks[r].bindMidiOut(&midiOut, r);
     }
-    for (int32_t r = 0; r < kRackCount; ++r) racks[r].updateMidiOut(framesRendered);
+    for (int32_t r = 0; r < kEngineRacks; ++r) racks[r].updateMidiOut(framesRendered);
 
     clock.advance(kBlockFrames);
     // Mounts before parameters. The UI queues a unit and then its values, so
@@ -276,41 +359,70 @@ void Engine::renderBlock(const float *in, float *out) {
     drainMidi();
     drainParams();
 
+    // Which decks take part this block. Deck 0 always does. Another is
+    // rendered while a machine is on it or its tails ring, and sequenced
+    // while it plays too, so an empty deck costs nothing.
+    bool sequenced[kDeckCount];
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        Deck &deck = decks[d];
+        if (d > 0) {
+            bool any = false;
+            for (int32_t r = 0; r < kRackCount && !any; ++r) any = deck.racks[r].isActive();
+            if (any) deck.quietBlocks = 0;
+            deck.live = any || deck.quietBlocks < kQuietBlocks;
+        }
+        sequenced[d] = deck.live || deck.playing || d == 0;
+    }
+
     // Does any rack play frozen audio? Decided before the scheduler fires,
     // since a frozen rack gets no notes.
-    {
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (!sequenced[d]) continue;
+        Deck &deck = decks[d];
+        seq::SceneScheduler &sched = deck.scheduler;
+        const bool on = deckPlaying(d);
         // The song is moving: not counting in and not waiting on Link's
         // downbeat. A start found by followTimebase() above is taken at the
         // top of the next block, so it rolls from there with the scheduler.
-        const bool rolling = playing && countInFrames <= 0.0 && !linkWaiting && !startPending;
+        // Only deck 0 counts in or waits.
+        const bool rolling = d == 0 ? playing && countInFrames <= 0.0 && !linkWaiting && !startPending : on;
         // Where this block starts in the bar, as the metronome counts it: from
         // the transport's zero in clip mode, from the scene's start otherwise.
-        const bool launching = scheduler.launcherActive();
-        const int32_t ticksPerBar = std::max<int32_t>(1, launching ? scheduler.songTicksPerBar() : scheduler.barTicks());
-        const int64_t barFrom = launching ? clock.blockStart() : scheduler.currentTickInIteration();
+        const bool launching = sched.launcherActive();
+        const int32_t ticksPerBar = std::max<int32_t>(1, launching ? sched.songTicksPerBar() : sched.barTicks());
+        const int64_t barFrom = launching ? clock.blockStart() : sched.currentTickInIteration();
         const int64_t tickInBar = ((barFrom % ticksPerBar) + ticksPerBar) % ticksPerBar;
-        const int64_t pair = swingPair.load(std::memory_order_relaxed);
-        modTransport.rolling = rolling;
-        modTransport.swingPair = pair;
+        const int64_t pair = deck.swingPair.load(std::memory_order_relaxed);
+        deck.modTransport.rolling = rolling;
+        deck.modTransport.swingPair = pair;
+        const double countInTicks =
+            d == 0 && countInAtStart > 0.0 && countInPerTick > 0.0 ? countInAtStart / countInPerTick : 0.0;
         // Per rack, because in clip mode racks can be on different scenes
         // and frozen audio is stored per track and scene.
         for (int32_t r = 0; r < kRackCount; ++r) {
-            racks[r].updateFrozen(scheduler.rackSceneId(r), clock.bpm(), playing, clock.isRamping());
+            Rack &rack = deck.racks[r];
+            rack.updateFrozen(sched.rackSceneId(r), clock.bpm(), on, clock.isRamping());
             // And tell the machine, for machines that play the arrangement
             // rather than notes.
-            racks[r].updateScene(scheduler.rackSceneId(r), scheduler.rackCycleTick(r), playing, rolling,
-                                  clock.blockStart(), tickInBar, ticksPerBar, pair,
-                                  countInAtStart > 0.0 && countInPerTick > 0.0 ? countInAtStart / countInPerTick : 0.0);
+            rack.updateScene(sched.rackSceneId(r), sched.rackCycleTick(r), on, rolling,
+                             clock.blockStart(), tickInBar, ticksPerBar, pair, countInTicks);
             // Both from before the scheduler moves on: the offset is still the
             // one the last block ended on, as the cycle tick is.
-            clipStartTick[r] = clock.blockStart() + modTransport.songOffset - scheduler.rackCycleTick(r);
+            clipStartTick[d * kRackCount + r] = clock.blockStart() + deck.modTransport.songOffset - sched.rackCycleTick(r);
         }
     }
 
-    // Where in the scene this block starts, before the scheduler moves on.
-    const int64_t tickStart = scheduler.currentTickInIteration();
-    const seq::SceneInfo *sceneBefore = scheduler.currentSceneInfo();
-    const int32_t repeatBefore = scheduler.currentRepeat();
+    // Where in the scene each deck's block starts, before the scheduler moves on.
+    int64_t tickStarts[kDeckCount];
+    const seq::SceneInfo *scenesBefore[kDeckCount];
+    int32_t repeatsBefore[kDeckCount];
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        tickStarts[d] = decks[d].scheduler.currentTickInIteration();
+        scenesBefore[d] = decks[d].scheduler.currentSceneInfo();
+        repeatsBefore[d] = decks[d].scheduler.currentRepeat();
+    }
+    const int64_t tickStart = tickStarts[0];
+    const seq::SceneInfo *sceneBefore = scenesBefore[0];
 
     // While counting in, the transport is playing (the clock runs and
     // counts the clicks) but the scheduler mustn't, or the song would
@@ -320,16 +432,35 @@ void Engine::renderBlock(const float *in, float *out) {
     // borrows the limiter's headroom for them.
     master.setCountingIn(counting);
     // What the scheduler sends each rack is queued for the rack's own job.
-    for (int32_t r = 0; r < kRackCount; ++r) racks[r].queue();
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (!sequenced[d]) continue;
+        for (int32_t r = 0; r < kRackCount; ++r) decks[d].racks[r].queue();
+    }
     if (playing && !counting) {
         scheduler.setSwingPair(swingPair.load(std::memory_order_relaxed));
         if (!scheduler.process(clock.blockStart(), clock.blockEnd())) {
             scheduler.allNotesOff();
             transport.stopFromAudioThread();
             playing = false;
+            updateTempoLead();
         }
     } else if (!counting) {
         scheduler.applyIdleTempo();
+    }
+    for (int32_t d = 1; d < kDeckCount; ++d) {
+        if (!sequenced[d]) continue;
+        Deck &deck = decks[d];
+        if (deck.playing) {
+            deck.scheduler.setSwingPair(deck.swingPair.load(std::memory_order_relaxed));
+            if (!deck.scheduler.process(clock.blockStart(), clock.blockEnd())) {
+                deck.scheduler.allNotesOff();
+                deck.transport.stopFromAudioThread();
+                deck.playing = false;
+                updateTempoLead();
+            }
+        } else {
+            deck.scheduler.applyIdleTempo();
+        }
     }
     // The inserts' mods follow the song's position, from where the scheduler
     // ended this block, so a loop or a scene jump inside it lands on the
@@ -347,6 +478,17 @@ void Engine::renderBlock(const float *in, float *out) {
         }
     } else if (startedInLauncher) {
         modTransport.songOffset = 0;
+    }
+    // The same for the other decks, which have no count-in or Link wait.
+    for (int32_t d = 1; d < kDeckCount; ++d) {
+        Deck &deck = decks[d];
+        if (!sequenced[d]) continue;
+        if (!deck.scheduler.launcherActive() && !deck.transport.launcherMode()) {
+            deck.modTransport.songOffset = deck.playing ? deck.scheduler.songTickOffset()
+                                                        : deck.scheduler.songTickAtStartOf(deck.transport.requestedStartScene());
+        } else if (deck.modTransport.started && deck.transport.launcherMode()) {
+            deck.modTransport.songOffset = 0;
+        }
     }
 
     // 24 pulses per quarter note, which at 240 PPQN is exactly every tenth
@@ -410,24 +552,30 @@ void Engine::renderBlock(const float *in, float *out) {
     }
 
     // Scene fades: in over the first bar of the first pass, out over the last
-    // bar of the last pass. Worked out from the position each block.
-    float fade = 1.0f;
-    if (playing && sceneBefore != nullptr && !scheduler.launcherActive()) {
-        const int64_t tpb = sceneBefore->ticksPerBar;
-        const int64_t iterLen = sceneBefore->iterationTicks();
-        if (sceneBefore->fadeIn && repeatBefore == 0 && tickStart < tpb) {
-            fade = static_cast<float>(tickStart) / static_cast<float>(tpb);
-        } else if (sceneBefore->fadeOut && repeatBefore == sceneBefore->repeat - 1 && tickStart >= iterLen - tpb) {
-            fade = static_cast<float>(iterLen - tickStart) / static_cast<float>(tpb);
+    // bar of the last pass. Worked out from each deck's position each block.
+    float fades[kDeckCount];
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        float &fade = fades[d];
+        fade = 1.0f;
+        const seq::SceneInfo *sc = scenesBefore[d];
+        const int64_t at = tickStarts[d];
+        if (deckPlaying(d) && sc != nullptr && !decks[d].scheduler.launcherActive()) {
+            const int64_t tpb = sc->ticksPerBar;
+            const int64_t iterLen = sc->iterationTicks();
+            if (sc->fadeIn && repeatsBefore[d] == 0 && at < tpb) {
+                fade = static_cast<float>(at) / static_cast<float>(tpb);
+            } else if (sc->fadeOut && repeatsBefore[d] == sc->repeat - 1 && at >= iterLen - tpb) {
+                fade = static_cast<float>(iterLen - at) / static_cast<float>(tpb);
+            }
         }
     }
 
     const auto tSeq = std::chrono::steady_clock::now();
 
-    // Render the racks, then the master.
+    // Render the racks, then the masters.
     int32_t *rackUsThisBlock = blockRackUs;
     bool *rackFrozenThisBlock = blockRackFrozen;
-    for (int32_t r = 0; r < kRackCount; ++r) {
+    for (int32_t r = 0; r < kEngineRacks; ++r) {
         blockRackUs[r] = 0;
         blockRackFrozen[r] = false;
     }
@@ -435,32 +583,43 @@ void Engine::renderBlock(const float *in, float *out) {
     // listens to another is rendered after it, so the duck lands in the same
     // block as the kick. Worked out every block because a sidechain is a
     // parameter and can be automated. If two racks listen to each other, the
-    // lower-numbered one goes first and hears the other a block late.
-    int32_t order[kRackCount];
-    sidechainOrder(order);
-    for (int32_t n = 0; n < kRackCount; ++n) renderPlace[order[n]] = n;
+    // lower-numbered one goes first and hears the other a block late. A
+    // rack only listens within its own deck.
+    int32_t order[kEngineRacks];
+    int32_t ordered = 0;
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (!decks[d].live) continue;
+        sidechainOrder(d, order + ordered);
+        for (int32_t n = 0; n < kRackCount; ++n) renderPlace[order[ordered + n]] = n;
+        ordered += kRackCount;
+    }
     // Last block's taps, for a listener that renders before its source.
-    for (int32_t r = 0; r < kRackCount; ++r) std::memcpy(racks[r].keyPrev, racks[r].keyBuf, sizeof(racks[r].keyBuf));
+    for (int32_t n = 0; n < ordered; ++n) {
+        Rack &rack = racks[order[n]];
+        std::memcpy(rack.keyPrev, rack.keyBuf, sizeof(rack.keyBuf));
+    }
     // Each playing rack is a job. One that listens to a rack rendering before
     // it waits for that rack; one that renders after hears last block's key
     // and waits for nothing. On the workers, the audio thread works too.
-    int32_t jobOf[kRackCount];
+    int32_t jobOf[kEngineRacks];
+    for (int32_t &j : jobOf) j = -1;
     int32_t jobs = 0;
-    for (int32_t n = 0; n < kRackCount; ++n) {
+    for (int32_t n = 0; n < ordered; ++n) {
         const int32_t r = order[n];
-        jobOf[r] = -1;
         if (racks[r].isActive()) {
             jobOf[r] = jobs;
             jobRack[jobs++] = r;
         }
     }
-    uint32_t needs[kRackCount]{};
-    int32_t pick[kRackCount];
+    uint32_t needs[kEngineRacks]{};
+    int32_t pick[kEngineRacks];
     for (int32_t j = 0; j < jobs; ++j) {
         const int32_t r = jobRack[j];
-        const auto need = [&](int32_t source) {
-            if (source >= 0 && source < kRackCount && source != r && jobOf[source] >= 0 &&
-                renderPlace[source] < renderPlace[r]) {
+        const int32_t base = r / kRackCount * kRackCount;
+        const auto need = [&](int32_t track) {
+            if (track < 0 || track >= kRackCount) return;
+            const int32_t source = base + track;
+            if (source != r && jobOf[source] >= 0 && renderPlace[source] < renderPlace[r]) {
                 needs[j] |= 1u << jobOf[source];
             }
         };
@@ -477,54 +636,51 @@ void Engine::renderBlock(const float *in, float *out) {
         pick[at] = j;
     }
     int32_t lastTotal = 0;
-    for (int32_t r = 0; r < kRackCount; ++r) lastTotal += lastRackUs[r];
+    for (int32_t r = 0; r < kEngineRacks; ++r) lastTotal += lastRackUs[r];
     pool.run(jobs, needs, pick, &Engine::rackJob, this, lastTotal >= wakeFloorUs);
     if (const int32_t waited = pool.lastWaitUs(); waited > workerWaitPeakUs.load(std::memory_order_relaxed)) {
         workerWaitPeakUs.store(waited, std::memory_order_relaxed);
     }
     // What the racks sent out while rendering, in render order.
     for (int32_t j = 0; j < jobs; ++j) racks[jobRack[j]].sendHeld();
-    for (int32_t r = 0; r < kRackCount; ++r) lastRackUs[r] = blockRackUs[r];
+    for (int32_t r = 0; r < kEngineRacks; ++r) lastRackUs[r] = blockRackUs[r];
     // Anything queued for a rack with nothing to render it.
-    for (int32_t r = 0; r < kRackCount; ++r) racks[r].playQueued();
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (!sequenced[d]) continue;
+        for (int32_t r = 0; r < kRackCount; ++r) decks[d].racks[r].playQueued();
+    }
     // Read after the racks, which is where a lane on a rack's output lands.
     settleRouting();
 
     const auto tRacks = std::chrono::steady_clock::now();
 
-    // The same tick range the racks give their inserts, so a tempo-synced
-    // effect behaves the same on a track or a send. Every rack has rendered
-    // by now, so the sends' sidechain keys are always this block's.
-    for (int32_t s = 0; s < kSendSlots; ++s) {
-        if (Effect *e = master.send(s)) {
-            e->setKey(keyFor(e->sidechainRack(), -1));
-            e->setTransport(modTransport);
-            if (e->modActive()) e->setModKey(modKeyFor(e->modKeyTrack()), 210u + s, modTransport);
-        }
+    // Deck 0's master straight into the output, the others into their own
+    // buffers, then the set mix through the crossfader. At the centre both
+    // gains are exactly 1, so deck 0 alone is untouched.
+    renderMaster(0, out, fades[0]);
+    float gain0 = 1.0f, gain1 = 1.0f;
+    crossfadeGains(crossfader.load(std::memory_order_relaxed), gain0, gain1);
+    static_assert(kDeckCount == 2, "the crossfader mixes two decks");
+    if (gain0 != 1.0f) {
+        for (int32_t i = 0; i < kBlockFrames * 2; ++i) out[i] *= gain0;
     }
-    for (int32_t s = 0; s < kMasterInsertSlots; ++s) {
-        if (Effect *e = master.insert(s)) {
-            e->setKey(keyFor(e->sidechainRack(), -1));
-            e->setTransport(modTransport);
-            if (e->modActive()) e->setModKey(modKeyFor(e->modKeyTrack()), 200u + s, modTransport);
+    for (int32_t d = 1; d < kDeckCount; ++d) {
+        Deck &deck = decks[d];
+        if (!deck.live) continue;
+        renderMaster(d, deck.out, fades[d]);
+        float peak = 0.0f;
+        if (gain1 == 1.0f) {
+            for (int32_t i = 0; i < kBlockFrames * 2; ++i) out[i] += deck.out[i];
+        } else {
+            for (int32_t i = 0; i < kBlockFrames * 2; ++i) out[i] += deck.out[i] * gain1;
         }
+        for (int32_t i = 0; i < kBlockFrames * 2; ++i) peak = std::fmax(peak, std::fabs(deck.out[i]));
+        // With no machine left, it keeps rendering until a second of silence
+        // (about -100 dB) says its reverbs and delays are done.
+        bool any = false;
+        for (int32_t r = 0; r < kRackCount && !any; ++r) any = deck.racks[r].isActive();
+        deck.quietBlocks = any || peak > 1e-5f ? 0 : deck.quietBlocks + 1;
     }
-    for (int32_t g = 0; g < kGroupSlots; ++g) {
-        for (int32_t s = 0; s < kGroupInsertSlots; ++s) {
-            if (Effect *e = master.groupInsert(g, s)) {
-                e->setKey(keyFor(e->sidechainRack(), -1));
-                e->setTransport(modTransport);
-                if (e->modActive()) e->setModKey(modKeyFor(e->modKeyTrack()), 220u + g * kGroupInsertSlots + s, modTransport);
-            }
-        }
-    }
-    // Where this block began to a fraction of a tick: the tick at the
-    // block's end minus the frames between the block's start and that tick.
-    master.perform.setTransport(
-        playing, static_cast<double>(clock.blockEnd()) -
-                     clock.frameOffsetOfTick(clock.blockEnd(), kBlockFrames) / clock.samplesPerTickNow());
-    master.setTuning(songTuning());
-    master.process(racks, kRackCount, out, kBlockFrames, clock.bpm(), fade, clock.blockStart(), clock.blockEnd());
 
     const auto tMaster = std::chrono::steady_clock::now();
 
@@ -580,7 +736,7 @@ void Engine::renderBlock(const float *in, float *out) {
         for (int32_t i = 0; i < kBlockFrames * 2; ++i) out[i] += src[i] * monitor;
     }
 
-    transport.publishPosition(scheduler.packedPosition());
+    for (Deck &deck : decks) deck.transport.publishPosition(deck.scheduler.packedPosition());
     if (timing) playedFrames += kBlockFrames;
     transport.publishElapsed(playedFrames * 1000 / kSampleRate);
     framesRendered += kBlockFrames;
@@ -628,7 +784,7 @@ void Engine::renderBlock(const float *in, float *out) {
     keepPeak(phasePeak[static_cast<size_t>(Phase::Racks)], span(tSeq, tRacks));
     keepPeak(phasePeak[static_cast<size_t>(Phase::Master)], span(tRacks, tMaster));
     keepPeak(phasePeak[static_cast<size_t>(Phase::Capture)], span(tMaster, tEnd));
-    for (int32_t r = 0; r < kRackCount; ++r) {
+    for (int32_t r = 0; r < kEngineRacks; ++r) {
         if (rackUsThisBlock[r] > rackPeak[r].load(std::memory_order_relaxed)) {
             rackPeakFrozen[r].store(rackFrozenThisBlock[r], std::memory_order_relaxed);
         }
@@ -649,8 +805,52 @@ void Engine::rackJob(void *engine, int32_t job) {
     e.renderRack(r, &e.blockRackUs[r], &e.blockRackFrozen[r]);
 }
 
+void Engine::renderMaster(int32_t d, float *out, float fade) {
+    Deck &deck = decks[d];
+    MasterBus &bus = deck.master;
+    const ModTransport &mt = deck.modTransport;
+    // The same tick range the racks give their inserts, so a tempo-synced
+    // effect behaves the same on a track or a send. Every rack has rendered
+    // by now, so the sends' sidechain keys are always this block's.
+    for (int32_t s = 0; s < kSendSlots; ++s) {
+        if (Effect *e = bus.send(s)) {
+            e->setKey(keyFor(d, e->sidechainRack(), -1));
+            e->setTransport(mt);
+            if (e->modActive()) e->setModKey(modKeyFor(d, e->modKeyTrack()), 210u + s, mt);
+        }
+    }
+    for (int32_t s = 0; s < kMasterInsertSlots; ++s) {
+        if (Effect *e = bus.insert(s)) {
+            e->setKey(keyFor(d, e->sidechainRack(), -1));
+            e->setTransport(mt);
+            if (e->modActive()) e->setModKey(modKeyFor(d, e->modKeyTrack()), 200u + s, mt);
+        }
+    }
+    for (int32_t g = 0; g < kGroupSlots; ++g) {
+        for (int32_t s = 0; s < kGroupInsertSlots; ++s) {
+            if (Effect *e = bus.groupInsert(g, s)) {
+                e->setKey(keyFor(d, e->sidechainRack(), -1));
+                e->setTransport(mt);
+                if (e->modActive()) e->setModKey(modKeyFor(d, e->modKeyTrack()), 220u + g * kGroupInsertSlots + s, mt);
+            }
+        }
+    }
+    // Where this block began to a fraction of a tick: the tick at the
+    // block's end minus the frames between the block's start and that tick.
+    bus.perform.setTransport(
+        deckPlaying(d), static_cast<double>(clock.blockEnd()) -
+                            clock.frameOffsetOfTick(clock.blockEnd(), kBlockFrames) / clock.samplesPerTickNow());
+    bus.setTuning(deck.songTuning());
+    bus.process(deck.racks, kRackCount, out, kBlockFrames, clock.bpm(), fade, clock.blockStart(), clock.blockEnd());
+}
+
 void Engine::renderRack(int32_t r, int32_t *usOut, bool *frozenOut) {
     Rack &rack = racks[r];
+    // An engine rack: its deck, and its track within the deck's song.
+    const int32_t d = r / kRackCount;
+    const int32_t track = r % kRackCount;
+    const Deck &deck = decks[d];
+    const ModTransport &modTransport = deck.modTransport;
     const auto tRack = std::chrono::steady_clock::now();
     // On a worker, what it sends out waits for the audio thread (sendHeld).
     rack.holdOutgoing();
@@ -665,19 +865,20 @@ void Engine::renderRack(int32_t r, int32_t *usOut, bool *frozenOut) {
     trackTransport.swingFrom = clipStartTick[r];
     for (int32_t s = 0; s < kEffectSlots; ++s) {
         if (Effect *e = rack.currentEffect(s)) {
-            e->setKey(keyFor(e->sidechainRack(), r));
+            e->setKey(keyFor(d, e->sidechainRack(), r));
             e->setTransport(trackTransport);
-            if (e->modActive()) e->setModKey(modKeyFor(e->modKeyTrack()), 1u + r * kEffectSlots + s, trackTransport);
+            // Keyed by the track, so a song sounds the same on either deck.
+            if (e->modActive()) e->setModKey(modKeyFor(d, e->modKeyTrack()), 1u + track * kEffectSlots + s, trackTransport);
         }
     }
     // A machine can listen too: Diction mouthing another track's sound.
     if (Machine *m = rack.currentMachine()) {
-        m->setKey(keyFor(m->sidechainRack(), r));
+        m->setKey(keyFor(d, m->sidechainRack(), r));
         // The clock has already moved past this block, so back by a block for where it starts.
         m->onSongTick(clock.phase() - kBlockFrames / clock.samplesPerTickNow() + static_cast<double>(modTransport.songOffset));
     }
     if (rack.frozenActive()) {
-        rack.syncFrozen(scheduler.rackTick(r), clock.bpm());
+        rack.syncFrozen(deck.scheduler.rackTick(track), clock.bpm());
     } else {
         rack.onBlock(clock.blockStart(), clock.blockEnd(), clock.bpm());
     }
@@ -691,30 +892,37 @@ void Engine::renderRack(int32_t r, int32_t *usOut, bool *frozenOut) {
 
 void Engine::settleRouting() {
     // output 1..4 is a mixer group, anything else is the master.
-    for (int32_t r = 0; r < kRackCount; ++r) {
+    for (int32_t r = 0; r < kEngineRacks; ++r) {
         Rack &rack = racks[r];
         const int32_t g = rack.outputRequested();
         rack.routedTo = rack.isActive() && g >= 0 && g < kGroupSlots ? g : -1;
     }
 }
 
-const float *Engine::keyFor(int32_t source, int32_t self) const {
+const float *Engine::keyFor(int32_t deck, int32_t track, int32_t self) const {
     static const float kSilence[kBlockFrames] = {};
-    if (source < 0 || source >= kRackCount || source == self) return nullptr; // its own input
+    if (track < 0 || track >= kRackCount) return nullptr; // its own input
+    const int32_t source = deck * kRackCount + track;
+    if (source == self) return nullptr;
     if (!racks[source].isActive()) return kSilence;
     return self < 0 || renderPlace[source] < renderPlace[self] ? racks[source].keyBuf : racks[source].keyPrev;
 }
 
-const float *Engine::modKeyFor(int32_t source, bool beforeRacks) const {
+const float *Engine::modKeyFor(int32_t deck, int32_t track, bool beforeRacks) const {
     static const float kSilence[kBlockFrames] = {};
-    if (source < 0 || source >= kRackCount || !racks[source].isActive()) return kSilence;
+    if (track < 0 || track >= kRackCount) return kSilence;
+    const int32_t source = deck * kRackCount + track;
+    if (!racks[source].isActive()) return kSilence;
     // Always last block's. The input chain runs before the racks, when keyBuf
     // still holds it; after that it's keyPrev, copied before any rack renders,
     // so a rack on any core can read it while the source renders this block's.
     return beforeRacks ? racks[source].keyBuf : racks[source].keyPrev;
 }
 
-void Engine::sidechainOrder(int32_t *order) const {
+void Engine::sidechainOrder(int32_t deck, int32_t *order) const {
+    // Worked out on the deck's own tracks, then written as engine racks.
+    const Rack *racks = decks[deck].racks;
+    const int32_t base = deck * kRackCount;
     bool placed[kRackCount] = {};
     const auto ready = [&](int32_t r) {
         const auto waiting = [&](int32_t src) {
@@ -733,7 +941,7 @@ void Engine::sidechainOrder(int32_t *order) const {
         for (int32_t r = 0; r < kRackCount; ++r) {
             if (placed[r] || !ready(r)) continue;
             placed[r] = true;
-            order[n++] = r;
+            order[n++] = base + r;
             progressed = true;
         }
         if (progressed) continue;
@@ -741,14 +949,14 @@ void Engine::sidechainOrder(int32_t *order) const {
         for (int32_t r = 0; r < kRackCount; ++r) {
             if (placed[r]) continue;
             placed[r] = true;
-            order[n++] = r;
+            order[n++] = base + r;
             break;
         }
     }
 }
 
 int32_t Engine::rackPercentileUs(int32_t rack, int32_t perMille) const {
-    if (rack < 0 || rack >= kRackCount) return 0;
+    if (rack < 0 || rack >= kEngineRacks) return 0;
     int64_t total = 0;
     int32_t counts[kCostBuckets];
     for (int32_t i = 0; i < kCostBuckets; ++i) {
@@ -769,7 +977,7 @@ int32_t Engine::rackPercentileUs(int32_t rack, int32_t perMille) const {
 }
 
 void Engine::resetRackCosts() {
-    for (int32_t r = 0; r < kRackCount; ++r) {
+    for (int32_t r = 0; r < kEngineRacks; ++r) {
         for (int32_t i = 0; i < kCostBuckets; ++i) rackHist[r][i].store(0, std::memory_order_relaxed);
     }
 }
@@ -1108,7 +1316,8 @@ void Engine::drainMidi() {
     }
     MidiMessage m;
     while (midiIn.pop(m)) {
-        const int32_t rack = m.status & 0x0f;
+        if (m.deck >= kDeckCount) continue;
+        const int32_t rack = m.deck * kRackCount + (m.status & 0x0f);
         uint8_t status = m.status & 0xf0;
         uint8_t d2 = m.data2;
         if (status == 0x90 && d2 == 0) status = 0x80;
@@ -1211,7 +1420,8 @@ void Engine::onModifiedNote(int32_t rack, uint8_t status, uint8_t d1, uint8_t d2
  */
 void Engine::recordExpression(int32_t rack, uint8_t channel, uint8_t note, uint8_t status, uint8_t d1,
                               uint8_t d2) {
-    if (!recordingNow()) return;
+    // Recording is deck 0's.
+    if (rack >= kRackCount || !recordingNow()) return;
     Expr kind;
     float value;
     switch (status) {
@@ -1255,6 +1465,8 @@ void Engine::recordExpression(int32_t rack, uint8_t channel, uint8_t note, uint8
 void Engine::drainParams() {
     ParamMessage p;
     while (paramsIn.pop(p)) {
+        // The song-level units are on the message's deck.
+        MasterBus &master = decks[p.deck >= 0 && p.deck < kDeckCount ? p.deck : 0].master;
         if (p.unit == Unit::Master) {
             master.params().set(p.index, p.value);
         } else if (p.unit >= Unit::Group1Fx1 && p.unit <= Unit::Group4Fx2) {
@@ -1278,11 +1490,12 @@ void Engine::drainParams() {
             if (fx != nullptr) {
                 fx->setParamAt(p.index, p.value);
             }
-        } else if (p.rack >= 0 && p.rack < kRackCount) {
-            if (p.quantise > 0 && playing) {
+        } else if (p.rack >= 0 && p.rack < kEngineRacks) {
+            const int32_t d = p.rack / kRackCount;
+            if (p.quantise > 0 && deckPlaying(d)) {
                 // Waiting for the rack's next bar line. A newer one replaces it.
                 const int64_t q = p.quantise;
-                const int64_t into = scheduler.rackTick(p.rack) % q;
+                const int64_t into = decks[d].scheduler.rackTick(p.rack % kRackCount) % q;
                 PendingParam &waiting = pendingParams[p.rack];
                 waiting.message = p;
                 waiting.message.quantise = 0;
@@ -1294,7 +1507,7 @@ void Engine::drainParams() {
         }
     }
     // And apply whatever has reached its bar line.
-    for (int32_t r = 0; r < kRackCount; ++r) {
+    for (int32_t r = 0; r < kEngineRacks; ++r) {
         PendingParam &waiting = pendingParams[r];
         if (waiting.waiting && clock.position() >= waiting.due) {
             waiting.waiting = false;
@@ -1305,7 +1518,8 @@ void Engine::drainParams() {
 
 void Engine::applyRackParam(const ParamMessage &p) {
     racks[p.rack].setParam(p.unit, p.index, p.value);
-    if (p.record && recordingNow()) {
+    // Recording is deck 0's.
+    if (p.record && p.rack < kRackCount && recordingNow()) {
         racks[p.rack].touch(p.unit, p.index);
         seq::RecordedEvent ev;
         ev.absTick = clock.position();
@@ -1343,14 +1557,16 @@ void Engine::landMounts() {
     }
 }
 
-Effect *Engine::effectAt(int32_t rack, Unit unit) {
+Effect *Engine::effectAt(int32_t rack, Unit unit, int32_t deck) {
     const int u = static_cast<int>(unit);
+    if (deck < 0 || deck >= kDeckCount) return nullptr;
+    MasterBus &master = decks[deck].master;
     switch (unit) {
     case Unit::Effect1:
     case Unit::Effect2:
     case Unit::Effect3:
     case Unit::Effect4:
-        return rack >= 0 && rack < kRackCount ? racks[rack].currentEffect(trackInsertSlot(unit)) : nullptr;
+        return rack >= 0 && rack < kEngineRacks ? racks[rack].currentEffect(trackInsertSlot(unit)) : nullptr;
     case Unit::Send1:
     case Unit::Send2:
         return master.send(unit == Unit::Send1 ? 0 : 1);
@@ -1371,6 +1587,10 @@ Effect *Engine::effectAt(int32_t rack, Unit unit) {
 }
 
 void Engine::applyMount(const Mount &m) {
+    // The song-level kinds go to the mount's deck. One that names no deck
+    // falls back to deck 0 rather than leaking its object.
+    MasterBus &master = decks[m.deck >= 0 && m.deck < kDeckCount ? m.deck : 0].master;
+    seq::SceneScheduler &scheduler = decks[m.deck >= 0 && m.deck < kDeckCount ? m.deck : 0].scheduler;
     switch (m.kind) {
     case Mount::Kind::Effect:
     case Mount::Kind::Input:
@@ -1384,14 +1604,14 @@ void Engine::applyMount(const Mount &m) {
     }
     switch (m.kind) {
     case Mount::Kind::Machine:
-        if (m.rack >= 0 && m.rack < kRackCount) {
+        if (m.rack >= 0 && m.rack < kEngineRacks) {
             retirer.retire(racks[m.rack].swapMachine(static_cast<Machine *>(m.object)), deleteAs<Machine>);
         } else {
             retirer.retire(m.object, deleteAs<Machine>);
         }
         break;
     case Mount::Kind::Effect:
-        if (m.rack >= 0 && m.rack < kRackCount) {
+        if (m.rack >= 0 && m.rack < kEngineRacks) {
             retirer.retire(racks[m.rack].swapEffect(m.slot, static_cast<Effect *>(m.object)), deleteAs<Effect>);
         } else {
             retirer.retire(m.object, deleteAs<Effect>);
@@ -1419,7 +1639,7 @@ void Engine::applyMount(const Mount &m) {
         retirer.retire(master.swapSend(m.slot, static_cast<Effect *>(m.object)), deleteAs<Effect>);
         break;
     case Mount::Kind::InputMod:
-        if (m.rack >= 0 && m.rack < kRackCount) {
+        if (m.rack >= 0 && m.rack < kEngineRacks) {
             retirer.retire(racks[m.rack].swapInputMod(m.slot, static_cast<InputMod *>(m.object)), deleteAs<InputMod>);
         } else {
             retirer.retire(m.object, deleteAs<InputMod>);
@@ -1427,7 +1647,7 @@ void Engine::applyMount(const Mount &m) {
         break;
     case Mount::Kind::Object: {
         void *back = m.object;
-        Machine *current = (m.rack >= 0 && m.rack < kRackCount) ? racks[m.rack].currentMachine() : nullptr;
+        Machine *current = (m.rack >= 0 && m.rack < kEngineRacks) ? racks[m.rack].currentMachine() : nullptr;
         if (current != nullptr && (m.machineType == nullptr || std::strcmp(current->typeName(), m.machineType) == 0)) {
             back = current->swapObject(m.slot, m.object);
         }
@@ -1435,7 +1655,7 @@ void Engine::applyMount(const Mount &m) {
         break;
     }
     case Mount::Kind::EffectObject: {
-        Effect *target = effectAt(m.rack, static_cast<Unit>(m.slot));
+        Effect *target = effectAt(m.rack, static_cast<Unit>(m.slot), m.deck);
         // Refused if the slot now holds another type of effect.
         if (target != nullptr && m.machineType != nullptr && std::strcmp(target->typeName(), m.machineType) != 0) {
             target = nullptr;
@@ -1445,7 +1665,7 @@ void Engine::applyMount(const Mount &m) {
         break;
     }
     case Mount::Kind::Frozen: {
-        if (m.rack >= 0 && m.rack < kRackCount) {
+        if (m.rack >= 0 && m.rack < kEngineRacks) {
             const FrozenSet *old = racks[m.rack].swapFrozen(static_cast<const FrozenSet *>(m.object));
             retirer.retire(const_cast<FrozenSet *>(old), deleteAs<FrozenSet>);
         } else if (m.deleter != nullptr) {

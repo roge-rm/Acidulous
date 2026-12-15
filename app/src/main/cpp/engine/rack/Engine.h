@@ -57,9 +57,7 @@ class Engine : public Rack::ModifiedNoteSink {
      */
     [[nodiscard]] Retirer::ReadGuard readLive() { return Retirer::ReadGuard(retirer); }
 
-    seq::Transport transport;
     seq::TickClock clock;
-    seq::SceneScheduler scheduler;
     seq::RecordQueue recordQueue;
     /** Notes and clock going to hardware. Drained by the MIDI sender. */
     MidiOutQueue midiOut;
@@ -85,8 +83,82 @@ class Engine : public Rack::ModifiedNoteSink {
     std::atomic<int64_t> framesOut{0};
     /** Whether a peer starting or stopping starts and stops us too. */
     std::atomic<bool> syncStartStop{true};
-    MasterBus master;
-    Rack racks[kRackCount];
+
+    // --- Decks ----------------------------------------------------------------
+    /**
+     * One song's share of the engine: its racks, master, scene scheduler (with
+     * its launcher and snapshot) and transport. The clock and tempo are the
+     * engine's, and the scheduler of the playing deck that leads sets it.
+     *
+     * A deck's transport holds what belongs to its song: play and stop, loop
+     * song and scene, stop at end, the queued scene, clip mode and its
+     * launches, and the position. Deck 0's transport is also the set's: the
+     * count-in, recording, sync, Link and MIDI clock in and out are read from
+     * it only.
+     *
+     * Audio thread only, apart from the transport's and the atomics' own
+     * any-thread calls.
+     */
+    struct Deck {
+        Rack *racks = nullptr; // kRackCount of Engine::racks, from deck * kRackCount
+        MasterBus master;
+        seq::SceneScheduler scheduler;
+        seq::Transport transport;
+        /** What the inserts' mods see this block (see Engine::modTransport). */
+        ModTransport modTransport;
+        /** Which notes the swing moves: Swing::kSixteenths or kEighths. The song's feel, so per deck. */
+        std::atomic<int64_t> swingPair{seq::Swing::kSixteenths};
+        /**
+         * The song's own tuning, for the inserts not on a track (groups, master,
+         * sends, input). Written into the table the audio thread isn't
+         * reading, then switched with one store, as Rack::setTuning.
+         */
+        void setSongTuning(const float *ratios) {
+            if (ratios == nullptr) {
+                songTuningIndex.store(-1, std::memory_order_release);
+                return;
+            }
+            const int next = songTuningIndex.load(std::memory_order_acquire) == 0 ? 1 : 0;
+            for (int i = 0; i < 128; ++i) songTuningTables[next][i] = ratios[i];
+            songTuningIndex.store(next, std::memory_order_release);
+        }
+        const float *songTuning() const {
+            const int t = songTuningIndex.load(std::memory_order_acquire);
+            return t < 0 ? nullptr : songTuningTables[t];
+        }
+        float songTuningTables[2][128]{};
+        std::atomic<int> songTuningIndex{-1};
+        /** Playing, for decks past 0 (deck 0 uses Engine::playing, which has the count-in and Link). */
+        bool playing = false;
+        /**
+         * Blocks the deck's output has been near silent with no machine on
+         * it. At kQuietBlocks it stops rendering. Starts there, so a deck
+         * nothing was loaded on costs nothing.
+         */
+        int32_t quietBlocks = 0;
+        /** Rendered this block: a machine is on it, or its tails are still ringing. */
+        bool live = false;
+        /** The deck's master output this block, before the set mix. Unused for deck 0, which writes to the output. */
+        float out[kBlockFrames * 2] = {};
+    };
+    /** A second of silence before an empty deck stops rendering its master's tails. */
+    static constexpr int32_t kQuietBlocks = kSampleRate / kBlockFrames;
+    /** Every deck's racks, deck * kRackCount + track. */
+    Rack racks[kEngineRacks];
+    Deck decks[kDeckCount];
+    /** Deck 0's, which is everything the app used before there were decks. */
+    MasterBus &master = decks[0].master;
+    seq::SceneScheduler &scheduler = decks[0].scheduler;
+    seq::Transport &transport = decks[0].transport;
+    /**
+     * The set's crossfader, 0 all deck 0 to 1 all deck 1. Equal power, flat
+     * at the top: 0.5 has both at unity, so deck 0 alone is as loud as it
+     * ever was. Any thread.
+     */
+    std::atomic<float> crossfader{0.5f};
+    /** The two decks' gains for a crossfader position. */
+    static void crossfadeGains(float x, float &gain0, float &gain1);
+    bool deckPlaying(int32_t d) const { return d == 0 ? playing : decks[d].playing; }
 
     // --- MPE ----------------------------------------------------------------
     /**
@@ -146,11 +218,11 @@ class Engine : public Rack::ModifiedNoteSink {
     float interruptedPercent() const { return interruptedPct.load(std::memory_order_relaxed); }
 
     bool worstRackWasFrozen(int32_t rack) const {
-        return rack >= 0 && rack < kRackCount && rackPeakFrozen[rack].load(std::memory_order_relaxed);
+        return rack >= 0 && rack < kEngineRacks && rackPeakFrozen[rack].load(std::memory_order_relaxed);
     }
 
     int32_t worstRackUs(int32_t rack) {
-        return rack >= 0 && rack < kRackCount ? rackPeak[rack].exchange(0, std::memory_order_relaxed) : 0;
+        return rack >= 0 && rack < kEngineRacks ? rackPeak[rack].exchange(0, std::memory_order_relaxed) : 0;
     }
 
     /**
@@ -169,27 +241,29 @@ class Engine : public Rack::ModifiedNoteSink {
      */
     int32_t rackPercentileUs(int32_t rack, int32_t perMille = 990) const;
     /**
-     * The key signal an effect on rack [self] hears from rack [source]: null
-     * for its own input (no source, or itself), silence for an empty rack, and
-     * otherwise that rack's pre-fader tap: this block's if [source] renders
-     * before [self] (see renderOrder), last block's if not. [self] is -1 for
-     * a send, which hears this block's.
+     * The key signal an effect on engine rack [self] of [deck] hears from
+     * the song's track [source]: null for its own input (no source, or
+     * itself), silence for an empty rack, and otherwise that rack's
+     * pre-fader tap: this block's if [source] renders before [self] (see
+     * renderOrder), last block's if not. [self] is -1 for a send, which hears
+     * this block's.
      */
-    const float *keyFor(int32_t source, int32_t self) const;
+    const float *keyFor(int32_t deck, int32_t source, int32_t self) const;
     /**
-     * What an insert's keyed mod follows: [source]'s tap as last block left
-     * it, never this block's. [beforeRacks] for the input chain, which runs
-     * before the copy into keyPrev.
+     * What an insert's keyed mod follows: the song's track [source] on
+     * [deck], its tap as last block left it, never this block's.
+     * [beforeRacks] for the input chain, which runs before the copy into
+     * keyPrev.
      */
-    const float *modKeyFor(int32_t source, bool beforeRacks = false) const;
+    const float *modKeyFor(int32_t deck, int32_t source, bool beforeRacks = false) const;
     /**
-     * The transport as the inserts' mods see it this block: the clock tick to
-     * song tick offset (SceneScheduler::songTickOffset) and whether play
-     * started this block.
+     * Deck 0's transport as the inserts' mods see it this block: the clock
+     * tick to song tick offset (SceneScheduler::songTickOffset) and whether
+     * play started this block. Each deck has its own in Deck::modTransport.
      */
-    ModTransport modTransport;
+    ModTransport &modTransport = decks[0].modTransport;
     /** Each rack's clip start as a song tick this block, for its inserts' swing. */
-    int64_t clipStartTick[kRackCount] = {};
+    int64_t clipStartTick[kEngineRacks] = {};
     /** Play started since the input chain last ran, which is before the transport each block. */
     bool inputModStart = false;
     /**
@@ -198,8 +272,8 @@ class Engine : public Rack::ModifiedNoteSink {
      * rendered by then, except across a loop, where it hears the last block.
      */
     void renderRack(int32_t r, int32_t *usOut, bool *frozenOut);
-    /** Each rack's place in this block's order (renderOrder), for keyFor. */
-    int32_t renderPlace[kRackCount]{};
+    /** Each rack's place in its deck's order this block (renderOrder), for keyFor. */
+    int32_t renderPlace[kEngineRacks]{};
     /**
      * Starts [workers] threads that render tracks beside the audio thread, or
      * none for every track on the audio thread. Not while blocks are being
@@ -217,11 +291,11 @@ class Engine : public Rack::ModifiedNoteSink {
     TrackPool pool;
     // This block's jobs: the rack each renders, and what it cost and whether it
     // played frozen, written by whichever thread rendered it.
-    int32_t jobRack[kRackCount]{};
-    int32_t blockRackUs[kRackCount]{};
-    bool blockRackFrozen[kRackCount]{};
+    int32_t jobRack[kEngineRacks]{};
+    int32_t blockRackUs[kEngineRacks]{};
+    bool blockRackFrozen[kEngineRacks]{};
     /** Last block's cost of each rack, to start the heaviest first. */
-    int32_t lastRackUs[kRackCount]{};
+    int32_t lastRackUs[kEngineRacks]{};
     /**
      * Below this many microseconds of tracks last block, every track renders
      * on the audio thread and the workers sleep. 0 always wakes them.
@@ -229,13 +303,21 @@ class Engine : public Rack::ModifiedNoteSink {
     int32_t wakeFloorUs = 200;
     static void rackJob(void *engine, int32_t job);
     /**
-     * The order racks render this block, with every sidechain source before its
-     * listeners. Groups are in the master, after every rack, so they don't
-     * need a place.
+     * The order a deck's racks render this block, as engine racks, with every
+     * sidechain source before its listeners. Groups are in the master, after
+     * every rack, so they don't need a place.
      */
-    void sidechainOrder(int32_t *order) const;
+    void sidechainOrder(int32_t deck, int32_t *order) const;
     /** Where each rack's output goes this block (see Rack::routedTo). */
     void settleRouting();
+    /** Runs a deck's master on its racks into [out], with its sends', inserts' and groups' keys and transport. */
+    void renderMaster(int32_t deck, float *out, float fade);
+    /** Starts deck [d] (past 0) from [scene], on the running clock, or from its top if no other deck plays. */
+    void startDeck(int32_t d, int32_t scene);
+    /** Stops deck [d] (past 0): notes off, its launcher cleared, back to the top in song mode. */
+    void stopDeck(int32_t d);
+    /** Which playing deck's scheduler sets the tempo: deck 0, unless it's stopped and another plays. */
+    void updateTempoLead();
 
     void resetRackCosts();
 
@@ -245,7 +327,7 @@ class Engine : public Rack::ModifiedNoteSink {
      * the settings page can both read it without flickering.
      */
     int32_t rackCostUs(int32_t rack) const {
-        return rack >= 0 && rack < kRackCount ? rackRecent[rack].load(std::memory_order_relaxed) : 0;
+        return rack >= 0 && rack < kEngineRacks ? rackRecent[rack].load(std::memory_order_relaxed) : 0;
     }
 
     /** The same for the five phases of a block. Cleared by reading. */
@@ -271,7 +353,7 @@ class Engine : public Rack::ModifiedNoteSink {
      * Song-wide because it's the song's feel. The amount is per track on the
      * channel strip.
      */
-    std::atomic<int64_t> swingPair{seq::Swing::kSixteenths};
+    std::atomic<int64_t> &swingPair = decks[0].swingPair;
     std::atomic<float> monitorLevel{0.0f};
     /**
      * The input chain: effects on the incoming audio before anything else sees
@@ -283,26 +365,9 @@ class Engine : public Rack::ModifiedNoteSink {
      */
     Effect *inputFx[kInputSlots] = {nullptr, nullptr};
 
-    /**
-     * The song's own tuning, for the inserts not on a track (groups, master,
-     * sends, input). Written into the table the audio thread isn't reading,
-     * then switched with one store, as Rack::setTuning.
-     */
-    void setSongTuning(const float *ratios) {
-        if (ratios == nullptr) {
-            songTuningIndex.store(-1, std::memory_order_release);
-            return;
-        }
-        const int next = songTuningIndex.load(std::memory_order_acquire) == 0 ? 1 : 0;
-        for (int i = 0; i < 128; ++i) songTuningTables[next][i] = ratios[i];
-        songTuningIndex.store(next, std::memory_order_release);
-    }
-    const float *songTuning() const {
-        const int t = songTuningIndex.load(std::memory_order_acquire);
-        return t < 0 ? nullptr : songTuningTables[t];
-    }
-    float songTuningTables[2][128]{};
-    std::atomic<int> songTuningIndex{-1};
+    /** Deck 0's song tuning (see Deck::setSongTuning). The input chain uses it too. */
+    void setSongTuning(const float *ratios) { decks[0].setSongTuning(ratios); }
+    const float *songTuning() const { return decks[0].songTuning(); }
 
     Capture capture;
     /**
@@ -383,8 +448,8 @@ class Engine : public Rack::ModifiedNoteSink {
   private:
     void applyMounts();
     void applyMount(const Mount &m);
-    /** The effect in a slot, by its unit (and rack, for a track insert), or null. */
-    Effect *effectAt(int32_t rack, Unit unit);
+    /** The effect in a slot, by its unit (and engine rack for a track insert, deck for a song's), or null. */
+    Effect *effectAt(int32_t rack, Unit unit, int32_t deck);
     static constexpr int32_t kMaxMountsPerBlock = 8;
     void drainMidi();
     /** A member channel's expression, recorded against the note it belongs to. */
@@ -409,7 +474,7 @@ class Engine : public Rack::ModifiedNoteSink {
         ParamMessage message;
         int64_t due = 0; // in clock ticks
     };
-    PendingParam pendingParams[kRackCount];
+    PendingParam pendingParams[kEngineRacks];
 
     static constexpr int32_t kMountQueueSize = 64;
     SharedQueue<Mount, kMountQueueSize> mounts;
@@ -471,14 +536,14 @@ class Engine : public Rack::ModifiedNoteSink {
      */
     static constexpr int32_t kPreemptedUs = 50;
     std::atomic<float> interruptedPct{0.0f};
-    std::atomic<int32_t> rackPeak[kRackCount]{};
+    std::atomic<int32_t> rackPeak[kEngineRacks]{};
     /**
      * Eight buckets per octave, up to about 4 ms. The index is the leading
      * bit's position plus the three bits under it, so it's a clz and two
      * shifts with no log on the audio thread.
      */
     static constexpr int32_t kCostBuckets = 96;
-    std::atomic<int32_t> rackHist[kRackCount][kCostBuckets]{};
+    std::atomic<int32_t> rackHist[kEngineRacks][kCostBuckets]{};
 
     /** Which bucket a cost falls in, and the cost a bucket stands for. */
     static int32_t bucketOf(int32_t us) {
@@ -496,8 +561,8 @@ class Engine : public Rack::ModifiedNoteSink {
         const int32_t top = 8 + sub + 1;
         return oct >= 3 ? (top << (oct - 3)) : (top >> (3 - oct));
     }
-    std::atomic<bool> rackPeakFrozen[kRackCount]{};
-    std::atomic<int32_t> rackRecent[kRackCount]{};
+    std::atomic<bool> rackPeakFrozen[kEngineRacks]{};
+    std::atomic<int32_t> rackRecent[kEngineRacks]{};
 
     /**
      * A peak that decays by itself: max(now, previous * k). 249/250 a block

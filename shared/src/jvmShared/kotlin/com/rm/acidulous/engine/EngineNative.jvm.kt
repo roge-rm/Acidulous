@@ -600,4 +600,33 @@ internal actual object EngineNative {
         EngineLines.writer?.call("SnapshotAbandon") { handle(handle) }
         jni_nativeSnapshotAbandon(handle)
     }
+    @JvmName("nativeSnapshotCommitDeck")
+    private external fun jni_nativeSnapshotCommitDeck(handle: Long, deck: Int): Boolean
+    @JvmName("lines_nativeSnapshotCommitDeck")
+    actual fun nativeSnapshotCommitDeck(handle: Long, deck: Int): Boolean {
+        val dry_ = DryLines.writer.get()
+        if (dry_ != null) { dry_.call("SnapshotCommitDeck") { handle(handle); int(deck) }; return true }
+        EngineLines.sent++
+        EngineLines.writer?.call("SnapshotCommitDeck") { handle(handle); int(deck) }
+        val result_ = jni_nativeSnapshotCommitDeck(handle, deck)
+        return result_
+    }
+    actual external fun nativeDeckPlay(deck: Int, sceneIdx: Int)
+    actual external fun nativeDeckStop(deck: Int)
+    actual external fun nativeDeckIsPlaying(deck: Int): Boolean
+    actual external fun nativeDeckPosition(deck: Int): Long
+    actual external fun nativeDeckSetLoopSong(deck: Int, on: Boolean)
+    actual external fun nativeDeckSetLoopScene(deck: Int, on: Boolean)
+    actual external fun nativeDeckSetStopAtEnd(deck: Int, on: Boolean)
+    actual external fun nativeDeckQueueScene(deck: Int, idx: Int)
+    actual external fun nativeDeckSetLauncher(deck: Int, on: Boolean)
+    actual external fun nativeDeckLaunchScene(deck: Int, sceneId: Long)
+    actual external fun nativeDeckStopAllClips(deck: Int)
+    actual external fun nativeDeckLaunchStates(deck: Int, out: LongArray)
+    actual external fun nativeDeckMountSend(deck: Int, slot: Int, typeName: String): Boolean
+    actual external fun nativeDeckMountMasterInsert(deck: Int, slot: Int, typeName: String): Boolean
+    actual external fun nativeDeckMountGroupInsert(deck: Int, group: Int, slot: Int, typeName: String): Boolean
+    actual external fun nativeDeckSetSongTuning(deck: Int, ratios: FloatArray?)
+    actual external fun nativeDeckSetSwingUnit(deck: Int, unit: Int)
+    actual external fun nativeSetCrossfader(x: Float)
 }

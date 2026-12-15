@@ -229,4 +229,25 @@ internal expect object EngineNative {
     fun nativeMachineParamInfo(type: String): Array<String>
     fun nativeParamNormalized(rackId: Int, unit: String, name: String): Float
     fun nativeSnapshotAbandon(handle: Long) // line
+    // Decks: the calls above without a deck act on deck 0. A rack argument
+    // is an engine rack, deck * 16 + track.
+    fun nativeSnapshotCommitDeck(handle: Long, deck: Int): Boolean // line
+    fun nativeDeckPlay(deck: Int, sceneIdx: Int)
+    fun nativeDeckStop(deck: Int)
+    fun nativeDeckIsPlaying(deck: Int): Boolean
+    fun nativeDeckPosition(deck: Int): Long
+    fun nativeDeckSetLoopSong(deck: Int, on: Boolean)
+    fun nativeDeckSetLoopScene(deck: Int, on: Boolean)
+    fun nativeDeckSetStopAtEnd(deck: Int, on: Boolean)
+    fun nativeDeckQueueScene(deck: Int, idx: Int)
+    fun nativeDeckSetLauncher(deck: Int, on: Boolean)
+    fun nativeDeckLaunchScene(deck: Int, sceneId: Long)
+    fun nativeDeckStopAllClips(deck: Int)
+    fun nativeDeckLaunchStates(deck: Int, out: LongArray)
+    fun nativeDeckMountSend(deck: Int, slot: Int, typeName: String): Boolean
+    fun nativeDeckMountMasterInsert(deck: Int, slot: Int, typeName: String): Boolean
+    fun nativeDeckMountGroupInsert(deck: Int, group: Int, slot: Int, typeName: String): Boolean
+    fun nativeDeckSetSongTuning(deck: Int, ratios: FloatArray?)
+    fun nativeDeckSetSwingUnit(deck: Int, unit: Int)
+    fun nativeSetCrossfader(x: Float)
 }
