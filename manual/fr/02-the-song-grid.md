@@ -141,8 +141,9 @@ Une liste est une suite de morceaux à jouer l’un dans l’autre. Ouvrez
   transposition pour ses pistes (les batteries restent comme elles sont).
   Touchez cette ligne pour la changer.
 - **↑** et **↓** déplacent un morceau, **✕** le retire de la liste. Les
-  morceaux ne sont pas copiés, alors un morceau renommé ou supprimé est
-  marqué introuvable et sauté quand vient son tour.
+  morceaux ne sont pas copiés : un morceau renommé l’est aussi dans vos
+  listes, et un morceau supprimé est marqué introuvable et sauté quand vient
+  son tour.
 - **Jouer la liste** ouvre le premier morceau et met le deuxième en suivant.
   Chaque fois qu’un morceau prend le relais, le suivant se met en suivant.
   L’étiquette en haut affiche **3/9 suivant :** et le nom du morceau suivant.

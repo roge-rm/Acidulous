@@ -182,7 +182,8 @@ fun MainScreen(
     onRename: (String) -> Unit,
     onSaveAs: (String) -> Unit,
     onNew: (String) -> Unit,
-    onLoad: (String) -> Unit,
+    /** Opens song [String]; false if it couldn't be read. */
+    onLoad: (String) -> Boolean,
     onDelete: (String) -> Unit,
     songNames: () -> List<String>,
     onExport: () -> Unit,
@@ -1309,8 +1310,8 @@ fun MainScreen(
             onPlay = { list, from ->
                 dialog = null
                 afterSaving {
-                    queue.startSet(list, from)
-                    onLoad(from.song)
+                    val failed = queue.playSet(list, from, onLoad)
+                    if (failed.isNotEmpty()) note = Note(AppStrings.getString(Res.string.sets_skipped, failed.joinToString(", ")), null)
                 }
             },
             onDismiss = { dialog = null },
@@ -1359,7 +1360,14 @@ fun MainScreen(
             dialog = null
             val q = if (focusOther) queue.queued else null
             if (name != fEditor.song.name) unlessTaken(name) {
-                if (q != null) queue.renamedQueued(SongStore.rename(q.song, q.song.name, name)) else onRename(name)
+                if (q != null) {
+                    val old = q.song.name
+                    queue.renamedQueued(SongStore.rename(q.song, old, name))
+                    com.rm.acidulous.model.SetStore.renameSong(old, name)
+                    queue.songRenamed(old, name)
+                } else {
+                    onRename(name)
+                }
             }
         }
         is Dialog.SaveFirst -> PlainDialog(

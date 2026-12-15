@@ -6,8 +6,8 @@ import kotlinx.serialization.Serializable
 
 /**
  * One song in a set: the song file's name (linked, not copied), how it comes
- * in after the song before it, and semitones its tracks are moved by when it
- * does (drum machines stay as they are). [id] tells two rows of the same song apart.
+ * in after the song before it, and semitones the set plays it moved by (drum
+ * machines stay as they are; the song itself isn't changed). [id] tells two rows of the same song apart.
  */
 @Serializable
 data class SetEntry(
@@ -35,9 +35,9 @@ data class SetList(
     }
 }
 
-/** The set being played as kept in the session: the list and the row of the open song. */
+/** The set being played as kept in the session: the list, the row of the open song and the transpose it plays at. */
 @Serializable
-data class SetSession(val list: SetList, val current: String?)
+data class SetSession(val list: SetList, val current: String?, val transpose: Int = 0)
 
 /** Set lists, one `.acset` file each in "sets" beside the songs folder. Named as songs are. */
 object SetStore {
@@ -94,6 +94,19 @@ object SetStore {
         return renamed
     }
 
+    /**
+     * Song file [old] was renamed [new]: every set that names it follows,
+     * a case-only rename too. Sets that can't be read are left alone.
+     */
+    fun renameSong(old: String, new: String) {
+        if (old == new) return
+        for (name in list()) {
+            val set = runCatching { load(name) }.getOrNull() ?: continue
+            if (set.songs.none { it.song == old }) continue
+            runCatching { save(set.copy(songs = set.songs.map { if (it.song == old) it.copy(song = new) else it })) }
+        }
+    }
+
     /** The set being played, kept beside the session so a restart comes back mid-set. */
     fun sessionFile(): File = File(EngineAssets.userRoot(), "set.json")
 
@@ -108,10 +121,3 @@ object SetStore {
     }
 }
 
-/**
- * [song] with [semitones] added to each track's transpose, drum machines
- * left as they are ([takes] says which take it).
- */
-fun transposed(song: Song, semitones: Int, takes: (String) -> Boolean = MachineUi::takesTranspose): Song =
-    if (semitones == 0) song
-    else song.copy(tracks = song.tracks.map { t -> if (takes(t.machine.type)) t.copy(transpose = t.transpose + semitones) else t })

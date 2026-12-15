@@ -131,8 +131,8 @@ A set is a list of songs to play one into the next. Open **Sets…** in
   overlapping, how the tempo moves to it, and a transpose for its tracks
   (drums stay as they are). Tap that line to change it.
 - **↑** and **↓** move a song, **✕** takes it out of the set. The songs
-  themselves aren't copied, so a song you rename or delete shows as missing
-  and is skipped when its turn comes.
+  themselves aren't copied: a song you rename is renamed in your sets too,
+  and one you delete shows as missing and is skipped when its turn comes.
 - **Play set** opens the first song and queues the second. Each time a song
   takes over, the next one queues. The tag at the top reads **3/9 next:**
   and the next song's name.

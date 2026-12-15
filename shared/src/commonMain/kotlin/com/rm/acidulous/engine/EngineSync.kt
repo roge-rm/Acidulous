@@ -946,6 +946,7 @@ object EngineSync {
      * the same time. Main thread.
      */
     fun swapDecks() {
+        deckTranspose.reverse()
         val was = live
         live = queuedLive
         queuedLive = was
@@ -962,9 +963,22 @@ object EngineSync {
         mapStatus = ""
     }
 
+    /**
+     * A set's transpose per deck (0 the open song's, 1 the queued one's),
+     * added to each pitched track's own as the channel is pushed. Not part
+     * of the song. Main thread.
+     */
+    private val deckTranspose = IntArray(2)
+
+    /** [deck]'s songs play moved by [semitones] from the next push. */
+    fun setDeckTranspose(deck: Int, semitones: Int) {
+        if (deck in deckTranspose.indices) deckTranspose[deck] = semitones
+    }
+
     /** Stops [deck] and takes everything off it, so it renders nothing once its tails end. */
     fun clearDeck(deck: Int) {
         if (deck == 0) return
+        deckTranspose[deck] = 0
         NativeEngine.deckStop(deck)
         syncDeck(Song(name = ""), deck)
         syncedQueued = null
@@ -1332,7 +1346,8 @@ object EngineSync {
     /** The channel, and what the track itself does to its notes on the way to the machine. */
     fun pushChannel(rack: Int, track: com.rm.acidulous.model.Track, swing: Float) {
         pushChannel(rack, track.mixer, swing)
-        val shift = if (MachineUi.takesTranspose(track.machine.type)) track.transpose.coerceIn(-48, 48) else 0
+        val set = deckTranspose.getOrElse(rack / RACKS) { 0 }
+        val shift = if (MachineUi.takesTranspose(track.machine.type)) (track.transpose + set).coerceIn(-48, 48) else 0
         NativeEngine.setParam(rack, "channel", "transpose", (shift + 48) / 96f, record = false)
         NativeEngine.setParam(rack, "channel", "velocity", (track.velocity ?: 0).coerceIn(0, 127) / 127f, record = false)
     }

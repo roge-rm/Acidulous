@@ -135,6 +135,7 @@ object AppState {
 object EngineDecks : com.rm.acidulous.model.DeckHost {
     private fun app(deck: Int) = if (deck == com.rm.acidulous.engine.NativeEngine.playingDeck) 0 else 1
     override fun sync(song: Song, deck: Int) { EngineSync.syncDeck(song, app(deck)) }
+    override fun transpose(deck: Int, semitones: Int) = EngineSync.setDeckTranspose(app(deck), semitones)
     override fun loaded(song: Song, deck: Int) = EngineSync.pushUnnamedDefaults(song, app(deck))
     override fun clear(deck: Int) = EngineSync.clearDeck(app(deck))
     override fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long) =

@@ -194,4 +194,5 @@
     <string name="sets_into_gap">blanc de %s</string>
     <string name="sets_into_overlap">chevauchement de %s</string>
     <string name="queue_transpose">transposer</string>
+    <string name="sets_skipped">Impossible d’ouvrir %s, sauté</string>
 </resources>

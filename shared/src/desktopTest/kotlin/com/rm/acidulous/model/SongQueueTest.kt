@@ -25,6 +25,9 @@ class SongQueueTest {
         /** The engine's crossfader, 0 engine deck 0 to 1 engine deck 1. */
         var engineFader = 0.5f
         override fun sync(song: Song, deck: Int) { last[deck] = song; log += "sync $deck ${song.name}" }
+        /** The set's transpose per engine deck. */
+        val transposes = IntArray(2)
+        override fun transpose(deck: Int, semitones: Int) { transposes[deck] = semitones }
         override fun loaded(song: Song, deck: Int) { log += "loaded $deck ${song.name}" }
         override fun clear(deck: Int) { last.remove(deck); log += "clear $deck" }
         override fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long) {

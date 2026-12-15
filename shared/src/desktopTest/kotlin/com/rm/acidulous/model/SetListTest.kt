@@ -100,16 +100,6 @@ class SetListTest {
     }
 
     @Test
-    fun transposeMovesTracksThatTakeItOnly() {
-        val song = Fixtures.song()
-        val moved = transposed(song, 2) { it != "Hexbeat" }
-        for ((a, b) in song.tracks.zip(moved.tracks)) {
-            assertEquals(if (a.machine.type == "Hexbeat") a.transpose else a.transpose + 2, b.transpose)
-        }
-        assertEquals(song, transposed(song, 0))
-    }
-
-    @Test
     fun playingASetQueuesTheNextSongEachTimeOneOpens() = inTempRoot { dir ->
         val r = Rig(dir, listOf("A", "B", "C"))
         r.play()
@@ -141,18 +131,102 @@ class SetListTest {
     }
 
     @Test
-    fun aTransposedRowCountsAsAChange() = inTempRoot { dir ->
+    fun aSetsTransposeIsNotAChangeToTheSong() = inTempRoot { dir ->
         val r = Rig(dir, listOf("A", "B"))
         val list = r.list.copy(songs = r.list.songs.mapIndexed { i, e -> if (i == 1) e.copy(transpose = 3) else e })
         r.queue.startSet(list, list.songs.first())
         r.queue.openReplaced()
         r.next()
         val q = r.queue.queued!!
-        val file = Fixtures.song()
-        for ((a, b) in file.tracks.zip(q.song.tracks)) {
-            assertEquals(if (MachineUi.takesTranspose(a.machine.type)) a.transpose + 3 else a.transpose, b.transpose)
+        // Played moved, but the song is as on file, with nothing to save.
+        assertEquals(3, q.transpose)
+        assertEquals(3, r.decks.transposes[q.deck])
+        assertEquals(Fixtures.song().tracks.map { it.transpose }, q.song.tracks.map { it.transpose })
+        assertFalse(q.editor.dirty)
+
+        // Saved for another edit: the transpose isn't written.
+        q.editor.editSong { it.copy(tempo = 101f) }
+        r.queue.saveQueued()
+        val saved = SongStore.decode(File(dir, "B.json").readText())
+        assertEquals(101f, saved.tempo)
+        assertEquals(Fixtures.song().tracks.map { it.transpose }, saved.tracks.map { it.transpose })
+
+        // It goes with the song as it opens, and the old song's deck is back to 0 when it's gone.
+        val deck = q.deck
+        r.change()
+        assertEquals(3, r.queue.openTranspose)
+        assertFalse(r.main.dirty)
+        r.quiet()
+        assertEquals(0, r.decks.transposes[1 - deck])
+        assertEquals(3, r.decks.transposes[deck])
+
+        // A song opened by hand plays as it is.
+        r.queue.openReplaced()
+        assertEquals(0, r.queue.openTranspose)
+        assertEquals(0, r.decks.transposes[deck])
+    }
+
+    @Test
+    fun editingTheQueuedRowReachesTheQueuedSong() = inTempRoot { dir ->
+        val r = Rig(dir, listOf("A", "B", "C"))
+        r.play()
+        val q = r.queue.queued!!
+        val overlap = ChangeSettings(change = Change.Overlap, overlapBars = 2)
+        r.queue.setEdited(r.list.copy(songs = r.list.songs.map { if (it.id == "e1") it.copy(change = overlap, transpose = -2) else it }))
+        assertEquals(q, r.queue.queued)
+        assertEquals(overlap, q.settings)
+        assertEquals(-2, q.transpose)
+        assertEquals(-2, r.decks.transposes[q.deck])
+        assertEquals("sync ${q.deck} B", r.decks.log.last())
+        assertFalse(q.editor.dirty)
+
+        // The same for a song read and waiting for the free deck.
+        r.change()
+        r.next()
+        assertEquals("C", r.queue.waitingName)
+        val edited = r.queue.set!!.list
+        r.queue.setEdited(edited.copy(songs = edited.songs.map { if (it.id == "e2") it.copy(transpose = 5, change = overlap) else it }))
+        r.quiet()
+        val c = r.queue.queued!!
+        assertEquals("C", c.name)
+        assertEquals(5, c.transpose)
+        assertEquals(overlap, c.settings)
+    }
+
+    @Test
+    fun renamingASongUpdatesTheSetsThatNameIt() = inTempRoot { dir ->
+        SetStore.save(SetList("One", listOf(SetEntry("bass"), SetEntry("Lead"), SetEntry("bass"))))
+        SetStore.save(SetList("Two", listOf(SetEntry("Lead"))))
+        SetStore.renameSong("bass", "Bass")
+        assertEquals(listOf("Bass", "Lead", "Bass"), SetStore.load("One").songs.map { it.song })
+        SetStore.renameSong("Lead", "Hook")
+        assertEquals(listOf("Bass", "Hook", "Bass"), SetStore.load("One").songs.map { it.song })
+        assertEquals(listOf("Hook"), SetStore.load("Two").songs.map { it.song })
+
+        // The set being played follows too.
+        val r = Rig(dir, listOf("A", "B"))
+        r.play()
+        r.queue.songRenamed("B", "b")
+        assertEquals(listOf("A", "b"), r.queue.set!!.list.songs.map { it.song })
+    }
+
+    @Test
+    fun playSetSkipsAFirstSongThatWontOpen() = inTempRoot { dir ->
+        val r = Rig(dir, listOf("Gone", "Also gone", "B", "C"), onFile = listOf("B", "C"))
+        val opened = mutableListOf<String>()
+        val failed = r.queue.playSet(r.list, r.list.songs.first()) { name ->
+            File(dir, "$name.json").isFile.also { if (it) { opened += name; r.queue.openReplaced() } }
         }
-        assertTrue(q.editor.dirty)
+        assertEquals(listOf("Gone", "Also gone"), failed)
+        assertEquals(listOf("B"), opened)
+        assertEquals(2, r.queue.set!!.position)
+        r.next()
+        assertEquals("C", r.queue.queued!!.name)
+
+        // None opens: no set is left running.
+        val none = Rig(dir, listOf("X", "Y"), onFile = emptyList())
+        assertEquals(listOf("X", "Y"), none.queue.playSet(none.list, none.list.songs.first()) { false })
+        assertNull(none.queue.set)
     }
 
     @Test
@@ -256,6 +330,7 @@ class SetListTest {
         r.next()
         r.quiet()
         assertEquals("C", r.queue.queued!!.name)
+        r.queue.setEdited(r.list.copy(songs = r.list.songs.map { if (it.id == "e2") it.copy(transpose = 4) else it }))
         SetStore.saveSession(r.queue.setSession())
         SongStore.saveQueued(r.queue.session(), r.queue.questions(), SongStore.nextQueuedSave())
 
@@ -267,9 +342,10 @@ class SetListTest {
         again.queue.restoreSet(SetStore.loadSession()!!)
         val set = again.queue.set
         assertNotNull(set)
-        assertEquals(r.list, set!!.list)
+        assertEquals(r.queue.set!!.list, set!!.list)
         assertEquals(1, set.position)
         assertEquals("e2", again.queue.queued!!.setEntry)
+        assertEquals(4, again.queue.queued!!.transpose)
         assertFalse(again.queue.setWantsNext)
         again.change()
         assertEquals(2, again.queue.set!!.position)

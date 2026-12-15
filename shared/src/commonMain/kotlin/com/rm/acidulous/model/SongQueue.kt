@@ -66,6 +66,9 @@ class QueuedSong internal constructor(
     /** The set's row this song stands for, or null for one queued outside the set. */
     var setEntry: String? = null
         internal set
+    /** Semitones the set plays it moved by. Only in the engine: the song itself isn't changed. */
+    var transpose by mutableIntStateOf(0)
+        internal set
 
     private companion object {
         var loads = 0L
@@ -74,7 +77,11 @@ class QueuedSong internal constructor(
 
 /** The queued song as kept in the session: the file it came from, its change and its working copy. */
 @Serializable
-data class QueuedSession(val name: String, val settings: ChangeSettings, val song: Song, val setEntry: String? = null)
+data class QueuedSession(
+    val name: String, val settings: ChangeSettings, val song: Song, val setEntry: String? = null,
+    /** The set's transpose for it, which isn't part of the song. */
+    val transpose: Int = 0,
+)
 
 /** The set being played: its list, and the row of the open song (null before the first). */
 class RunningSet internal constructor(list: SetList, current: String?) {
@@ -87,12 +94,18 @@ class RunningSet internal constructor(list: SetList, current: String?) {
 }
 
 /** A song read while the free deck is busy, loaded once it's free. */
-private class Waiting(val name: String, val song: Song, val settings: ChangeSettings, val setEntry: String?, val baseline: Song)
+private class Waiting(val name: String, val song: Song, var settings: ChangeSettings, val setEntry: String?, var transpose: Int)
 
 /** What the queue asks of the engine. [EngineDecks] in the app; a fake in tests. Decks are engine decks. */
 interface DeckHost {
     /** Sends [song] to [deck], as after any edit. */
     fun sync(song: Song, deck: Int)
+    /**
+     * [deck]'s song plays moved by [semitones] on top of each track's own
+     * transpose, drums left out: a set's transpose, never part of the song.
+     * Reaches the engine with the next [sync].
+     */
+    fun transpose(deck: Int, semitones: Int)
     /** A song just loaded on [deck]: what it doesn't name goes back to its default. */
     fun loaded(song: Song, deck: Int)
     /** Stops [deck] and takes everything off it. */
@@ -231,12 +244,53 @@ class SongQueue(
      */
     fun openReplaced() {
         openedId = -1L
-        if (setOpening != null) {
+        val opening = setOpening
+        val t = if (opening != null) set?.list?.songs?.firstOrNull { it.id == opening }?.transpose ?: 0 else 0
+        if (t != openTranspose) {
+            openTranspose = t
+            host.transpose(playingDeck, t)
+        }
+        if (opening != null) {
             setOpening = null
             setWantsNext = true
         } else if (set != null) {
             leaveSet()
         }
+    }
+
+    /** Semitones the set plays the open song moved by. Only in the engine, as [QueuedSong.transpose]. */
+    var openTranspose by mutableIntStateOf(0)
+        private set
+
+    /** The queued song is played moved by [semitones] from now on. */
+    private fun transposeQueued(q: QueuedSong, semitones: Int) {
+        if (q.transpose == semitones) return
+        q.transpose = semitones
+        host.transpose(q.deck, semitones)
+        host.sync(q.song, q.deck)
+    }
+
+    /**
+     * Plays [list] from [from]: each song in turn is opened with [open]
+     * (the normal open path, true if it opened) until one does. Returns the
+     * songs that didn't open; if none did, the set isn't left running.
+     */
+    fun playSet(list: SetList, from: SetEntry, open: (String) -> Boolean): List<String> {
+        val failed = mutableListOf<String>()
+        for (e in list.songs.drop(list.songs.indexOfFirst { it.id == from.id }.coerceAtLeast(0))) {
+            startSet(list, e)
+            if (open(e.song)) return failed
+            failed += e.song
+        }
+        leaveSet()
+        return failed
+    }
+
+    /** Song file [old] is now [new]: the running set's rows follow. */
+    fun songRenamed(old: String, new: String) {
+        val s = set ?: return
+        if (s.list.songs.none { it.song == old }) return
+        s.list = s.list.copy(songs = s.list.songs.map { if (it.song == old) it.copy(song = new) else it })
     }
 
     /** The free deck sets the tempo, from [handOver], until it's unloaded or becomes the open song. */
@@ -281,7 +335,7 @@ class SongQueue(
 
     /**
      * [queue] with the change into it, the set's row it stands for and the
-     * semitones its tracks move by. A transposed song counts as changed.
+     * semitones the set plays it moved by.
      */
     private suspend fun queue(name: String, settings: ChangeSettings, setEntry: String?, transpose: Int): Result<QueuedSong?> {
         val mine = ++asked
@@ -291,14 +345,13 @@ class SongQueue(
         val song = runCatching { withContext(io) { read(name) } }
         if (mine != asked) return Result.success(null)
         loading = null
-        val baseline = song.getOrElse { return Result.failure(it) }
-        val loaded = transposed(baseline, transpose)
+        val loaded = song.getOrElse { return Result.failure(it) }
         // The free deck is still playing the old song out: this one loads once it's gone.
         if (outgoing != null) {
-            waiting = Waiting(name, loaded, settings, setEntry, baseline)
+            waiting = Waiting(name, loaded, settings, setEntry, transpose)
             return Result.success(null)
         }
-        return Result.success(load(name, loaded, settings, setEntry, baseline))
+        return Result.success(load(name, loaded, settings, setEntry, transpose))
     }
 
     /** The set being played, or null. */
@@ -384,12 +437,18 @@ class SongQueue(
         val w = waiting
         when {
             q != null && q.setEntry != null -> when {
-                next != null && q.setEntry == next.id -> q.settings = next.change
+                next != null && q.setEntry == next.id -> {
+                    q.settings = next.change
+                    transposeQueued(q, next.transpose)
+                }
                 !host.quiet(q.deck) || host.followState(q.deck) != 0 -> q.setEntry = null
                 next != null -> setWantsNext = true
                 else -> unload()
             }
-            w != null && w.setEntry != null -> if (w.setEntry != next?.id) {
+            w != null && w.setEntry != null -> if (next != null && w.setEntry == next.id) {
+                w.settings = next.change
+                w.transpose = next.transpose
+            } else {
                 waiting = null
                 setWantsNext = next != null
             }
@@ -398,12 +457,17 @@ class SongQueue(
     }
 
     /** What [restoreSet] takes back, or null with no set. */
-    fun setSession(): SetSession? = set?.let { SetSession(it.list, it.current) }
+    fun setSession(): SetSession? = set?.let { SetSession(it.list, it.current, openTranspose) }
 
     /** The set from the last session, if none is running. Its queued song comes back with [restore]. */
     fun restoreSet(s: SetSession) {
         if (set != null) return
         set = RunningSet(s.list, s.current)
+        if (s.transpose != openTranspose) {
+            openTranspose = s.transpose
+            host.transpose(playingDeck, s.transpose)
+            main?.let { host.sync(it.song, playingDeck) }
+        }
         if (queued == null && waiting == null && loading == null) setWantsNext = true
     }
 
@@ -415,14 +479,14 @@ class SongQueue(
     fun restore(s: QueuedSession, baseline: Song?): QueuedSong? {
         if (queued != null || loading != null || outgoing != null) return null
         asked++
-        val q = load(s.name, s.song, s.settings, s.setEntry)
+        val q = load(s.name, s.song, s.settings, s.setEntry, s.transpose)
         if (baseline != null) q.editor.markSaved(baseline) else q.editor.markUnsaved()
         return q
     }
 
     /** What [restore] takes back, or null with nothing queued. */
-    fun session(): QueuedSession? = queued?.let { QueuedSession(it.name, it.settings, it.song, it.setEntry) }
-        ?: waiting?.let { QueuedSession(it.name, it.settings, it.song, it.setEntry) }
+    fun session(): QueuedSession? = queued?.let { QueuedSession(it.name, it.settings, it.song, it.setEntry, it.transpose) }
+        ?: waiting?.let { QueuedSession(it.name, it.settings, it.song, it.setEntry, it.transpose) }
 
     /** The songs waiting for "save changes?", the one playing out included if it changed, for keeping across a quit. */
     fun questions(): List<Song> = asking.toList() + listOfNotNull(outgoing?.takeIf { it.dirty }?.song)
@@ -433,12 +497,9 @@ class SongQueue(
         asking += songs
     }
 
-    /**
-     * Puts [loaded] on the free deck as the queued song, replacing what was
-     * there. [baseline] is what it's compared to for changes.
-     */
+    /** Puts [loaded] on the free deck as the queued song, replacing what was there, played moved by [transpose]. */
     private fun load(
-        name: String, loaded: Song, settings: ChangeSettings = ChangeSettings(), setEntry: String? = null, baseline: Song = loaded,
+        name: String, loaded: Song, settings: ChangeSettings = ChangeSettings(), setEntry: String? = null, transpose: Int = 0,
     ): QueuedSong {
         val deck = freeDeck
         queued?.let { dropAsking(it) }
@@ -453,7 +514,8 @@ class SongQueue(
         }
         q.settings = settings
         q.setEntry = setEntry
-        if (baseline != loaded) q.editor.markSaved(baseline)
+        q.transpose = transpose
+        host.transpose(deck, transpose)
         host.sync(loaded, deck)
         host.loaded(loaded, deck)
         queued = q
@@ -488,6 +550,7 @@ class SongQueue(
         if (started || handedOver) host.lead(playingDeck)
         handedOver = false
         focusQueued = false
+        host.transpose(q.deck, 0)
         host.clear(q.deck)
     }
 
@@ -660,6 +723,7 @@ class SongQueue(
         host.lead(q.deck)
         main?.adopt(q.editor)
         openedId = q.id
+        openTranspose = q.transpose
         set?.let { s ->
             q.setEntry?.takeIf { s.list.indexOf(it) >= 0 }?.let { s.current = it }
             setWantsNext = true
@@ -679,6 +743,7 @@ class SongQueue(
         val o = outgoing ?: return
         outgoing = null
         host.follow(o.follower, -1, 0, 0)
+        host.transpose(o.deck, 0)
         host.clear(o.deck)
         if (crossfader < 0.5f) {
             crossfader = 0.5f
@@ -687,7 +752,7 @@ class SongQueue(
         if (o.dirty) asking += o.song
         waiting?.let { w ->
             waiting = null
-            load(w.name, w.song, w.settings, w.setEntry, w.baseline)
+            load(w.name, w.song, w.settings, w.setEntry, w.transpose)
         }
     }
 

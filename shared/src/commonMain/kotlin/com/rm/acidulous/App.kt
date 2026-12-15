@@ -2396,9 +2396,12 @@ fun App(modifier: Modifier = Modifier) {
             onOpenClip = { track, sceneId, inSong -> screen = Screen.Edit(track, sceneId, inSong) },
             onSave = { SongStore.save(currentSong); editor.markSaved(currentSong); Log.i(TAG, "saved ${currentSong.name}") },
             onRename = { name ->
-                val renamed = SongStore.rename(editor.song, editor.song.name, name)
+                val old = editor.song.name
+                val renamed = SongStore.rename(editor.song, old, name)
                 editor.rename(renamed.name)
                 editor.markSaved(renamed)
+                com.rm.acidulous.model.SetStore.renameSong(old, renamed.name)
+                AppState.queue.songRenamed(old, renamed.name)
                 Log.i(TAG, "renamed to $name")
             },
             onSaveAs = { name ->
@@ -2447,6 +2450,7 @@ fun App(modifier: Modifier = Modifier) {
                 runCatching { SongStore.load(name) }
                     .onSuccess { swapSong(it) }
                     .onFailure { Log.w(TAG, "load failed", it) }
+                    .isSuccess
             },
             onDelete = { name -> SongStore.delete(name); Log.i(TAG, "deleted $name") },
             songNames = { SongStore.list() },
