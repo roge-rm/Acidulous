@@ -157,4 +157,7 @@
     <string name="queue_jump">saut</string>
     <!-- A tempo glide over a number of bars: "glide 4 bars". -->
     <string name="queue_glide">glisser sur %s</string>
+    <string name="queue_add_cell">+ suivant</string>
+    <string name="deck_hand_over">Passer le tempo</string>
+    <string name="deck_save">Sauver les changements</string>
 </resources>

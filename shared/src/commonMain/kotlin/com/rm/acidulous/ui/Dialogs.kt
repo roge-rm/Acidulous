@@ -183,6 +183,8 @@ fun ClipSettingsDialog(
     /** Renders this clip to audio, or throws the render away. Both dismiss. */
     onFreeze: () -> Unit = {},
     onThaw: () -> Unit = {},
+    /** Whether freeze and thaw are offered. */
+    canFreeze: Boolean = true,
     /** Empties it of notes and automation, keeping its settings. Dismisses. */
     onClear: () -> Unit = {},
     /** Puts this clip on the clipboard. [onCut] copies and then clears. Both dismiss. */
@@ -243,9 +245,9 @@ fun ClipSettingsDialog(
                 }
                 // Freeze is an action, not a setting, so it runs and closes
                 // straight away. Everything else waits for OK.
-                if (frozen != null) {
+                if (canFreeze && frozen != null) {
                     SwitchGrid(stringResource(if (stale) Res.string.clip_stale else Res.string.clip_audio), listOf(stringResource(Res.string.clip_thaw)), -1) { onThaw() }
-                } else if (clip.notes.isNotEmpty()) {
+                } else if (canFreeze && clip.notes.isNotEmpty()) {
                     SwitchGrid(stringResource(Res.string.clip_audio), listOf(stringResource(Res.string.clip_freeze)), -1) { onFreeze() }
                 }
             }

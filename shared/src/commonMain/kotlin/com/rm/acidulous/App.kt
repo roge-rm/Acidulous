@@ -498,7 +498,7 @@ fun App(modifier: Modifier = Modifier) {
     LaunchedEffect(queueActive) {
         if (!queueActive) return@LaunchedEffect
         while (isActive) {
-            AppState.queue.poll(AppState.editor.song)
+            AppState.queue.poll(AppState.editor.song, com.rm.acidulous.ui.UiPrefs.clipMode)
             delay(100)
         }
     }
@@ -1025,6 +1025,9 @@ fun App(modifier: Modifier = Modifier) {
     // decides what's playing, like it does for queuedScene.
     val launchPacked = remember { LongArray(16) }
     var launchStates by remember { mutableStateOf(List(16) { LaunchState.idle }) }
+    // The same for the song on the other deck, while there is one.
+    val otherPacked = remember { LongArray(16) }
+    var otherLaunches by remember { mutableStateOf(List(16) { LaunchState.idle }) }
     var notesOn by remember { mutableStateOf(0) }
     var notesOff by remember { mutableStateOf(0) }
     var load by remember { mutableStateOf(0f) }
@@ -1923,6 +1926,13 @@ fun App(modifier: Modifier = Modifier) {
                 }
                 launchStates = next
                 looper.poll(song, launchStates, playing)
+                if (AppState.queue.otherSong != null) {
+                    NativeEngine.deckLaunchStates(1, otherPacked)
+                    val other = otherPacked.map { LaunchState.unpack(it) }
+                    if (other != otherLaunches) otherLaunches = other
+                } else if (otherLaunches.any { it != LaunchState.idle }) {
+                    otherLaunches = List(16) { LaunchState.idle }
+                }
             }
             // Only when a level moved: a new array every poll would count as a
             // change and redraw every meter for nothing.
@@ -2217,6 +2227,7 @@ fun App(modifier: Modifier = Modifier) {
     // What the main screen last saw, kept while it's hidden behind the editor.
     val heldPosition = remember { arrayOf(position) }
     val heldLaunches = remember { arrayOf(launchStates) }
+    val heldOther = remember { arrayOf(otherLaunches) }
     val playingNow by rememberUpdatedState(playing)
     com.rm.acidulous.ui.KeepBuilt(!hidden) {
         MainScreen(
@@ -2231,6 +2242,7 @@ fun App(modifier: Modifier = Modifier) {
             elapsedSeconds = { elapsedSeconds },
             clipMode = heldWhile(hidden, com.rm.acidulous.ui.UiPrefs.clipMode),
             launchStates = { if (hidden) heldLaunches[0] else launchStates.also { heldLaunches[0] = it } },
+            otherLaunches = { if (hidden) heldOther[0] else otherLaunches.also { heldOther[0] = it } },
             onClipMode = onClipMode,
             loopScene = heldWhile(hidden, loopScene), stopAtEnd = heldWhile(hidden, stopAtEnd),
             queuedScene = heldWhile(hidden, queuedScene),

@@ -324,8 +324,11 @@ object NativeEngine {
     val positionPacked: Long get() = if (playingDeck == 0) EngineNative.nativeGetPositionPacked() else EngineNative.nativeDeckPosition(playingDeck)
 
     // --- Clip mode -----------------------------------------------------------
-    /** Turns the grid into a launcher: every rack plays whichever clip it was given. */
-    fun setLauncher(on: Boolean) = if (playingDeck == 0) EngineNative.nativeSetLauncher(on) else EngineNative.nativeDeckSetLauncher(playingDeck, on)
+    /** Turns the grid into a launcher: every rack plays whichever clip it was given. Both songs' decks. */
+    fun setLauncher(on: Boolean) {
+        if (playingDeck == 0) EngineNative.nativeSetLauncher(on) else EngineNative.nativeDeckSetLauncher(playingDeck, on)
+        EngineNative.nativeDeckSetLauncher(dk(1), on)
+    }
 
     /**
      * Whether Fill trigs may sound.
@@ -335,9 +338,11 @@ object NativeEngine {
      */
     fun setFill(on: Boolean) = if (playingDeck == 0) EngineNative.nativeSetFill(on) else EngineNative.nativeDeckSetFill(playingDeck, on)
 
-    /** 0 swaps at the end of the playing clip's cycle; otherwise a tick grid. */
-    fun setLaunchQuantise(ticks: Int) =
+    /** 0 swaps at the end of the playing clip's cycle; otherwise a tick grid. One for both songs' decks. */
+    fun setLaunchQuantise(ticks: Int) {
         if (playingDeck == 0) EngineNative.nativeSetLaunchQuantise(ticks) else EngineNative.nativeDeckSetLaunchQuantise(playingDeck, ticks)
+        EngineNative.nativeDeckSetLaunchQuantise(dk(1), ticks)
+    }
 
     /**
      * A cell was tapped. Whether that starts, cancels or stops a clip is

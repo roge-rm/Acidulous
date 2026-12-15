@@ -44,13 +44,19 @@ data class ChangeSettings(
  */
 class QueuedSong internal constructor(
     val deck: Int,
-    val name: String,
+    name: String,
     initial: Song,
     onChange: (song: Song, pushNow: Boolean) -> Unit,
 ) {
-    val editor = SongEditor(initial, onChange).also { it.markSaved(initial) }
+    private var shown by mutableStateOf(initial)
+    val editor = SongEditor(initial) { edited, pushNow -> shown = edited; onChange(edited, pushNow) }.also { it.markSaved(initial) }
     val song: Song get() = editor.song
+    /** [song] as a state, for a screen that shows it to follow its edits. */
+    val observed: Song get() = shown
     var settings by mutableStateOf(ChangeSettings())
+    /** The song file's name, which a rename moves. */
+    var name by mutableStateOf(name)
+        internal set
 }
 
 /** The queued song as kept in the session: the file it came from, its change and its working copy. */
@@ -85,6 +91,14 @@ interface DeckHost {
     fun stopClips(deck: Int)
     /** Stops [deck] where it is, its tails ringing on. */
     fun stop(deck: Int)
+    /** Clip mode: launches [track]'s clip in scene [sceneId] (the engine's id) on [deck]. */
+    fun launchClip(deck: Int, track: Int, sceneId: Long)
+    /** Clip mode: launches scene [sceneId] on [deck]; that deck's other tracks stop. */
+    fun launchScene(deck: Int, sceneId: Long)
+    /** Clip mode: calls off [track]'s waiting launch on [deck]. */
+    fun cancelLaunch(deck: Int, track: Int)
+    /** Starts [deck] if it's stopped, joining the running clock. Not a change. */
+    fun start(deck: Int)
 
     companion object {
         const val STARTED = 1
@@ -130,6 +144,27 @@ class SongQueue(
 
     /** The song on the free deck: the queued one, or the one playing out. */
     val otherName: String? get() = queued?.name ?: outgoing?.song?.name
+
+    /** The song on the free deck, as the grid shows it beside the open one. A state. */
+    val otherSong: Song? get() = queued?.observed ?: outgoing?.song
+
+    /**
+     * The queued song's block was touched last, so undo, the settings
+     * windows, save and rename act on it. Off whenever it goes.
+     */
+    var focusQueued by mutableStateOf(false)
+        private set
+
+    fun focus(queuedSong: Boolean) {
+        focusQueued = queuedSong && queued != null
+    }
+
+    /** The editor of the focused song: the queued one's, or [main]. */
+    val focusedEditor: SongEditor? get() = if (focusQueued) queued?.editor ?: main else main
+
+    /** The free deck sets the tempo, from [handOver], until it's unloaded or becomes the open song. */
+    var handedOver by mutableStateOf(false)
+        private set
 
     /** A song is queued or one is playing out: [poll] has work to do. */
     val active: Boolean get() = queued != null || outgoing != null
@@ -225,6 +260,7 @@ class SongQueue(
         host.sync(loaded, deck)
         host.loaded(loaded, deck)
         queued = q
+        focusQueued = false
         return q
     }
 
@@ -252,7 +288,9 @@ class SongQueue(
         val started = host.followState(q.deck) and DeckHost.STARTED != 0
         host.follow(q.deck, -1, 0, 0)
         armed = null
-        if (started) host.lead(playingDeck)
+        if (started || handedOver) host.lead(playingDeck)
+        handedOver = false
+        focusQueued = false
         host.clear(q.deck)
     }
 
@@ -264,6 +302,7 @@ class SongQueue(
         host.sync(q.song, q.deck)
         host.loaded(q.song, q.deck)
         armed = null
+        if (handedOver) host.lead(q.deck)
     }
 
     fun moveCrossfader(x: Float) {
@@ -283,17 +322,65 @@ class SongQueue(
         host.lead(playingDeck)
     }
 
-    /** Clip mode's stop-all: the open song's clips stop, and a song playing out stops too. */
+    /** Clip mode's stop-all: both songs' clips stop on the next line, and a song playing out stops too. */
     fun stopAllClips() {
         host.stopClips(playingDeck)
+        queued?.let { host.stopClips(it.deck) }
         outgoing?.let { host.stop(it.deck) }
     }
 
     /**
-     * Arms the change for [playing], the open song, and finishes one that's
-     * done. Call often, about ten times a second.
+     * Clip mode: launches a clip of the song on the free deck, starting that
+     * deck on the running clock if it's stopped. No change is armed, and the
+     * queued song gets the focus.
      */
-    fun poll(playing: Song) {
+    fun launchClip(track: Int, sceneId: Long) {
+        if (otherSong == null) return
+        focus(true)
+        host.launchClip(freeDeck, track, sceneId)
+        host.start(freeDeck)
+    }
+
+    /** Clip mode: [launchClip] for a whole scene. Only the free deck's other tracks stop. */
+    fun launchScene(sceneId: Long) {
+        if (otherSong == null) return
+        focus(true)
+        host.launchScene(freeDeck, sceneId)
+        host.start(freeDeck)
+    }
+
+    fun cancelLaunch(track: Int) {
+        if (otherSong != null) host.cancelLaunch(freeDeck, track)
+    }
+
+    /** The queued song's deck sets the tempo from now on, a jump to its own. */
+    fun handOver() {
+        if (queued == null) return
+        handedOver = true
+        host.lead(freeDeck)
+    }
+
+    /** Writes the queued song to its file. */
+    fun saveQueued() {
+        val q = queued ?: return
+        write(q.song)
+        q.editor.markSaved(q.song)
+    }
+
+    /** The queued song's file was renamed to [name], with [renamed] the song as written. */
+    fun renamedQueued(renamed: Song) {
+        val q = queued ?: return
+        q.editor.rename(renamed.name)
+        q.editor.markSaved(renamed)
+        q.name = renamed.name
+    }
+
+    /**
+     * Arms the change for [playing], the open song, and finishes one that's
+     * done. Call often, about ten times a second. In [clipMode] no change is
+     * armed: the songs are mixed by hand.
+     */
+    fun poll(playing: Song, clipMode: Boolean = false) {
         outgoing?.let { if (host.quiet(it.deck)) finishOutgoing() }
         val q = queued ?: return
         val state = host.followState(q.deck)
@@ -303,6 +390,13 @@ class SongQueue(
         }
         // In a gap the change runs on what it was armed with.
         if (state != 0) return
+        if (clipMode) {
+            if (armed != null) {
+                host.follow(q.deck, -1, 0, 0)
+                armed = null
+            }
+            return
+        }
         val want = Triple(playingDeck, offsetTicks(playing, q.settings), glideTicks(q.song, q.settings))
         if (want != armed) {
             host.follow(q.deck, want.first, want.second, want.third)
@@ -324,6 +418,8 @@ class SongQueue(
         val oldDeck = playingDeck
         queued = null
         armed = null
+        focusQueued = false
+        handedOver = false
         // The change stays armed until the old song is unloaded: the engine plays it to its end rather than looping.
         host.swap(q.deck)
         playingDeck = q.deck

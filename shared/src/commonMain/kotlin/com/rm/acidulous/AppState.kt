@@ -134,8 +134,21 @@ object EngineDecks : com.rm.acidulous.model.DeckHost {
     override fun crossfader(x: Float) = com.rm.acidulous.engine.NativeEngine.setCrossfader(x)
     override fun stopClips(deck: Int) {
         if (app(deck) == 0) com.rm.acidulous.engine.NativeEngine.stopAllClips()
+        else com.rm.acidulous.engine.NativeEngine.deckStopAllClips(app(deck))
     }
     override fun stop(deck: Int) = com.rm.acidulous.engine.NativeEngine.deckStop(app(deck))
+    override fun launchClip(deck: Int, track: Int, sceneId: Long) =
+        com.rm.acidulous.engine.NativeEngine.launchClip(app(deck) * com.rm.acidulous.engine.NativeEngine.DECK_RACKS + track, sceneId)
+    override fun launchScene(deck: Int, sceneId: Long) {
+        if (app(deck) == 0) com.rm.acidulous.engine.NativeEngine.launchScene(sceneId)
+        else com.rm.acidulous.engine.NativeEngine.deckLaunchScene(app(deck), sceneId)
+    }
+    override fun cancelLaunch(deck: Int, track: Int) =
+        com.rm.acidulous.engine.NativeEngine.cancelLaunch(app(deck) * com.rm.acidulous.engine.NativeEngine.DECK_RACKS + track)
+    override fun start(deck: Int) {
+        val a = app(deck)
+        if (a != 0 && !com.rm.acidulous.engine.NativeEngine.deckIsPlaying(a)) com.rm.acidulous.engine.NativeEngine.deckPlay(a)
+    }
 }
 
 /** See [AppState.hooks]. The functions read [App]'s state when they run. */

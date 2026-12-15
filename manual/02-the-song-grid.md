@@ -93,6 +93,26 @@ In the launcher, an empty cell is a looper.
 
 What you end up with is a normal clip. Double tap it to edit it.
 
+### Two songs
+
+Queue a song with **Queue song…** in **file**, or **+ queue** past the last
+scene, and the launcher shows it to the right of the open song with a divider
+between them. On a phone each song takes most of the screen, so drag across to
+the other one.
+
+- Each song has its own track names, scene headers and clips, and they launch
+  on their own song. A scene header only stops its own song's other tracks.
+- Launching anything on the second song starts it in time with the first,
+  without ending the open song.
+- **q:** is the same for both, so their launches land on the same line. Stop
+  stops both.
+- The divider shows the second song's name, tempo and key. Tap it for **Hand
+  over tempo**, which has the second song set the tempo, **Save changes** and
+  **Unload**.
+- The song you touched last has a line along its side of the divider. Undo,
+  save, rename and the track, scene and clip windows act on that song. The
+  clip editor and freezing are the open song's.
+
 ## Zooming
 
 Drag with two fingers to move around the grid and pinch to make the cells

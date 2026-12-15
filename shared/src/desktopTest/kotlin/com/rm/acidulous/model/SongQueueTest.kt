@@ -37,6 +37,10 @@ class SongQueueTest {
         override fun crossfader(x: Float) { engineFader = if (playingDeck == 0) x else 1f - x }
         override fun stopClips(deck: Int) { log += "stop clips $deck" }
         override fun stop(deck: Int) { log += "stop $deck" }
+        override fun launchClip(deck: Int, track: Int, sceneId: Long) { log += "launch $deck $track $sceneId" }
+        override fun launchScene(deck: Int, sceneId: Long) { log += "launch scene $deck $sceneId" }
+        override fun cancelLaunch(deck: Int, track: Int) { log += "cancel $deck $track" }
+        override fun start(deck: Int) { log += "start $deck" }
     }
 
     private fun withSongFile(block: (dir: File, read: (String) -> Song) -> Unit) {
@@ -493,5 +497,79 @@ class SongQueueTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun launchingOnTheQueuedSongStartsItsDeckWithoutAChange() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        val q = runBlocking { queue.queue("Next") }.getOrThrow()!!
+        // Song mode arms the change; clip mode takes it off and arms nothing.
+        queue.poll(main.song)
+        assertNotNull(decks.follows[1])
+        queue.poll(main.song, clipMode = true)
+        assertNull(decks.follows[1])
+        decks.log.clear()
+
+        val scene = q.song.scenes.first().engineId
+        queue.launchClip(0, scene)
+        assertEquals(listOf("launch 1 0 $scene", "start 1"), decks.log)
+        queue.poll(main.song, clipMode = true)
+        assertTrue(decks.follows.isEmpty())
+        assertEquals(q, queue.queued)
+        assertEquals(0, queue.playingDeck)
+        assertEquals(0, decks.lead)
+        assertTrue(queue.focusQueued)
+    }
+
+    @Test
+    fun aSceneHeaderOnTheQueuedSongOnlyActsOnItsDeck() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        val q = runBlocking { queue.queue("Next") }.getOrThrow()!!
+        decks.log.clear()
+
+        val scene = q.song.scenes.last().engineId
+        queue.launchScene(scene)
+        assertEquals(listOf("launch scene 1 $scene", "start 1"), decks.log)
+        // Stop-all stops both songs' clips.
+        decks.log.clear()
+        queue.stopAllClips()
+        assertEquals(listOf("stop clips 0", "stop clips 1"), decks.log)
+    }
+
+    @Test
+    fun theFocusedDeckRoutesUndo() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        val q = runBlocking { queue.queue("Next") }.getOrThrow()!!
+        main.editSong { it.copy(tempo = 101f) }
+        q.editor.editSong { it.copy(tempo = 151f) }
+
+        assertEquals(main, queue.focusedEditor)
+        queue.focus(true)
+        assertEquals(q.editor, queue.focusedEditor)
+        queue.focusedEditor!!.undoSong()
+        assertEquals(Fixtures.song().tempo, q.song.tempo)
+        assertEquals(101f, main.song.tempo)
+        assertEquals(Fixtures.song().tempo, decks.last[1]!!.tempo)
+
+        queue.focus(false)
+        queue.focusedEditor!!.undoSong()
+        assertEquals(Fixtures.song().tempo, main.song.tempo)
+
+        // Focus goes back to the open song when the queued one goes.
+        queue.focus(true)
+        queue.unload()
+        assertFalse(queue.focusQueued)
+        assertEquals(main, queue.focusedEditor)
+        queue.focus(true)
+        assertFalse(queue.focusQueued)
     }
 }
