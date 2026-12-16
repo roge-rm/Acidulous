@@ -45,6 +45,9 @@ expect inline fun <T> locked(lock: Any, block: () -> T): T
 /** A file's date as a list shows it, in the device's language: "3 Mar 14:05". */
 expect fun dayAndTime(millis: Long): String
 
+/** Local date and time for a file name: "2026-12-15 21.04". */
+expect fun fileStamp(millis: Long): String
+
 /** Whether engine calls can be written as lines here (EngineLines): the JVM, not the browser. */
 expect val canRecordEngineLines: Boolean
 

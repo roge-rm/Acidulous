@@ -53,6 +53,26 @@ The buttons round the edge work on every page:
 - **Quantise** quantises the open clip the way the quantise window was last set.
 - **Stop Clip** stops the clips, or the song.
 
+## Two songs
+
+With a second song loaded in clip mode (see
+[Two songs](../02-the-song-grid.md)), **Session** shows it the way the
+grid does: the open song's scenes, a grey divider column, then the second
+song's scenes, so right goes on across the divider. A row is that track in both
+songs. The second song's scene buttons are violet, so you can tell whose a pad
+is with the divider out of view.
+
+A pad launches on its own song, and a scene button plays the scene on its own
+song only. The song you last pressed gets the focus, as on the screen, and the
+buttons down the right are its tracks.
+
+**Fixed Length** jumps to the other song's block, at the same scene if it has
+one, and moves the focus there. Press it again to come back. It's lit in the
+colour of the song it goes to, and dark with one song loaded.
+
+The Launchpad has no free fader for the crossfader. Map it from another
+controller (see [Mapping a controller](../07-midi-and-sync.md)).
+
 Its pads send velocity and pressure, and both are recorded like any keyboard.
 
 Set **launchpad pages** in the devices tab to **notes only** to keep it on

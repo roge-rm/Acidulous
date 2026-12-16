@@ -385,6 +385,35 @@ Java_com_rm_acidulous_engine_EngineNative_nativeCaptureOverflowed(JNIEnv *, jobj
     return host().captureOverflowed() ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeStartSetRecording(JNIEnv *env, jobject, jstring path) {
+    const char *chars = env->GetStringUTFChars(path, nullptr);
+    const std::string result = host().startSetRecording(chars ? chars : "");
+    if (chars) env->ReleaseStringUTFChars(path, chars);
+    return env->NewStringUTF(result.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeStopSetRecording(JNIEnv *, jobject) { host().stopSetRecording(); }
+
+JNIEXPORT jboolean JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetRecording(JNIEnv *, jobject) {
+    return host().setRecording() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordedFrames(JNIEnv *, jobject) {
+    return static_cast<jlong>(host().setRecordedFrames());
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordedPeak(JNIEnv *, jobject) { return host().setRecordedPeak(); }
+
+JNIEXPORT jboolean JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordingGap(JNIEnv *, jobject) {
+    return host().setRecordingGap() ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_rm_acidulous_engine_EngineNative_nativeCaptureDeaf(JNIEnv *, jobject) {
     return host().captureDeaf() ? JNI_TRUE : JNI_FALSE;
@@ -1039,6 +1068,9 @@ JNIEXPORT void JNICALL
 Java_com_rm_acidulous_engine_EngineNative_nativeSetRenderGain(JNIEnv *, jobject, jfloat db) { host().setRenderGain(db); }
 
 JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetRenderDeck(JNIEnv *, jobject, jint deck) { host().setRenderDeck(deck); }
+
+JNIEXPORT void JNICALL
 Java_com_rm_acidulous_engine_EngineNative_nativeSetCountInBars(JNIEnv *, jobject, jint bars) {
     host().setCountInBars(bars);
 }
@@ -1427,6 +1459,223 @@ Java_com_rm_acidulous_engine_EngineNative_nativeSnapshotCommit(JNIEnv *, jobject
 JNIEXPORT void JNICALL
 Java_com_rm_acidulous_engine_EngineNative_nativeSnapshotAbandon(JNIEnv *, jobject, jlong handle) {
     host().snapshotAbandon(handle);
+}
+
+// --- Decks: the song-level calls for one deck. The ones without a deck are deck 0's.
+
+JNIEXPORT jboolean JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSnapshotCommitDeck(JNIEnv *, jobject, jlong handle, jint deck) {
+    return host().snapshotCommit(handle, deck) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckPlay(JNIEnv *, jobject, jint deck, jint sceneIdx) {
+    host().transportPlay(sceneIdx, deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckStop(JNIEnv *, jobject, jint deck) {
+    host().transportStop(deck);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckIsPlaying(JNIEnv *, jobject, jint deck) {
+    return host().isPlaying(deck) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckPosition(JNIEnv *, jobject, jint deck) {
+    return host().positionPacked(deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLoopSong(JNIEnv *, jobject, jint deck, jboolean on) {
+    host().setLoopSong(on == JNI_TRUE, deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLoopScene(JNIEnv *, jobject, jint deck, jboolean on) {
+    host().setLoopScene(on == JNI_TRUE, deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetStopAtEnd(JNIEnv *, jobject, jint deck, jboolean on) {
+    host().setStopAtEnd(on == JNI_TRUE, deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckQueueScene(JNIEnv *, jobject, jint deck, jint idx) {
+    host().queueScene(idx, deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLauncher(JNIEnv *, jobject, jint deck, jboolean on) {
+    host().setLauncher(on == JNI_TRUE, deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckLaunchScene(JNIEnv *, jobject, jint deck, jlong sceneId) {
+    host().launchScene(sceneId, deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckStopAllClips(JNIEnv *, jobject, jint deck) {
+    host().stopAllClips(deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckDrop(JNIEnv *, jobject, jint deck, jint mode) {
+    host().dropClips(deck, mode);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckLaunchStates(JNIEnv *env, jobject, jint deck, jlongArray out) {
+    const jsize n = env->GetArrayLength(out);
+    int64_t packed[acidulous::kRackCount] = {};
+    host().launchStates(packed, static_cast<int32_t>(n), deck);
+    env->SetLongArrayRegion(out, 0, n < acidulous::kRackCount ? n : acidulous::kRackCount,
+                            reinterpret_cast<const jlong *>(packed));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckMountSend(JNIEnv *env, jobject, jint deck, jint slot, jstring typeName) {
+    return host().mountSend(slot, toStdString(env, typeName), deck) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckMountMasterInsert(JNIEnv *env, jobject, jint deck, jint slot, jstring typeName) {
+    return host().mountMasterInsert(slot, toStdString(env, typeName), deck) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckMountGroupInsert(JNIEnv *env, jobject, jint deck, jint group, jint slot, jstring typeName) {
+    return host().mountGroupInsert(group, slot, toStdString(env, typeName), deck) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetSongTuning(JNIEnv *env, jobject, jint deck, jfloatArray ratios) {
+    if (ratios == nullptr || env->GetArrayLength(ratios) < 128) {
+        host().setSongTuning(nullptr, deck);
+        return;
+    }
+    jfloat buf[128];
+    env->GetFloatArrayRegion(ratios, 0, 128, buf);
+    host().setSongTuning(buf, deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetSwingUnit(JNIEnv *, jobject, jint deck, jint unit) {
+    host().setSwingUnit(unit, deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetCrossfader(JNIEnv *, jobject, jfloat x) {
+    host().setCrossfader(x);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetSongFader(JNIEnv *, jobject, jint deck, jfloat gain, jboolean mute) {
+    host().setSongFader(deck, gain, mute);
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSongFaderPeak(JNIEnv *, jobject, jint deck) {
+    return host().songFaderPeak(deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetSetPerformDeck(JNIEnv *, jobject, jint deck) {
+    host().setSetPerformDeck(deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetFollow(JNIEnv *, jobject, jint deck, jint leader, jlong offset, jlong glide,
+                                                               jint jumpScene) {
+    host().setFollow(deck, leader, offset, glide, jumpScene);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeCancelFollows(JNIEnv *, jobject) {
+    host().cancelFollows();
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetLeadDeck(JNIEnv *, jobject, jint deck, jint glide) {
+    host().setLeadDeck(deck, glide);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeSetOpenDeck(JNIEnv *, jobject, jint deck) {
+    host().setOpenDeck(deck);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckFollowState(JNIEnv *, jobject, jint deck) {
+    return host().followState(deck);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckQuiet(JNIEnv *, jobject, jint deck) {
+    return host().deckQuiet(deck) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetTempo(JNIEnv *, jobject, jint deck, jfloat bpm) {
+    host().setDeckTempo(bpm, deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckRewind(JNIEnv *, jobject, jint deck) {
+    host().transportRewind(deck);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckQueuedScene(JNIEnv *, jobject, jint deck) {
+    return host().queuedScene(deck);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckStopAtEndArmed(JNIEnv *, jobject, jint deck) {
+    return host().isStopAtEndArmed(deck) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckPeakLevel(JNIEnv *, jobject, jint deck) {
+    return host().peakLevel(deck);
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckGroupPeak(JNIEnv *, jobject, jint deck, jint group) {
+    return host().groupPeak(group, deck);
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckMasterFade(JNIEnv *, jobject, jint deck) {
+    return host().masterFade(deck);
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckLoudness(JNIEnv *env, jobject, jint deck) {
+    float v[4];
+    host().loudness(v, deck);
+    jfloatArray out = env->NewFloatArray(4);
+    env->SetFloatArrayRegion(out, 0, 4, v);
+    return out;
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckResetLoudness(JNIEnv *, jobject, jint deck) {
+    host().resetLoudness(deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetFill(JNIEnv *, jobject, jint deck, jboolean on) {
+    host().setFill(on == JNI_TRUE, deck);
+}
+
+JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLaunchQuantise(JNIEnv *, jobject, jint deck, jint ticks) {
+    host().setLaunchQuantise(ticks, deck);
 }
 
 JNIEXPORT jint JNICALL

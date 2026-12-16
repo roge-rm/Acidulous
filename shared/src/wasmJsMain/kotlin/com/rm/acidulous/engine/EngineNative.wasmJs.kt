@@ -85,6 +85,24 @@ private fun raw_nativeCaptureDeaf(env: Int): Int =
 private fun raw_nativeCapturedFrames(env: Int): Long =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeCapturedFrames(env, 0)")
 
+private fun raw_nativeStartSetRecording(env: Int, path: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeStartSetRecording(env, 0, path)")
+
+private fun raw_nativeStopSetRecording(env: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeStopSetRecording(env, 0)")
+
+private fun raw_nativeSetRecording(env: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRecording(env, 0)")
+
+private fun raw_nativeSetRecordedFrames(env: Int): Long =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordedFrames(env, 0)")
+
+private fun raw_nativeSetRecordedPeak(env: Int): Float =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordedPeak(env, 0)")
+
+private fun raw_nativeSetRecordingGap(env: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRecordingGap(env, 0)")
+
 private fun raw_nativeRoomTone(env: Int, on: Int, levelDb: Float): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeRoomTone(env, 0, on, levelDb)")
 
@@ -258,6 +276,9 @@ private fun async_nativeMeasureLoudness(arena: Int, tailSeconds: Float, startSce
 
 private fun raw_nativeSetRenderGain(env: Int, db: Float): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRenderGain(env, 0, db)")
+
+private fun raw_nativeSetRenderDeck(env: Int, deck: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetRenderDeck(env, 0, deck)")
 
 private fun raw_nativeLoudness(env: Int): Int =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeLoudness(env, 0)")
@@ -619,6 +640,126 @@ private fun raw_nativeParamNormalized(env: Int, rackId: Int, unit: Int, name: In
 private fun raw_nativeSnapshotAbandon(env: Int, handle: Long): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSnapshotAbandon(env, 0, handle)")
 
+private fun raw_nativeSnapshotCommitDeck(env: Int, handle: Long, deck: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSnapshotCommitDeck(env, 0, handle, deck)")
+
+private fun raw_nativeDeckPlay(env: Int, deck: Int, sceneIdx: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckPlay(env, 0, deck, sceneIdx)")
+
+private fun raw_nativeDeckStop(env: Int, deck: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckStop(env, 0, deck)")
+
+private fun raw_nativeDeckIsPlaying(env: Int, deck: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckIsPlaying(env, 0, deck)")
+
+private fun raw_nativeDeckPosition(env: Int, deck: Int): Long =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckPosition(env, 0, deck)")
+
+private fun raw_nativeDeckSetLoopSong(env: Int, deck: Int, on: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLoopSong(env, 0, deck, on)")
+
+private fun raw_nativeDeckSetLoopScene(env: Int, deck: Int, on: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLoopScene(env, 0, deck, on)")
+
+private fun raw_nativeDeckSetStopAtEnd(env: Int, deck: Int, on: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetStopAtEnd(env, 0, deck, on)")
+
+private fun raw_nativeDeckQueueScene(env: Int, deck: Int, idx: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckQueueScene(env, 0, deck, idx)")
+
+private fun raw_nativeDeckSetLauncher(env: Int, deck: Int, on: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLauncher(env, 0, deck, on)")
+
+private fun raw_nativeDeckLaunchScene(env: Int, deck: Int, sceneId: Long): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckLaunchScene(env, 0, deck, sceneId)")
+
+private fun raw_nativeDeckStopAllClips(env: Int, deck: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckStopAllClips(env, 0, deck)")
+
+private fun raw_nativeDeckDrop(env: Int, deck: Int, mode: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckDrop(env, 0, deck, mode)")
+
+private fun raw_nativeDeckLaunchStates(env: Int, deck: Int, out: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckLaunchStates(env, 0, deck, out)")
+
+private fun raw_nativeDeckMountSend(env: Int, deck: Int, slot: Int, typeName: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckMountSend(env, 0, deck, slot, typeName)")
+
+private fun raw_nativeDeckMountMasterInsert(env: Int, deck: Int, slot: Int, typeName: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckMountMasterInsert(env, 0, deck, slot, typeName)")
+
+private fun raw_nativeDeckMountGroupInsert(env: Int, deck: Int, group: Int, slot: Int, typeName: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckMountGroupInsert(env, 0, deck, group, slot, typeName)")
+
+private fun raw_nativeDeckSetSongTuning(env: Int, deck: Int, ratios: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetSongTuning(env, 0, deck, ratios)")
+
+private fun raw_nativeDeckSetSwingUnit(env: Int, deck: Int, unit: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetSwingUnit(env, 0, deck, unit)")
+
+private fun raw_nativeSetCrossfader(env: Int, x: Float): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetCrossfader(env, 0, x)")
+
+private fun raw_nativeSetSongFader(env: Int, deck: Int, gain: Float, mute: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetSongFader(env, 0, deck, gain, mute)")
+
+private fun raw_nativeSongFaderPeak(env: Int, deck: Int): Float =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSongFaderPeak(env, 0, deck)")
+
+private fun raw_nativeSetSetPerformDeck(env: Int, deck: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetSetPerformDeck(env, 0, deck)")
+
+private fun raw_nativeDeckSetFollow(env: Int, deck: Int, leader: Int, offset: Long, glide: Long, jumpScene: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetFollow(env, 0, deck, leader, offset, glide, jumpScene)")
+
+private fun raw_nativeCancelFollows(env: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeCancelFollows(env, 0)")
+
+private fun raw_nativeSetLeadDeck(env: Int, deck: Int, glideTicks: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetLeadDeck(env, 0, deck, glideTicks)")
+
+private fun raw_nativeSetOpenDeck(env: Int, deck: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetOpenDeck(env, 0, deck)")
+
+private fun raw_nativeDeckFollowState(env: Int, deck: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckFollowState(env, 0, deck)")
+
+private fun raw_nativeDeckQuiet(env: Int, deck: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckQuiet(env, 0, deck)")
+
+private fun raw_nativeDeckSetTempo(env: Int, deck: Int, bpm: Float): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetTempo(env, 0, deck, bpm)")
+
+private fun raw_nativeDeckRewind(env: Int, deck: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckRewind(env, 0, deck)")
+
+private fun raw_nativeDeckQueuedScene(env: Int, deck: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckQueuedScene(env, 0, deck)")
+
+private fun raw_nativeDeckStopAtEndArmed(env: Int, deck: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckStopAtEndArmed(env, 0, deck)")
+
+private fun raw_nativeDeckPeakLevel(env: Int, deck: Int): Float =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckPeakLevel(env, 0, deck)")
+
+private fun raw_nativeDeckGroupPeak(env: Int, deck: Int, group: Int): Float =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckGroupPeak(env, 0, deck, group)")
+
+private fun raw_nativeDeckMasterFade(env: Int, deck: Int): Float =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckMasterFade(env, 0, deck)")
+
+private fun raw_nativeDeckLoudness(env: Int, deck: Int): Int =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckLoudness(env, 0, deck)")
+
+private fun raw_nativeDeckResetLoudness(env: Int, deck: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckResetLoudness(env, 0, deck)")
+
+private fun raw_nativeDeckSetFill(env: Int, deck: Int, on: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetFill(env, 0, deck, on)")
+
+private fun raw_nativeDeckSetLaunchQuantise(env: Int, deck: Int, ticks: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLaunchQuantise(env, 0, deck, ticks)")
+
 /** The engine through its bridge compiled to WebAssembly: see Jni and platform/web/jni.h. */
 internal actual object EngineNative {
     actual fun nativePanic() {
@@ -800,6 +941,47 @@ internal actual object EngineNative {
     actual fun nativeCapturedFrames(): Long {
         val raw_ = raw_nativeCapturedFrames(Jni.env)
         val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeStartSetRecording(path: String): String {
+        val jpath = Jni.string(path)
+        val raw_ = raw_nativeStartSetRecording(Jni.env, jpath)
+        val result_ = Jni.readString(raw_)
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeStopSetRecording() {
+        raw_nativeStopSetRecording(Jni.env)
+        Jni.release()
+    }
+
+    actual fun nativeSetRecording(): Boolean {
+        val raw_ = raw_nativeSetRecording(Jni.env)
+        val result_ = raw_ != 0
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeSetRecordedFrames(): Long {
+        val raw_ = raw_nativeSetRecordedFrames(Jni.env)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeSetRecordedPeak(): Float {
+        val raw_ = raw_nativeSetRecordedPeak(Jni.env)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeSetRecordingGap(): Boolean {
+        val raw_ = raw_nativeSetRecordingGap(Jni.env)
+        val result_ = raw_ != 0
         Jni.release()
         return result_
     }
@@ -1245,6 +1427,11 @@ internal actual object EngineNative {
 
     actual fun nativeSetRenderGain(db: Float) {
         raw_nativeSetRenderGain(Jni.env, db)
+        Jni.release()
+    }
+
+    actual fun nativeSetRenderDeck(deck: Int) {
+        raw_nativeSetRenderDeck(Jni.env, deck)
         Jni.release()
     }
 
@@ -2114,6 +2301,243 @@ internal actual object EngineNative {
 
     actual fun nativeSnapshotAbandon(handle: Long) {
         raw_nativeSnapshotAbandon(Jni.env, handle)
+        Jni.release()
+    }
+
+    actual fun nativeSnapshotCommitDeck(handle: Long, deck: Int): Boolean {
+        val raw_ = raw_nativeSnapshotCommitDeck(Jni.env, handle, deck)
+        val result_ = raw_ != 0
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckPlay(deck: Int, sceneIdx: Int) {
+        raw_nativeDeckPlay(Jni.env, deck, sceneIdx)
+        Jni.release()
+    }
+
+    actual fun nativeDeckStop(deck: Int) {
+        raw_nativeDeckStop(Jni.env, deck)
+        Jni.release()
+    }
+
+    actual fun nativeDeckIsPlaying(deck: Int): Boolean {
+        val raw_ = raw_nativeDeckIsPlaying(Jni.env, deck)
+        val result_ = raw_ != 0
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckPosition(deck: Int): Long {
+        val raw_ = raw_nativeDeckPosition(Jni.env, deck)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckSetLoopSong(deck: Int, on: Boolean) {
+        raw_nativeDeckSetLoopSong(Jni.env, deck, if (on) 1 else 0)
+        Jni.release()
+    }
+
+    actual fun nativeDeckSetLoopScene(deck: Int, on: Boolean) {
+        raw_nativeDeckSetLoopScene(Jni.env, deck, if (on) 1 else 0)
+        Jni.release()
+    }
+
+    actual fun nativeDeckSetStopAtEnd(deck: Int, on: Boolean) {
+        raw_nativeDeckSetStopAtEnd(Jni.env, deck, if (on) 1 else 0)
+        Jni.release()
+    }
+
+    actual fun nativeDeckQueueScene(deck: Int, idx: Int) {
+        raw_nativeDeckQueueScene(Jni.env, deck, idx)
+        Jni.release()
+    }
+
+    actual fun nativeDeckSetLauncher(deck: Int, on: Boolean) {
+        raw_nativeDeckSetLauncher(Jni.env, deck, if (on) 1 else 0)
+        Jni.release()
+    }
+
+    actual fun nativeDeckLaunchScene(deck: Int, sceneId: Long) {
+        raw_nativeDeckLaunchScene(Jni.env, deck, sceneId)
+        Jni.release()
+    }
+
+    actual fun nativeDeckStopAllClips(deck: Int) {
+        raw_nativeDeckStopAllClips(Jni.env, deck)
+        Jni.release()
+    }
+
+    actual fun nativeDeckDrop(deck: Int, mode: Int) {
+        raw_nativeDeckDrop(Jni.env, deck, mode)
+        Jni.release()
+    }
+
+    actual fun nativeDeckLaunchStates(deck: Int, out: LongArray) {
+        val jout = Jni.longs(out)
+        raw_nativeDeckLaunchStates(Jni.env, deck, jout)
+        Jni.copyBack(jout, out)
+        Jni.release()
+    }
+
+    actual fun nativeDeckMountSend(deck: Int, slot: Int, typeName: String): Boolean {
+        val jtypeName = Jni.string(typeName)
+        val raw_ = raw_nativeDeckMountSend(Jni.env, deck, slot, jtypeName)
+        val result_ = raw_ != 0
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckMountMasterInsert(deck: Int, slot: Int, typeName: String): Boolean {
+        val jtypeName = Jni.string(typeName)
+        val raw_ = raw_nativeDeckMountMasterInsert(Jni.env, deck, slot, jtypeName)
+        val result_ = raw_ != 0
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckMountGroupInsert(deck: Int, group: Int, slot: Int, typeName: String): Boolean {
+        val jtypeName = Jni.string(typeName)
+        val raw_ = raw_nativeDeckMountGroupInsert(Jni.env, deck, group, slot, jtypeName)
+        val result_ = raw_ != 0
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckSetSongTuning(deck: Int, ratios: FloatArray?) {
+        val jratios = Jni.floats(ratios)
+        raw_nativeDeckSetSongTuning(Jni.env, deck, jratios)
+        Jni.copyBack(jratios, ratios)
+        Jni.release()
+    }
+
+    actual fun nativeDeckSetSwingUnit(deck: Int, unit: Int) {
+        raw_nativeDeckSetSwingUnit(Jni.env, deck, unit)
+        Jni.release()
+    }
+
+    actual fun nativeSetCrossfader(x: Float) {
+        raw_nativeSetCrossfader(Jni.env, x)
+        Jni.release()
+    }
+
+    actual fun nativeSetSongFader(deck: Int, gain: Float, mute: Boolean) {
+        raw_nativeSetSongFader(Jni.env, deck, gain, if (mute) 1 else 0)
+        Jni.release()
+    }
+
+    actual fun nativeSongFaderPeak(deck: Int): Float {
+        val raw_ = raw_nativeSongFaderPeak(Jni.env, deck)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeSetSetPerformDeck(deck: Int) {
+        raw_nativeSetSetPerformDeck(Jni.env, deck)
+        Jni.release()
+    }
+
+    actual fun nativeDeckSetFollow(deck: Int, leader: Int, offset: Long, glide: Long, jumpScene: Int) {
+        raw_nativeDeckSetFollow(Jni.env, deck, leader, offset, glide, jumpScene)
+        Jni.release()
+    }
+
+    actual fun nativeCancelFollows() {
+        raw_nativeCancelFollows(Jni.env)
+        Jni.release()
+    }
+
+    actual fun nativeSetLeadDeck(deck: Int, glideTicks: Int) {
+        raw_nativeSetLeadDeck(Jni.env, deck, glideTicks)
+        Jni.release()
+    }
+
+    actual fun nativeSetOpenDeck(deck: Int) {
+        raw_nativeSetOpenDeck(Jni.env, deck)
+        Jni.release()
+    }
+
+    actual fun nativeDeckFollowState(deck: Int): Int {
+        val raw_ = raw_nativeDeckFollowState(Jni.env, deck)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckQuiet(deck: Int): Boolean {
+        val raw_ = raw_nativeDeckQuiet(Jni.env, deck)
+        val result_ = raw_ != 0
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckSetTempo(deck: Int, bpm: Float) {
+        raw_nativeDeckSetTempo(Jni.env, deck, bpm)
+        Jni.release()
+    }
+
+    actual fun nativeDeckRewind(deck: Int) {
+        raw_nativeDeckRewind(Jni.env, deck)
+        Jni.release()
+    }
+
+    actual fun nativeDeckQueuedScene(deck: Int): Int {
+        val raw_ = raw_nativeDeckQueuedScene(Jni.env, deck)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckStopAtEndArmed(deck: Int): Boolean {
+        val raw_ = raw_nativeDeckStopAtEndArmed(Jni.env, deck)
+        val result_ = raw_ != 0
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckPeakLevel(deck: Int): Float {
+        val raw_ = raw_nativeDeckPeakLevel(Jni.env, deck)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckGroupPeak(deck: Int, group: Int): Float {
+        val raw_ = raw_nativeDeckGroupPeak(Jni.env, deck, group)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckMasterFade(deck: Int): Float {
+        val raw_ = raw_nativeDeckMasterFade(Jni.env, deck)
+        val result_ = raw_
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckLoudness(deck: Int): FloatArray {
+        val raw_ = raw_nativeDeckLoudness(Jni.env, deck)
+        val result_ = Jni.readFloats(raw_) ?: FloatArray(0)
+        Jni.release()
+        return result_
+    }
+
+    actual fun nativeDeckResetLoudness(deck: Int) {
+        raw_nativeDeckResetLoudness(Jni.env, deck)
+        Jni.release()
+    }
+
+    actual fun nativeDeckSetFill(deck: Int, on: Boolean) {
+        raw_nativeDeckSetFill(Jni.env, deck, if (on) 1 else 0)
+        Jni.release()
+    }
+
+    actual fun nativeDeckSetLaunchQuantise(deck: Int, ticks: Int) {
+        raw_nativeDeckSetLaunchQuantise(Jni.env, deck, ticks)
         Jni.release()
     }
 }

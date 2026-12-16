@@ -47,17 +47,10 @@
     <string name="main_songs">Morceaux…</string>
     <string name="main_import">Importer…</string>
     <string name="main_export">Exporter…</string>
-    <string name="main_share_song">Partager le morceau…</string>
     <string name="main_midi">MIDI…</string>
-    <string name="main_sound">Son…</string>
-    <string name="main_click">Clic</string>
-    <string name="main_stop_all">Couper tout le son</string>
-    <string name="main_mapping">Affectation MIDI</string>
-    <string name="main_item_on">%s ✓</string>
     <string name="main_mapping_exit">Affectation, touchez pour quitter</string>
     <string name="main_settings">Réglages…</string>
     <string name="main_help">Aide…</string>
-    <string name="main_about">À propos…</string>
     <string name="main_mode_clip">▶ clip</string>
     <string name="main_mode_song">☰ morceau</string>
 
@@ -134,4 +127,77 @@
     <string name="bar_rec">enr.</string>
     <string name="bar_play">lire</string>
     <string name="bar_stop">stop</string>
+    <!-- The song queued to play next, on the other deck. -->
+    <string name="queue_menu">Morceau suivant…</string>
+    <string name="queue_title">Morceau suivant</string>
+    <string name="songs_queue">suivant</string>
+    <string name="queue_next">suivant : %s</string>
+    <string name="queue_next_short">→ %s</string>
+    <string name="queue_reading">lecture de %s…</string>
+    <string name="queue_failed">Impossible de lire « %s »</string>
+    <string name="queue_unload">Retirer</string>
+    <string name="queue_save_title">Sauver les changements de %s?</string>
+    <string name="queue_change">Enchaînement…</string>
+    <string name="queue_change_title">Vers « %s »</string>
+    <string name="queue_starts">début</string>
+    <string name="queue_straight">direct</string>
+    <string name="queue_gap">après un blanc</string>
+    <string name="queue_overlap">en chevauchement</string>
+    <string name="queue_gap_length">blanc</string>
+    <string name="queue_beats">temps</string>
+    <string name="queue_bars">mesures</string>
+    <string name="queue_overlap_length">chevauchement</string>
+    <string name="queue_tempo">tempo</string>
+    <string name="queue_jump">saut</string>
+    <string name="queue_scene_tempo">tempo depuis une scène touchée</string>
+    <string name="queue_glide_plain">glisser</string>
+    <!-- A tempo glide over a number of bars: "glide 4 bars". -->
+    <string name="queue_glide">glisser sur %s</string>
+    <string name="queue_add_cell">+ suivant</string>
+    <!-- The place a song just left on the grid, until it closes. -->
+    <string name="queue_slot">+ morceau suivant</string>
+    <string name="deck_hand_over">Passer le tempo</string>
+    <string name="deck_hand_over_glide">Passer le tempo, glisser sur %s</string>
+    <string name="deck_save">Sauver les changements</string>
+    <!-- Dropping a song in clip mode: its clips stop, its tails ring out, then it unloads. -->
+    <string name="deck_drop">Lâcher %s…</string>
+    <string name="deck_drop_title">Lâcher « %s »</string>
+    <string name="deck_drop_line">À la prochaine ligne</string>
+    <string name="deck_drop_loop">À la fin de la boucle</string>
+    <!-- Set lists: songs played one into the next. -->
+    <string name="sets_menu">Listes…</string>
+    <string name="sets_title">Listes</string>
+    <string name="sets_none">Aucune liste</string>
+    <string name="sets_new">Nouvelle</string>
+    <string name="sets_new_title">Nouvelle liste</string>
+    <string name="sets_default_name">Liste</string>
+    <string name="sets_back">‹ listes</string>
+    <string name="sets_rename">renommer</string>
+    <string name="sets_rename_title">Renommer la liste</string>
+    <string name="sets_play">Jouer la liste</string>
+    <string name="sets_stop">Arrêter la liste</string>
+    <string name="sets_add">+ morceau</string>
+    <string name="sets_add_title">Ajouter un morceau</string>
+    <string name="sets_empty">Aucun morceau</string>
+    <string name="sets_missing">introuvable</string>
+    <string name="sets_playing">en cours</string>
+    <string name="sets_delete_title">Supprimer « %s »?</string>
+    <!-- The set's place: "3/9" is the third song of nine. -->
+    <string name="sets_position">%1$d/%2$d</string>
+    <!-- A song queued by hand while a set plays: the set's next song is skipped, or played after it. -->
+    <string name="sets_hand_title">« %s » en suivant</string>
+    <string name="sets_hand_skip">Sauter %s</string>
+    <string name="sets_hand_back">Jouer %s après</string>
+    <!-- How a song in a set comes in, under its name. -->
+    <string name="sets_into_gap">blanc de %s</string>
+    <string name="sets_into_overlap">chevauchement de %s</string>
+    <string name="queue_transpose">transposer</string>
+    <string name="sets_skipped">Impossible d’ouvrir %s, sauté</string>
+    <!-- Recording the set's output, as heard, to one file. -->
+    <string name="set_record">Enregistrer le set</string>
+    <string name="set_record_stop">Arrêter l\'enregistrement du set</string>
+    <string name="set_record_short">enr.</string>
+    <string name="set_recorded">Set enregistré</string>
+    <string name="set_record_failed">Impossible d\'enregistrer le set : %s</string>
+    <string name="set_record_gap">Le stockage n\'a pas suivi, il manque des passages de l\'enregistrement.</string>
 </resources>

@@ -17,7 +17,7 @@ import org.junit.Test
  */
 class DemoSongTest {
 
-    private val demos = listOf(Demo("Squelch") to DemoSong.build())
+    private val demos = listOf(Demo("Squelch") to DemoSong.build(), Demo("Smoulder") to DemoSmoulder.build())
     private class Demo(val name: String)
     private fun Song.clips() = tracks.flatMap { it.clips.values }
     private fun Song.notes() = clips().flatMap { it.notes }
@@ -241,5 +241,31 @@ class DemoSongTest {
         val nexus = DemoSong.build().tracks.firstOrNull { it.machine.type == "Nexus" }
         assertNotNull("no Nexus track", nexus)
         assertTrue("the Nexus patch has no graph", NexusPatch.decode(nexus!!.machine.settings["nexus"]).modules.isNotEmpty())
+    }
+
+    // --- the second demo, for live sets -----------------------------------------------
+
+    @Test
+    fun theSecondDemoMixesWithTheFirst() {
+        val squelch = DemoSong.build()
+        val smoulder = DemoSmoulder.build()
+        assertEquals("Smoulder", smoulder.name)
+        assertTrue("same tempo, so a change has no glide to hear", smoulder.tempo != squelch.tempo)
+        // D Dorian and A Aeolian share every note, so a blend needs no transpose.
+        val notesOf = { k: SongKey -> Scales.intervals[k.scale].map { (it + k.root) % 12 }.toSet() }
+        assertEquals("the keys don't share their notes", notesOf(squelch.key!!), notesOf(smoulder.key!!))
+        assertTrue("it borrows Squelch's machines", smoulder.tracks.count { it.machine.type in setOf("Genesis", "Reflux", "Nexus", "Cumulus") } == 0)
+    }
+
+    @Test
+    fun theSecondDemoStartsAndEndsSparse() {
+        // The ends are drums and bass only, so another song can play over them.
+        val song = DemoSmoulder.build()
+        val rhythm = setOf("Drums", "Shaker", "Bass")
+        for (scene in listOf(song.scenes.first(), song.scenes.last())) {
+            val playing = song.tracks.filter { it.clips[scene.id]?.notes?.isNotEmpty() == true }.map { it.name }
+            assertTrue("'${scene.name}' has more than drums and bass: $playing", rhythm.containsAll(playing))
+        }
+        assertTrue("the intro has bass", song.tracks.first { it.name == "Bass" }.clips[song.scenes.first().id] == null)
     }
 }

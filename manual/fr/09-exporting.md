@@ -40,6 +40,21 @@ que vous jouez : les LUFS intégrés, et en dessous la mesure à court terme
 se remet à zéro chaque fois que vous appuyez sur jouer, ou quand vous la
 touchez.
 
+## Enregistrer le set
+
+**Enregistrer le set** dans **Listes…** ou dans le menu entre deux morceaux, ou **enr.** sous les tranches des
+morceaux dans le mixage, enregistre ce que vous entendez dans un seul fichier
+WAV : la sortie du set, après le crossfader et le limiteur du set. Il continue
+à travers les changements de morceau, les lâchers, les arrêts et les départs jusqu’à ce
+que vous choisissiez **Arrêter l’enregistrement du set** ou touchiez encore le
+bouton, qui montre la durée écoulée. Ce qui est exporté ou figé pendant
+l’enregistrement n’y figure pas.
+
+Le fichier va dans le dossier des enregistrements de l’appli, nommé d’après
+son début, comme **set 2026-12-15 21.04.wav**, à la résolution choisie dans les
+réglages. À l’arrêt, une fenêtre donne le nom du fichier et **Partager**
+l’envoie ailleurs.
+
 ## Les exportations se répètent
 
 Exporter deux fois le même morceau donne des fichiers identiques, car chaque
@@ -84,7 +99,7 @@ Quand une exportation est finie, **Partager** l’envoie tout de suite par le
 menu de partage du téléphone : courriel, Drive, une conversation ou une autre
 appli. Les pistes séparées partent avec tous leurs fichiers ensemble.
 
-**Partager le morceau…** dans le menu fichier envoie le morceau ouvert en
+**partager** à côté de **fichier du morceau** dans la fenêtre d’export envoie le morceau ouvert en
 paquet, échantillons compris, pour que quelqu’un d’autre l’ouvre dans Acidulous.
 
 L’inverse fonctionne aussi. Ouvrez un fichier MIDI, un paquet, une voix partagée

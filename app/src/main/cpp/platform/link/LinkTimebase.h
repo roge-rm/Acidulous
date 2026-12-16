@@ -47,7 +47,7 @@ class LinkTimebase final : public Timebase {
     void setFallbackLatency(int64_t micros);
 
     /** UI thread: send the song's tempo to Link without waiting for a block. */
-    void tempoFromApp(double bpm);
+    void tempoFromApp(double bpm) override;
 
     // --- Timebase, on the audio thread --------------------------------------
     State capture(int64_t framesRendered) override;

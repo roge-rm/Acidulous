@@ -47,7 +47,12 @@ import com.rm.acidulous.res.*
  * to a tablet sized limit.
  */
 @Composable
-fun SettingsDialog(trackNames: List<String> = emptyList(), onDismiss: () -> Unit) {
+fun SettingsDialog(
+    trackNames: List<String> = emptyList(),
+    /** Opens the sound window (recorder and library) on [RecorderPage.Record] or [RecorderPage.Library]. */
+    onSound: ((RecorderPage) -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     var tab by rememberSaveable { mutableStateOf(0) }
     // The same shell as the machine picker: the body is as tall as the
     // tallest tab so the window and the Done button don't move between tabs.
@@ -57,7 +62,7 @@ fun SettingsDialog(trackNames: List<String> = emptyList(), onDismiss: () -> Unit
         pages = listOf(
             { DisplayTab() },
             { AudioTab(trackNames) },
-            { RecordTab() },
+            { RecordTab(onSound) },
             { NewSongSection() },
         ),
         onDismiss = onDismiss,
@@ -81,6 +86,10 @@ private fun DisplayTab() {
                 when (UiPrefs.theme) { ThemeMode.Auto -> 0; ThemeMode.Light -> 1; ThemeMode.Dark -> 2; ThemeMode.HighContrast -> 3 },
                 columns = 2,
             ) { UiPrefs.chooseTheme(listOf(ThemeMode.Auto, ThemeMode.Light, ThemeMode.Dark, ThemeMode.HighContrast)[it]) }
+            // How a queued song sits beside the open one in clip mode. In the order of TwoSongs.
+            SwitchGrid(stringResource(Res.string.settings_two_songs), stringArrayResource(Res.array.settings_two_songs_choices).toList(), UiPrefs.twoSongs.ordinal, columns = 3) {
+                UiPrefs.chooseTwoSongs(TwoSongs.entries[it])
+            }
             // Each language named in itself, so it can be found from any other,
             // in a menu: the list will outgrow a row of switches.
             if (com.rm.acidulous.AppHost.current.canChooseLanguage) {
@@ -355,8 +364,15 @@ private fun AudioTab(trackNames: List<String>) {
 }
 
 @Composable
-private fun RecordTab() {
+private fun RecordTab(onSound: ((RecorderPage) -> Unit)?) {
     WindowCards {
+        // The sound window: recording from the input, and the sounds already saved.
+        if (onSound != null) WindowCard(stringResource(Res.string.settings_sound)) {
+            val pages = stringArrayResource(Res.array.sound_tabs)
+            SwitchGrid(stringResource(Res.string.settings_sound_open), listOf(pages[0], pages[2]), -1, columns = 1) {
+                onSound(if (it == 0) RecorderPage.Record else RecorderPage.Library)
+            }
+        }
         WindowCard(stringResource(Res.string.settings_recording)) {
             // Always 48 kHz; only the bit depth is a choice, for recordings and exports.
             SwitchGrid(stringResource(Res.string.settings_depth), stringArrayResource(Res.array.settings_depth_choices).toList(), if (UiPrefs.recordBits == 24) 0 else 1) {

@@ -183,6 +183,8 @@ fun ClipSettingsDialog(
     /** Renders this clip to audio, or throws the render away. Both dismiss. */
     onFreeze: () -> Unit = {},
     onThaw: () -> Unit = {},
+    /** Whether freeze and thaw are offered. */
+    canFreeze: Boolean = true,
     /** Empties it of notes and automation, keeping its settings. Dismisses. */
     onClear: () -> Unit = {},
     /** Puts this clip on the clipboard. [onCut] copies and then clears. Both dismiss. */
@@ -243,9 +245,9 @@ fun ClipSettingsDialog(
                 }
                 // Freeze is an action, not a setting, so it runs and closes
                 // straight away. Everything else waits for OK.
-                if (frozen != null) {
+                if (canFreeze && frozen != null) {
                     SwitchGrid(stringResource(if (stale) Res.string.clip_stale else Res.string.clip_audio), listOf(stringResource(Res.string.clip_thaw)), -1) { onThaw() }
-                } else if (clip.notes.isNotEmpty()) {
+                } else if (canFreeze && clip.notes.isNotEmpty()) {
                     SwitchGrid(stringResource(Res.string.clip_audio), listOf(stringResource(Res.string.clip_freeze)), -1) { onFreeze() }
                 }
             }
@@ -385,11 +387,12 @@ fun PickerDialog(title: String, options: List<String>, onDismiss: () -> Unit, on
 }
 
 @Composable
-fun TextInputDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+fun TextInputDialog(title: String, initial: String, onDismiss: () -> Unit, maxWidth: Dp = Dp.Unspecified, onConfirm: (String) -> Unit) {
     var value by remember { mutableStateOf(initial) }
     PlainDialog(
         title = title,
         onDismiss = onDismiss,
+        maxWidth = maxWidth,
         confirmLabel = stringResource(Res.string.ok),
         confirmEnabled = value.isNotBlank(),
         onConfirm = { if (value.isNotBlank()) onConfirm(value.trim()) },
@@ -488,6 +491,9 @@ fun TempoDialog(
     song: Song, onDismiss: () -> Unit,
     /** The tunings to choose from: built in and imported. */
     tunings: List<com.rm.acidulous.model.Tuning> = com.rm.acidulous.model.Tunings.builtIn,
+    /** The click, on or off. Turned as it's touched, like the other click settings. */
+    clickOn: Boolean = false,
+    onClick: (Boolean) -> Unit = {},
     onConfirm: (Song) -> Unit,
 ) {
     var bpm by remember { mutableStateOf(song.tempo) }
@@ -539,7 +545,7 @@ fun TempoDialog(
                 )
             },
             keyCard.takeIf { keyPage },
-            { ClickPage() },
+            { ClickPage(clickOn, onClick) },
             linkPage,
         ),
     )
@@ -1112,11 +1118,12 @@ private fun formatBpm(bpm: Float): String =
     if (kotlin.math.abs(bpm - bpm.toInt()) < 0.05f) "%.0f".format(bpm) else "%.1f".format(bpm)
 
 @Composable
-private fun ClickPage() {
+private fun ClickPage(clickOn: Boolean, onClick: (Boolean) -> Unit) {
     // These all apply as you touch them, since they belong to the device and
     // not the song, so Cancel doesn't undo them.
     WindowCards {
         WindowCard(stringResource(Res.string.click_card)) {
+            SwitchGrid(stringResource(Res.string.click_card), stringArrayResource(Res.array.off_on).toList(), if (clickOn) 1 else 0) { onClick(it == 1) }
             SwitchGrid(stringResource(Res.string.click_sound), stringArrayResource(Res.array.click_voices).toList(), UiPrefs.clickVoice, columns = 3) { UiPrefs.chooseClickVoice(it) }
             SwitchGrid(stringResource(Res.string.click_ticks_on), stringArrayResource(Res.array.click_divisions).toList(), UiPrefs.clickDivision, columns = 3) { UiPrefs.chooseClickDivision(it) }
             SwitchGrid(stringResource(Res.string.click_plays), stringArrayResource(Res.array.click_when).toList(), UiPrefs.clickWhen, columns = 1) { UiPrefs.chooseClickWhen(it) }
@@ -1211,12 +1218,14 @@ fun PlainDialog(
      * row, so the window draws it in its body instead.
      */
     wideHeader: (@Composable () -> Unit)? = null,
+    /** A cap on the window's width either way up, for a short window that would otherwise run across a tablet. */
+    maxWidth: Dp = Dp.Unspecified,
     content: @Composable () -> Unit,
 ) {
     DialogShell(
         title, onDismiss, dismissLabel, maxBodyHeight,
         confirmLabel = confirmLabel, confirmEnabled = confirmEnabled, onConfirm = onConfirm, chips = null,
-        wideHeader = wideHeader,
+        wideHeader = wideHeader, maxWidth = maxWidth,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing)) { content() }
     }
@@ -1236,6 +1245,7 @@ private fun DialogShell(
     wideHeader: (@Composable () -> Unit)? = null,
     /** What the window's keys do, like its tabs' previous and next. */
     keys: List<Pair<KeyAction, () -> Unit>> = emptyList(),
+    maxWidth: Dp = Dp.Unspecified,
     body: @Composable () -> Unit,
 ) {
     var bodyViewport by remember { androidx.compose.runtime.mutableIntStateOf(Int.MAX_VALUE) }
@@ -1323,11 +1333,12 @@ private fun DialogShell(
                 androidx.compose.runtime.withFrameNanos { }
                 settled = true
             }
-            val maxW = if (!wide) 720.dp else if (!roomy || fit.natural <= 0) FitMaxW else with(
+            val shellW = if (!wide) 720.dp else if (!roomy || fit.natural <= 0) FitMaxW else with(
                 androidx.compose.ui.platform.LocalDensity.current,
             ) {
                 (fit.natural.toDp() + FitChromeW).coerceIn(if (chips != null) FitMinTabsW else FitMinW, FitMaxW)
             }
+            val maxW = if (maxWidth == Dp.Unspecified) shellW else minOf(shellW, maxWidth)
             androidx.compose.material3.Surface(
                 // The width cap goes before fillMaxWidth. After it, the fill
                 // would already have fixed the width and the cap couldn't
@@ -1577,6 +1588,8 @@ internal fun DialogRow(
     /** Another action before it, "share" in the patch list. */
     shareLabel: String = "",
     onShare: (() -> Unit)? = null,
+    /** What TalkBack says for [onShare], when it isn't sharing. */
+    shareSaid: String? = null,
     onClick: () -> Unit,
 ) {
     val c = com.rm.acidulous.ui.theme.Acid.colors
@@ -1601,7 +1614,7 @@ internal fun DialogRow(
             Text(trailing, color = if (on) c.teal else c.textDim, fontSize = AcidText.caption)
         }
         if (onShare != null) {
-            val said = stringResource(Res.string.a11y_share_patch, name)
+            val said = shareSaid ?: stringResource(Res.string.a11y_share_patch, name)
             Text(
                 shareLabel, color = c.accent, fontSize = AcidText.body,
                 modifier = Modifier.clip(RoundedCornerShape(4.dp))

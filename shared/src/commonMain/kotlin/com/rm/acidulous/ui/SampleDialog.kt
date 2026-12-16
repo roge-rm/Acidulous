@@ -55,6 +55,7 @@ fun SampleDialog(
     editor: SongEditor,
     onBack: () -> Unit,
 ) {
+    val deck = songDeck()
     val c = Acid.colors
     val info = remember(trackIndex, track.machine.type) { NativeEngine.machineParamInfo(track.machine.type) }
     val b = rememberParamBinding(trackIndex, track.machine.type, info, editor)
@@ -84,14 +85,14 @@ fun SampleDialog(
         // source may be a ten minute track, which would stall drawing.
         // Re-fetched on zoom so the engine gives real detail at every zoom level.
         val out = FloatArray(columns * 2)
-        val total = NativeEngine.sampleInfo(trackIndex, pad).split('|').getOrNull(1)?.toIntOrNull() ?: 0
+        val total = NativeEngine.sampleInfo(deck.rack(trackIndex), pad).split('|').getOrNull(1)?.toIntOrNull() ?: 0
         val a = (viewFrom * total).toInt().coerceIn(0, maxOf(0, total - 1))
         val z = ((viewFrom + viewSpan) * total).toInt().coerceIn(a + 1, maxOf(1, total))
         val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            NativeEngine.sampleShape(trackIndex, pad, out, if (total > 0) a else 0, if (total > 0) z else 0)
+            NativeEngine.sampleShape(deck.rack(trackIndex), pad, out, if (total > 0) a else 0, if (total > 0) z else 0)
         }
         shape = if (got > 0) out else FloatArray(0)
-        meta = NativeEngine.sampleInfo(trackIndex, pad)
+        meta = NativeEngine.sampleInfo(deck.rack(trackIndex), pad)
     }
 
     val startDef = b.infoOf(n("start"))
@@ -119,7 +120,7 @@ fun SampleDialog(
                 modifier = Modifier.weight(1f), maxLines = 1,
             )
             TextButton(
-                onClick = { NativeEngine.noteOn(trackIndex, 36 + pad, 110) },
+                onClick = { NativeEngine.noteOn(deck.rack(trackIndex), 36 + pad, 110) },
             ) { Text(stringResource(Res.string.pad_play), color = c.accent, fontSize = AcidText.body) }
             TextButton(onClick = {
                 if (startDef != null) b.set(startDef.name, startDef.unmap(0f))

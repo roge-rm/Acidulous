@@ -27,6 +27,13 @@
         <item>sombre</item>
         <item>contraste élevé</item>
     </string-array>
+    <string name="settings_two_songs">deux morceaux</string>
+    <!-- In the order of TwoSongs: auto is stacked upright, side by side otherwise. -->
+    <string-array name="settings_two_songs_choices">
+        <item>auto</item>
+        <item>côte à côte</item>
+        <item>empilés</item>
+    </string-array>
     <string name="settings_size_second">taille du second écran</string>
     <string name="settings_size">taille</string>
     <!-- The desktop build's output choice; the phone has none. -->
@@ -74,6 +81,8 @@
         <item>auto</item>
     </string-array>
     <string name="settings_recording">enregistrement</string>
+    <string name="settings_sound">son</string>
+    <string name="settings_sound_open">ouvrir</string>
     <!-- Bits per sample for recordings and exports. -->
     <string name="settings_depth">résolution</string>
     <!-- Bars of clicks before recording starts. -->
@@ -122,6 +131,7 @@
     <string name="settings_arriving_track">piste</string>
     <!-- The second screen's pages: the mixer, and a machine's panel. -->
     <string name="second_mix">mix</string>
+    <string name="second_decks">platines</string>
     <string name="second_panel">panneau</string>
     <string name="second_grid">grille</string>
     <string name="second_piano">piano</string>

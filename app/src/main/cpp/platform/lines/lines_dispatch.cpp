@@ -42,6 +42,7 @@ jboolean Java_com_rm_acidulous_engine_EngineNative_nativeSnapshotSetClip(JNIEnv 
 jboolean Java_com_rm_acidulous_engine_EngineNative_nativeSnapshotSetLane(JNIEnv *, jobject, jlong, jint, jint, jstring, jstring, jstring, jboolean, jfloatArray);
 jboolean Java_com_rm_acidulous_engine_EngineNative_nativeSnapshotCommit(JNIEnv *, jobject, jlong);
 void Java_com_rm_acidulous_engine_EngineNative_nativeSnapshotAbandon(JNIEnv *, jobject, jlong);
+jboolean Java_com_rm_acidulous_engine_EngineNative_nativeSnapshotCommitDeck(JNIEnv *, jobject, jlong, jint);
 }
 
 namespace acidulous::lines {
@@ -376,6 +377,14 @@ bool callSnapshotAbandon(Reader &in, Replay &r) {
     return true;
 }
 
+bool callSnapshotCommitDeck(Reader &in, Replay &r) {
+    const jlong handle = in.handle();
+    const jint deck = in.i32();
+    if (!in.finish()) return false;
+    r.answered("SnapshotCommitDeck", Java_com_rm_acidulous_engine_EngineNative_nativeSnapshotCommitDeck(r.env, nullptr, handle, deck) != JNI_FALSE);
+    return true;
+}
+
 } // namespace
 
 const Call kCalls[] = {
@@ -415,7 +424,8 @@ const Call kCalls[] = {
     {"SnapshotSetLane", callSnapshotSetLane},
     {"SnapshotCommit", callSnapshotCommit},
     {"SnapshotAbandon", callSnapshotAbandon},
+    {"SnapshotCommitDeck", callSnapshotCommitDeck},
 };
-const int kCallCount = 36;
+const int kCallCount = 37;
 
 } // namespace acidulous::lines

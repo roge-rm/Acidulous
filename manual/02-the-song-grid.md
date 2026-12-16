@@ -22,7 +22,7 @@ the next scene starts.
   it to show the time left instead, or the time since you pressed play, and
   tap again to go back.
 - If something keeps sounding, hold play to silence every note, echo and
-  tail. **Stop all sound** in **file** and **Panic** in About… do the same.
+  tail. **Ctrl+.** or **Alt+P** on a keyboard and **Panic** in About, at the end of Help, do the same.
 - Playing stops by itself when a call comes in, another app starts playing or
   headphones are unplugged.
 - If Acidulous ever closes unexpectedly, it says so next time it opens and
@@ -93,6 +93,82 @@ In the launcher, an empty cell is a looper.
 
 What you end up with is a normal clip. Double tap it to edit it.
 
+### Two songs
+
+Queue a song with **Queue song…** in **file**, or **+ queue** past the last
+scene, and the grid shows it with a divider between the two songs, as an
+arranger and as a launcher. With the screen upright the two songs are one
+above the other and each scrolls on its own; sideways they're side by side.
+**two songs** in Settings picks one way for good.
+
+Like the decks on a DJ mixer, there are two places, A (top or left) and B
+(bottom or right), and a song stays in its place until it unloads. When one
+song changes to the next nothing moves: the title, tempo and the lit line
+move to the new song where it is. The next song you queue goes into the free
+place, so songs take turns. When a song unloads, its place stays as a thin
+**+ queue a song** band for 4 bars, then closes and the other song fills the
+screen. From then on it's A, so the next song you queue comes in below or to
+the right of it. In a set the next song loads straight into the freed place.
+
+- Each song has its own track names, scene headers and clips. In the
+  launcher they launch on their own song, and a scene header only stops its
+  own song's other tracks.
+- In the arranger, tap one of the second song's scene headers to change to it
+  from there. The open song ends with the scene it's playing and the second
+  song comes in at the scene you tapped, straight, after a gap or overlapping
+  as set in **Change…**, at its own tempo straight away. With a glide set
+  there, **tempo from a tapped scene** can glide to it instead. Tap the scene
+  again before the open song ends to call it off, or another of its scenes
+  to start there instead.
+- Launching anything on the second song starts it in time with the first,
+  without ending the open song.
+- **q:** is the same for both, so their launches land on the same line. Stop
+  stops both.
+- The divider shows the second song's name, tempo and key. Tap it for **Hand
+  over tempo**, which has the second song set the tempo, **Save changes**,
+  **Unload** and **Record the set**. Upright, the band between the songs names
+  the song below it, which can be the open one.
+- The song you touched last has a line along its side of the divider. Undo,
+  save, rename, the track, scene and clip windows, freezing, looping, arming a
+  tape, recording, export and MIDI by channel act on that song. The clip
+  editor is the open song's.
+- Freezing or exporting one song needs the other one stopped.
+- While both play, the master meter shows the set's output, after the
+  crossfader.
+- The crossfader above the bottom bar mixes the two, A at its left end and B
+  at its right, each end named for the song in that place. A change doesn't
+  move it. Drag its handle, and double tap the handle to centre it. In the
+  middle both are at full level. It's also on the mixer, with a fader per
+  song, and on **live**, and it can be mapped to a MIDI controller. When a song
+  unloads and the other takes place A, a mapped fader does nothing until you
+  move it past where the crossfader is, so the level doesn't jump.
+- **Drop** in the divider's menu ends either song: pick **On the next line**
+  or **At the end of the loop**. Its clips stop there, their tails ring out
+  and it unloads, asking to save if it changed. If you drop the open song, the
+  other one becomes the open song with the tempo and the metronome, and the
+  sound doesn't jump. A song you queued meanwhile loads into its place once it's gone.
+
+### Sets
+
+A set is a list of songs to play one into the next. Open **Sets…** in
+**file**, then **New**, and add songs with **+ song**.
+
+- Each song after the first says how it comes in: straight, after a gap or
+  overlapping, how the tempo moves to it, and a transpose for its tracks
+  (drums stay as they are). Tap that line to change it.
+- **↑** and **↓** move a song, **✕** takes it out of the set. The songs
+  themselves aren't copied: a song you rename is renamed in your sets too,
+  and one you delete shows as missing and is skipped when its turn comes.
+- **Play set** opens the first song and queues the second. Each time a song
+  takes over, the next one queues. The tag at the top reads **3/9 next:**
+  and the next song's name.
+- While it plays you can change anything after the open song. The open song
+  is lit and the ones played are dimmed.
+- Queue another song by hand and you're asked whether it takes the place of
+  the set's next song (**Skip**) or plays before it (**Play … after it**).
+- **Stop set** in the set, or in the tag's menu, leaves the set. Opening
+  another song does too. What's queued stays queued.
+
 ## Zooming
 
 Drag with two fingers to move around the grid and pinch to make the cells
@@ -137,6 +213,9 @@ would.
 
 If a scene ramps to a new tempo, frozen clips in it are time-stretched through
 the ramp without changing pitch.
+
+A set's transpose moves frozen clips too, up to an octave either way, without
+changing their timing. Past an octave the clip plays its machine.
 
 Changing the machine, either effect, the tempo or the clip's notes and lanes
 makes a freeze out of date: the clip gets a mark and plays its machine. Thaw it

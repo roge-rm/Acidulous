@@ -67,9 +67,18 @@ object EngineSync {
      * What the engine has been sent, so only changes are sent again. The live
      * one is [live]; a recording that mustn't touch the engine runs the
      * ensure functions against a [Memory] of its own, which the loads running
-     * on the worker can't see.
+     * on the worker can't see. Each deck has its own live memory: deck d's
+     * track t is engine rack d * 16 + t.
      */
-    class Memory(val live: Boolean = false) {
+    class Memory(val live: Boolean = false, deck: Int = 0) {
+        /** The app's deck: 0 the open song's, 1 the queued one's (see NativeEngine.playingDeck). Swapped by [swapDecks]. */
+        var deck = deck
+        /** Which memory this is, for keys that must not change when the decks swap. */
+        val id = deck
+        /** The deck's first rack, as the app numbers them. */
+        val base get() = deck * RACKS
+        /** The screen's readouts (formula errors, map status and the like) follow deck 0 only. */
+        val shown get() = live && deck == 0
         val mounted = arrayOfNulls<String>(RACKS)
         val mountedEffects = Array(RACKS) { arrayOfNulls<String>(EFFECT_SLOTS) }
         val mountedModifiers = Array(RACKS) { arrayOfNulls<String>(MODIFIER_SLOTS) }
@@ -124,7 +133,10 @@ object EngineSync {
         voiceSpecs.clear()
     }
     }
-    private val live = Memory(true)
+    private var live = Memory(true)
+    /** The queued song's deck. */
+    private var queuedLive = Memory(true, 1)
+    private fun memoryOf(deck: Int) = if (deck == 0) live else queuedLive
 
     private const val TAG = "Acidulous.Sync"
     private const val RACKS = 16
@@ -147,6 +159,10 @@ object EngineSync {
 
     /** The key [effectFormulaErrors] uses for a slot. */
     fun effectFormulaKey(rack: Int, unit: String): String = "${if (effectSlotOf(unit) != null) rack else -1}:$unit"
+
+    /** [effectFormulaKey] with the deck in front past deck 0, for the loaders' bookkeeping both decks share. */
+    private fun slotKey(m: Memory, rack: Int, unit: String): String =
+        if (m.id == 0) effectFormulaKey(rack, unit) else "d${m.id}/" + effectFormulaKey(rack, unit)
 
     /**
      * What the engine said about the last Nexus patch it built, by rack:
@@ -215,9 +231,14 @@ object EngineSync {
      */
     fun forgetEngine() {
         // The host keeps its decoded impulses across a restart; any slot not a Venue after it lets go of its own.
-        com.rm.acidulous.util.locked(orphanImpulses) { orphanImpulses.addAll(live.loadedImpulses.keys) }
+        com.rm.acidulous.util.locked(orphanImpulses) {
+            orphanImpulses.addAll(live.loadedImpulses.keys)
+            orphanImpulses.addAll(queuedLive.loadedImpulses.keys)
+        }
         live.clear()
+        queuedLive.clear()
         synced = null
+        syncedQueued = null
     }
 
 
@@ -251,7 +272,7 @@ object EngineSync {
                 if (m.loadedSamples[key] == rel) continue
                 if (m.mounted[rack] != track.machine.type) continue // machine not m.mounted yet
                 if (rel.isEmpty() && m.loadedSamples[key] == null) { m.loadedSamples[key] = ""; continue } // never loaded: nothing to clear
-                val err = NativeEngine.loadSample(rack, pad, if (rel.isEmpty()) "" else com.rm.acidulous.io.File(root, rel).absolutePath)
+                val err = NativeEngine.loadSample(m.base + rack, pad, if (rel.isEmpty()) "" else com.rm.acidulous.io.File(root, rel).absolutePath)
                 // The key is set either way, so a file that won't load is
                 // reported once, not on every sync. Changing the setting
                 // tries again.
@@ -266,7 +287,7 @@ object EngineSync {
             if (m.loadedSamples[sliceKey] != sliceRel && m.mounted[rack] == track.machine.type &&
                 !(sliceRel.isEmpty() && m.loadedSamples[sliceKey] == null)) {
                 val err = NativeEngine.loadSample(
-                    rack, 13, if (sliceRel.isEmpty()) "" else com.rm.acidulous.io.File(root, sliceRel).absolutePath,
+                    m.base + rack, 13, if (sliceRel.isEmpty()) "" else com.rm.acidulous.io.File(root, sliceRel).absolutePath,
                     // The longer limit: one file for the whole machine, so it
                     // can be a whole track rather than a break.
                     maxSeconds = NativeEngine.SLICE_SECONDS,
@@ -286,7 +307,7 @@ object EngineSync {
     fun ensureMachines(song: Song, m: Memory = live) {
         song.tracks.forEachIndexed { rack, track ->
             if (rack < RACKS && m.mounted[rack] != track.machine.type) {
-                if (NativeEngine.mountMachine(rack, track.machine.type)) {
+                if (NativeEngine.mountMachine(m.base + rack, track.machine.type)) {
                     m.mounted[rack] = track.machine.type
                     for (pad in 0 until 13) m.loadedSamples.remove("$rack:$pad") // a new machine starts empty
                     m.loadedMaps[rack] = null
@@ -300,7 +321,7 @@ object EngineSync {
         }
         for (rack in song.tracks.size until RACKS) {
             if (m.mounted[rack] != null) {
-                NativeEngine.unmountMachine(rack)
+                NativeEngine.unmountMachine(m.base + rack)
                 m.mounted[rack] = null
             }
         }
@@ -317,7 +338,7 @@ object EngineSync {
             for (slot in 0 until EFFECT_SLOTS) {
                 val want = track?.effectAt(slot)?.type?.ifEmpty { null }
                 if (m.mountedEffects[rack][slot] == want) continue
-                if (NativeEngine.mountEffect(rack, slot, want ?: "")) m.mountedEffects[rack][slot] = want
+                if (NativeEngine.mountEffect(m.base + rack, slot, want ?: "")) m.mountedEffects[rack][slot] = want
                 else Log.w(TAG, "could not mount effect ${want ?: "(none)"} on rack $rack slot $slot")
             }
         }
@@ -327,13 +348,19 @@ object EngineSync {
      * Mounts new effects in [slots] of [rack] at the next sync, even where the
      * type is the same, so a patch's inserts start with nothing ringing on.
      */
+    /** [remountEffects] for app rack [appRack]: a track of the open song (0-15) or the queued one (16-31). */
+    fun remountEffectsAt(appRack: Int, slots: Collection<Int>) {
+        if (appRack !in 0 until 2 * RACKS) return
+        remountEffects(appRack % RACKS, slots, memoryOf(appRack / RACKS))
+    }
+
     fun remountEffects(rack: Int, slots: Collection<Int>, m: Memory = live) {
         if (rack !in 0 until RACKS) return
         for (slot in slots) {
             if (slot !in 0 until EFFECT_SLOTS) continue
             m.mountedEffects[rack][slot] = null
             m.loadedEffectFormulas.remove(effectFormulaKey(rack, effectUnit(slot)))
-            val key = effectFormulaKey(rack, effectUnit(slot))
+            val key = slotKey(m, rack, effectUnit(slot))
             if (m.loadedImpulses.remove(key) != null && m.live) com.rm.acidulous.util.locked(orphanImpulses) { orphanImpulses.add(key) }
         }
     }
@@ -349,14 +376,14 @@ object EngineSync {
         for (slot in 0 until SEND_SLOTS) {
             val want = song.master.sendAt(slot).type.ifEmpty { null }
             if (m.mountedSends[slot] == want) continue
-            if (NativeEngine.mountSend(slot, want ?: "")) m.mountedSends[slot] = want
+            if (if (m.deck == 0) NativeEngine.mountSend(slot, want ?: "") else NativeEngine.deckMountSend(m.deck, slot, want ?: "")) m.mountedSends[slot] = want
             else Log.w(TAG, "could not mount send ${want ?: "(none)"} on slot $slot")
         }
         // The master inserts, the same way.
         for (slot in 0 until MASTER_INSERT_SLOTS) {
             val want = song.master.insertAt(slot).type.ifEmpty { null }
             if (m.mountedMasterInserts[slot] == want) continue
-            if (NativeEngine.mountMasterInsert(slot, want ?: "")) m.mountedMasterInserts[slot] = want
+            if (if (m.deck == 0) NativeEngine.mountMasterInsert(slot, want ?: "") else NativeEngine.deckMountMasterInsert(m.deck, slot, want ?: "")) m.mountedMasterInserts[slot] = want
             else Log.w(TAG, "could not mount master insert ${want ?: "(none)"} on slot $slot")
         }
     }
@@ -366,7 +393,7 @@ object EngineSync {
         for (g in 0 until MAX_GROUPS) for (slot in 0 until GROUP_INSERT_SLOTS) {
             val want = song.master.groups.getOrNull(g)?.insertAt(slot)?.type?.ifEmpty { null }
             if (m.mountedGroupInserts[g][slot] == want) continue
-            if (NativeEngine.mountGroupInsert(g, slot, want ?: "")) m.mountedGroupInserts[g][slot] = want
+            if (if (m.deck == 0) NativeEngine.mountGroupInsert(g, slot, want ?: "") else NativeEngine.deckMountGroupInsert(m.deck, g, slot, want ?: "")) m.mountedGroupInserts[g][slot] = want
             else Log.w(TAG, "could not mount group ${g + 1} insert ${want ?: "(none)"} on slot $slot")
         }
     }
@@ -379,6 +406,7 @@ object EngineSync {
      * recorded into the take rather than applied on playback.
      */
     fun ensureInputFx(song: Song, m: Memory = live) {
+        if (m.deck != 0) return // the input is the set's, and follows deck 0's song
         for (slot in 0 until INPUT_SLOTS) {
             val want = song.inputAt(slot).type.ifEmpty { null }
             if (m.mountedInput[slot] == want) continue
@@ -409,15 +437,15 @@ object EngineSync {
             if (wanted == null) continue
             val settings = track!!.machine.settings
             load(m) {
-                if (m.live) mapStatus = "loading…"
+                if (m.shown) mapStatus = "loading…"
                 val error = if (wanted.startsWith("sf2:")) {
                     val preset = settings["sf2preset"]?.toIntOrNull() ?: 0
-                    NativeEngine.loadSoundFont(rack, com.rm.acidulous.io.File(root, settings["sf2"]!!).absolutePath, preset)
+                    NativeEngine.loadSoundFont(m.base + rack, com.rm.acidulous.io.File(root, settings["sf2"]!!).absolutePath, preset)
                 } else {
                     val zones = com.rm.acidulous.model.Zones.decode(settings["zones"])
-                    NativeEngine.loadZoneMap(rack, com.rm.acidulous.model.Zones.spec(zones, root), track.name)
+                    NativeEngine.loadZoneMap(m.base + rack, com.rm.acidulous.model.Zones.spec(zones, root), track.name)
                 }
-                if (m.live) mapStatus = if (error.isEmpty()) "" else error
+                if (m.shown) mapStatus = if (error.isEmpty()) "" else error
                 if (error.isNotEmpty()) {
                     Log.w(TAG, "rack $rack map: $error")
                     m.loadedMaps[rack] = null // let a retry happen
@@ -433,7 +461,7 @@ object EngineSync {
             for (slot in 0 until MODIFIER_SLOTS) {
                 val want = track?.modifierAt(slot)?.type?.ifEmpty { null }
                 if (m.mountedModifiers[rack][slot] == want) continue
-                if (NativeEngine.mountInputMod(rack, slot, want ?: "")) m.mountedModifiers[rack][slot] = want
+                if (NativeEngine.mountInputMod(m.base + rack, slot, want ?: "")) m.mountedModifiers[rack][slot] = want
                 else Log.w(TAG, "could not mount modifier ${want ?: "(none)"} on rack $rack slot $slot")
             }
         }
@@ -464,7 +492,7 @@ object EngineSync {
             m.loadedFreezes[rack] = identity
             load(m) {
                 val error = NativeEngine.loadFrozen(
-                    rack,
+                    m.base + rack,
                     frozen.map { it.first }.toLongArray(),
                     frozen.map { it.third.absolutePath }.toTypedArray(),
                     frozen.map { it.second.bpm }.toFloatArray(),
@@ -508,9 +536,9 @@ object EngineSync {
             if (m.loadedReels[rack] == wanted) continue
             m.loadedReels[rack] = wanted
             load(m) {
-                if (m.live) mapStatus = if (wanted.isEmpty()) "" else "Reading audio..."
-                val error = NativeEngine.loadReel(rack, wanted)
-                if (m.live) mapStatus = ""
+                if (m.shown) mapStatus = if (wanted.isEmpty()) "" else "Reading audio..."
+                val error = NativeEngine.loadReel(m.base + rack, wanted)
+                if (m.shown) mapStatus = ""
                 if (error.isNotEmpty()) {
                     problem(Res.string.sync_tape_failed, error)
                     m.loadedReels[rack] = null // let a retry happen
@@ -543,7 +571,7 @@ object EngineSync {
                 val values = FloatArray(CLOUD_PARAMS.size) { i ->
                     track!!.machine.params[CLOUD_PARAMS[i]] ?: Float.NaN
                 }
-                val error = NativeEngine.buildCloud(rack, values)
+                val error = NativeEngine.buildCloud(m.base + rack, values)
                 if (error.isNotEmpty()) {
                     Log.w(TAG, "cumulus rack $rack: $error")
                     m.builtClouds[rack] = null // let a retry happen
@@ -565,21 +593,21 @@ object EngineSync {
             for (slot in 0 until SEND_SLOTS) add(Triple(-1, sendUnit(slot), m.mountedSends[slot]))
             for (slot in 0 until MASTER_INSERT_SLOTS) add(Triple(-1, masterInsertUnit(slot), m.mountedMasterInserts[slot]))
             for (g in 0 until MAX_GROUPS) for (slot in 0 until GROUP_INSERT_SLOTS) add(Triple(-1, groupInsertUnit(g, slot), m.mountedGroupInserts[g][slot]))
-            for (slot in 0 until INPUT_SLOTS) add(Triple(-1, inputUnit(slot), m.mountedInput[slot]))
+            if (m.deck == 0) for (slot in 0 until INPUT_SLOTS) add(Triple(-1, inputUnit(slot), m.mountedInput[slot]))
         }
         for ((rack, unit, mountedType) in slots) {
             val key = effectFormulaKey(rack, unit)
             val wanted = if (mountedType == "Formula") song.slotOf(rack, unit)?.settings?.get("formula").orEmpty() else null
             if (wanted == null) {
                 m.loadedEffectFormulas.remove(key)
-                if (m.live) effectFormulaErrors.remove(key)
+                if (m.shown) effectFormulaErrors.remove(key)
                 continue
             }
             if (m.loadedEffectFormulas[key] == wanted) continue
             m.loadedEffectFormulas[key] = wanted
             load(m) {
-                val error = NativeEngine.loadEffectFormula(maxOf(rack, 0), unit, wanted)
-                if (m.live) effectFormulaErrors[key] = error
+                val error = NativeEngine.loadEffectFormula(m.base + maxOf(rack, 0), unit, wanted)
+                if (m.shown) effectFormulaErrors[key] = error
                 if (error.isNotEmpty()) Log.w(TAG, "formula effect $key: $error")
             }
         }
@@ -591,7 +619,7 @@ object EngineSync {
         for (slot in 0 until SEND_SLOTS) add(Triple(-1, sendUnit(slot), m.mountedSends[slot]))
         for (slot in 0 until MASTER_INSERT_SLOTS) add(Triple(-1, masterInsertUnit(slot), m.mountedMasterInserts[slot]))
         for (g in 0 until MAX_GROUPS) for (slot in 0 until GROUP_INSERT_SLOTS) add(Triple(-1, groupInsertUnit(g, slot), m.mountedGroupInserts[g][slot]))
-        for (slot in 0 until INPUT_SLOTS) add(Triple(-1, inputUnit(slot), m.mountedInput[slot]))
+        if (m.deck == 0) for (slot in 0 until INPUT_SLOTS) add(Triple(-1, inputUnit(slot), m.mountedInput[slot]))
     }
 
     // Venue builds run here rather than on the map loader, since a knob
@@ -616,7 +644,7 @@ object EngineSync {
         val shape = VenueRooms.SHAPE.toList()
         val table by lazy { effectTable(VenueRooms.TYPE) }
         for ((rack, unit, mountedType) in effectSlots(m)) {
-            val key = effectFormulaKey(rack, unit)
+            val key = slotKey(m, rack, unit)
             val slot = if (mountedType == VenueRooms.TYPE) song.slotOf(rack, unit) else null
             if (slot == null || slot.type != VenueRooms.TYPE) {
                 val had = m.loadedImpulses.remove(key) != null
@@ -628,7 +656,7 @@ object EngineSync {
                     }
                     val drop: suspend () -> Unit = drop@{
                         if (m.live && com.rm.acidulous.util.locked(impulseAsked) { impulseAsked[key] } != ask) return@drop
-                        NativeEngine.loadImpulse(maxOf(rack, 0), unit, "", 1f, 1f, 1f)
+                        NativeEngine.loadImpulse(m.base + maxOf(rack, 0), unit, "", 1f, 1f, 1f)
                     }
                     if (m.live) impulseLoader.execute(drop) else com.rm.acidulous.util.runNow(drop)
                 }
@@ -659,7 +687,7 @@ object EngineSync {
                     problem(Res.string.sync_impulse_missing, VenueRooms.displayName(impulse))
                     return@task
                 }
-                val error = NativeEngine.loadImpulse(maxOf(rack, 0), unit, path, values[0], values[1], values[2])
+                val error = NativeEngine.loadImpulse(m.base + maxOf(rack, 0), unit, path, values[0], values[1], values[2])
                 if (error.isNotEmpty()) problem(Res.string.sync_file_failed, shortName(impulse), error)
                 else Log.i(TAG, "venue $key: ${impulse.ifEmpty { "(none)" }} built")
             }
@@ -704,11 +732,11 @@ object EngineSync {
             }
             if (m.loadedFormulas[rack] == wanted) continue
             m.loadedFormulas[rack] = wanted
-            if (wanted == null) { if (m.live) formulaErrors.remove(rack); continue }
+            if (wanted == null) { if (m.shown) formulaErrors.remove(rack); continue }
             val parts = wanted.split("\u0001")
             load(m) {
-                val error = NativeEngine.loadFormula(rack, parts[0], parts[1], parts[2], parts[3])
-                if (m.live) formulaErrors[rack] = error
+                val error = NativeEngine.loadFormula(m.base + rack, parts[0], parts[1], parts[2], parts[3])
+                if (m.shown) formulaErrors[rack] = error
                 if (error.isNotEmpty()) Log.w(TAG, "formulate rack $rack: $error")
             }
         }
@@ -746,9 +774,9 @@ object EngineSync {
                     return@load
                 }
                 val error = when (type) {
-                    "Molt" -> NativeEngine.loadUtterance(rack, path)
-                    BorrowFiles.TYPE -> NativeEngine.loadBorrowFile(rack, path)
-                    else -> NativeEngine.loadTake(rack, path)
+                    "Molt" -> NativeEngine.loadUtterance(m.base + rack, path)
+                    BorrowFiles.TYPE -> NativeEngine.loadBorrowFile(m.base + rack, path)
+                    else -> NativeEngine.loadTake(m.base + rack, path)
                 }
                 // Reported and not retried: a file that won't decode won't
                 // decode the second time either. `m.loadedTakes` is already set,
@@ -799,7 +827,7 @@ object EngineSync {
             m.loadedVoices[at] = wanted
             if (wanted == null) continue
             load(m) {
-                val error = NativeEngine.loadVoice(rack, slot, wanted)
+                val error = NativeEngine.loadVoice(m.base + rack, slot, wanted)
                 if (error.isNotEmpty()) problem(Res.string.sync_file_failed, shortName(setting.substringBeforeLast('/')), error)
             }
         }
@@ -808,10 +836,13 @@ object EngineSync {
     /** A voice was sung into: a Diction singing it hears the new take. */
     fun voicesChanged() {
         synced?.let { ensureVoices(it) }
+        syncedQueued?.let { ensureVoices(it, queuedLive) }
     }
 
     /** The song as last synced, for [play] to reset automated values from. */
     private var synced: Song? = null
+    /** The same for the queued deck. */
+    private var syncedQueued: Song? = null
 
     /**
      * Play, with every automated parameter reset to the song's value first.
@@ -901,6 +932,77 @@ object EngineSync {
         return push(song)
     }
 
+    /** [sync] for a song on [deck]. Deck 0 is the same as [sync]. */
+    fun syncDeck(song: Song, deck: Int): Boolean {
+        if (deck == 0) return sync(song)
+        syncedQueued = song
+        ensureAll(song, memoryOf(deck), frozen = true)
+        return push(song, deck)
+    }
+
+    /**
+     * The queued song is now the open one: the two decks' memories change
+     * places, along with NativeEngine.playingDeck, which the caller moves at
+     * the same time. Main thread.
+     */
+    fun swapDecks() {
+        deckTranspose.reverse()
+        deckPerform.reverse()
+        val was = live
+        live = queuedLive
+        queuedLive = was
+        live.deck = 0
+        queuedLive.deck = 1
+        // The input chain is the set's, and stays as it was.
+        was.mountedInput.copyInto(live.mountedInput)
+        was.mountedInput.fill(null)
+        val song = synced
+        synced = syncedQueued
+        syncedQueued = song
+        formulaErrors.clear()
+        effectFormulaErrors.clear()
+        mapStatus = ""
+    }
+
+    /**
+     * A set's transpose per deck (0 the open song's, 1 the queued one's),
+     * added to each pitched track's own as the channel is pushed. Not part
+     * of the song. Main thread.
+     */
+    private val deckTranspose = IntArray(2)
+
+    /** [deck]'s songs play moved by [semitones] from the next push. */
+    fun setDeckTranspose(deck: Int, semitones: Int) {
+        if (deck in deckTranspose.indices) deckTranspose[deck] = semitones
+    }
+
+    /**
+     * Where each deck's perform effects run while two songs are loaded (0 the
+     * open song's, 1 the queued one's): 0 the song's whole mix, 1-4 a group,
+     * -1 as the song says. Set state, never part of the song. Main thread.
+     */
+    private val deckPerform = intArrayOf(-1, -1)
+
+    /** [deck]'s perform effects run on [target], pushed now and kept for each push of its song. */
+    fun setDeckPerformTarget(deck: Int, target: Int) {
+        if (deck !in deckPerform.indices) return
+        deckPerform[deck] = target
+        val song = if (deck == 0) synced else syncedQueued
+        pushPerformTarget(song?.master ?: Master(), deck * RACKS)
+    }
+
+    /** Stops [deck] and takes everything off it, so it renders nothing once its tails end. */
+    fun clearDeck(deck: Int) {
+        if (deck == 0) return
+        deckTranspose[deck] = 0
+        NativeEngine.deckStop(deck)
+        syncDeck(Song(name = ""), deck)
+        syncedQueued = null
+    }
+
+    /** Sets every parameter the song on [deck] doesn't name to its default, as [pushUnnamedDefaults]. */
+    fun pushUnnamedDefaults(song: Song, deck: Int) = unnamedDefaults(song, deck * RACKS)
+
     /**
      * What [sync] would send a fresh engine, against [m] (a [scratch]
      * memory), for recording a song's engine lines dry. Frozen clips are
@@ -962,7 +1064,7 @@ object EngineSync {
             else (1..8).joinToString("\n") { machine.settings["macro$it"].orEmpty() }.takeIf { it.isNotBlank() }.orEmpty()
             if (m.pushedMacros[rack] == names) continue
             m.pushedMacros[rack] = names
-            NativeEngine.setMacroNames(rack, names)
+            NativeEngine.setMacroNames(m.base + rack, names)
         }
     }
 
@@ -981,18 +1083,21 @@ object EngineSync {
             val key = tuning?.let { "${it.name}|${it.cents.hashCode()}|$root" } ?: "equal"
             if (m.pushedTuning[rack] == key) continue
             m.pushedTuning[rack] = key
-            NativeEngine.setTuning(rack, tuning?.let { com.rm.acidulous.model.Tunings.ratios(it, root) })
+            NativeEngine.setTuning(m.base + rack, tuning?.let { com.rm.acidulous.model.Tunings.ratios(it, root) })
         }
         // Rack -1 is the song's tuning, for the inserts that aren't on a track.
         val songTuning = song.tuning?.takeIf { !it.isEqual }
         val songKey = songTuning?.let { "${it.name}|${it.cents.hashCode()}|$root" } ?: "equal"
         if (m.pushedSongTuning != songKey) {
             m.pushedSongTuning = songKey
-            NativeEngine.setTuning(-1, songTuning?.let { com.rm.acidulous.model.Tunings.ratios(it, root) })
+            val ratios = songTuning?.let { com.rm.acidulous.model.Tunings.ratios(it, root) }
+            if (m.deck == 0) NativeEngine.setTuning(-1, ratios) else NativeEngine.deckSetSongTuning(m.deck, ratios)
         }
     }
 
-    fun push(song: Song): Boolean {
+    /** Builds and commits [deck]'s snapshot, then sends its mixer and parameters. The tempo and input are deck 0's. */
+    fun push(song: Song, deck: Int = 0): Boolean {
+        val base = deck * RACKS
         val handle = NativeEngine.snapshotBegin()
         if (handle == 0L) return false
 
@@ -1105,24 +1210,32 @@ object EngineSync {
             }
         }
 
-        NativeEngine.tempo = song.tempo
         // The swing unit is the song's. The amount is per track and goes with
         // the channel, resolved here so the engine never sees "follow the song".
-        NativeEngine.setSwingUnit(song.swingUnit)
-        NativeEngine.setLoopSong(song.loopSong)
-        Log.d(TAG, "push: ${song.scenes.size} scenes, $cached clips cached, $marshalled marshalled")
-        val ok = NativeEngine.snapshotCommit(handle) // consumes the handle either way
+        // The clock is the set's: a queued song follows the playing one's tempo.
+        if (deck == 0) {
+            NativeEngine.tempo = song.tempo
+            NativeEngine.setSwingUnit(song.swingUnit)
+            NativeEngine.setLoopSong(song.loopSong)
+        } else {
+            NativeEngine.deckSetTempo(deck, song.tempo)
+            NativeEngine.deckSetSwingUnit(deck, song.swingUnit)
+            NativeEngine.deckSetLoopSong(deck, song.loopSong)
+        }
+        Log.d(TAG, "push deck $deck: ${song.scenes.size} scenes, $cached clips cached, $marshalled marshalled")
+        // Consumes the handle either way.
+        val ok = if (deck == 0) NativeEngine.snapshotCommit(handle) else NativeEngine.snapshotCommitDeck(handle, deck)
         song.tracks.forEachIndexed { rack, track ->
             if (rack < RACKS) {
-                pushChannel(rack, track, song.swingOf(track))
-                pushMachineParams(rack, track.machine.params)
-                for (slot in 0 until EFFECT_SLOTS) pushSlot(rack, effectUnit(slot), track.effectAt(slot))
-                for (slot in 0 until MODIFIER_SLOTS) pushSlot(rack, modifierUnit(slot), track.modifierAt(slot))
+                pushChannel(base + rack, track, song.swingOf(track))
+                pushMachineParams(base + rack, track.machine.params)
+                for (slot in 0 until EFFECT_SLOTS) pushSlot(base + rack, effectUnit(slot), track.effectAt(slot))
+                for (slot in 0 until MODIFIER_SLOTS) pushSlot(base + rack, modifierUnit(slot), track.modifierAt(slot))
             }
         }
-        pushMaster(song.master)
-        pushSends(song.master)
-        pushInputFx(song)
+        pushMaster(song.master, base)
+        pushSends(song.master, base)
+        if (deck == 0) pushInputFx(song)
         return ok
     }
 
@@ -1146,10 +1259,12 @@ object EngineSync {
      * queue has one producer. It pauses every couple of hundred messages so
      * the queue (512 entries) can drain.
      */
-    fun pushUnnamedDefaults(song: Song) {
+    fun pushUnnamedDefaults(song: Song) = unnamedDefaults(song, base = 0)
+
+    private fun unnamedDefaults(song: Song, base: Int) {
         var sent = 0
         fun send(rack: Int, unit: String, name: String, v: Float) {
-            NativeEngine.setParam(rack, unit, name, v, record = false)
+            NativeEngine.setParam(base + rack, unit, name, v, record = false)
             if (++sent % 200 == 0) com.rm.acidulous.util.sleepMs(15)
         }
         song.tracks.forEachIndexed { rack, track ->
@@ -1161,7 +1276,7 @@ object EngineSync {
                 val fx = track.effectAt(slot)
                 if (fx.isEmpty) continue
                 for (p in effectTable(fx.type)) if (p.name !in fx.params) send(rack, effectUnit(slot), p.name, p.defaultNormalized)
-                modDefaults(rack, effectUnit(slot), fx.params, ::send)
+                modDefaults(rack, effectUnit(slot), fx.params, base, ::send)
             }
             for (slot in 0 until MODIFIER_SLOTS) {
                 val mod = track.modifierAt(slot)
@@ -1174,11 +1289,11 @@ object EngineSync {
             song.master.groups.withIndex().flatMap { (g, group) ->
                 group.inserts.withIndex().map { groupInsertUnit(g, it.index) to it.value }
             } +
-            (0 until INPUT_SLOTS).map { inputUnit(it) to song.inputAt(it) }
+            (if (base == 0) (0 until INPUT_SLOTS).map { inputUnit(it) to song.inputAt(it) } else emptyList())
         for ((unit, slot) in slots) {
             if (slot.isEmpty) continue
             for (p in effectTable(slot.type)) if (p.name !in slot.params) send(0, unit, p.name, p.defaultNormalized)
-            modDefaults(0, unit, slot.params, ::send)
+            modDefaults(0, unit, slot.params, base, ::send)
         }
     }
 
@@ -1189,10 +1304,10 @@ object EngineSync {
      * a hair, since a default read back through the curve can differ in the
      * last bit.
      */
-    private fun modDefaults(rack: Int, unit: String, params: Map<String, Float>, send: (Int, String, String, Float) -> Unit) {
+    private fun modDefaults(rack: Int, unit: String, params: Map<String, Float>, base: Int, send: (Int, String, String, Float) -> Unit) {
         for (p in effectTable(com.rm.acidulous.model.InsertMod.TYPE)) {
             if (p.name in params) continue
-            val now = NativeEngine.paramNormalized(rack, unit, p.name)
+            val now = NativeEngine.paramNormalized(base + rack, unit, p.name)
             if (kotlin.math.abs(now - p.defaultNormalized) > 1e-4f) send(rack, unit, p.name, p.defaultNormalized)
         }
     }
@@ -1206,25 +1321,28 @@ object EngineSync {
      * song could differ. Each render starts from the song: every named value,
      * and the default for everything else (see [pushUnnamedDefaults]).
      *
+     * [base] is the song's first app rack: 0 the open song, 16 the queued one.
      * Main thread only, for the reason given there.
      */
-    fun pushForRender(song: Song) {
-        pushUnnamedDefaults(song)
+    fun pushForRender(song: Song, base: Int = 0) {
+        unnamedDefaults(song, base)
         var sent = 0
-        song.tracks.forEachIndexed { rack, track ->
-            if (rack >= RACKS) return@forEachIndexed
-            pushChannel(rack, track, song.swingOf(track))
-            for ((name, v) in track.machine.params) {
+        song.tracks.forEachIndexed { track, t ->
+            if (track >= RACKS) return@forEachIndexed
+            val rack = base + track
+            pushChannel(rack, t, song.swingOf(t))
+            for ((name, v) in t.machine.params) {
                 NativeEngine.setParam(rack, "machine", name, v, record = false)
                 if (++sent % 200 == 0) com.rm.acidulous.util.sleepMs(15)
             }
-            for (slot in 0 until EFFECT_SLOTS) pushSlot(rack, effectUnit(slot), track.effectAt(slot))
-            for (slot in 0 until MODIFIER_SLOTS) pushSlot(rack, modifierUnit(slot), track.modifierAt(slot))
+            for (slot in 0 until EFFECT_SLOTS) pushSlot(rack, effectUnit(slot), t.effectAt(slot))
+            for (slot in 0 until MODIFIER_SLOTS) pushSlot(rack, modifierUnit(slot), t.modifierAt(slot))
             com.rm.acidulous.util.sleepMs(2)
         }
-        pushMaster(song.master)
-        pushSends(song.master)
-        pushInputFx(song)
+        pushMaster(song.master, base)
+        pushSends(song.master, base)
+        // The input is the set's, and follows the open song.
+        if (base == 0) pushInputFx(song)
     }
 
     fun pushMachineParams(rack: Int, params: Map<String, Float>) {
@@ -1244,8 +1362,12 @@ object EngineSync {
     /** The channel, and what the track itself does to its notes on the way to the machine. */
     fun pushChannel(rack: Int, track: com.rm.acidulous.model.Track, swing: Float) {
         pushChannel(rack, track.mixer, swing)
-        val shift = if (MachineUi.takesTranspose(track.machine.type)) track.transpose.coerceIn(-48, 48) else 0
+        val set = deckTranspose.getOrElse(rack / RACKS) { 0 }
+        val pitched = MachineUi.takesTranspose(track.machine.type)
+        val shift = if (pitched) (track.transpose + set).coerceIn(-48, 48) else 0
         NativeEngine.setParam(rack, "channel", "transpose", (shift + 48) / 96f, record = false)
+        // Frozen audio has the track's own transpose in it, so only the set's moves it.
+        NativeEngine.setParam(rack, "channel", "frozenshift", ((if (pitched) set.coerceIn(-48, 48) else 0) + 48) / 96f, record = false)
         NativeEngine.setParam(rack, "channel", "velocity", (track.velocity ?: 0).coerceIn(0, 127) / 127f, record = false)
     }
 
@@ -1266,30 +1388,38 @@ object EngineSync {
         )
     }
 
-    fun pushMaster(m: Master) {
-        NativeEngine.setParam(0, "master", "volume", EngineParams.volume01(m.volume), record = false)
+    /** The master, groups and perform settings of the deck whose first rack is [base]. */
+    fun pushMaster(m: Master, base: Int = 0) {
+        NativeEngine.setParam(base, "master", "volume", EngineParams.volume01(m.volume), record = false)
         // Every group's fader, and unity for groups that don't exist.
         for (g in 0 until MAX_GROUPS) {
             val group = m.groups.getOrNull(g) ?: MixGroup()
-            NativeEngine.setParam(0, "master", "g${g + 1}gain", EngineParams.volume01(group.volume), record = false)
-            NativeEngine.setParam(0, "master", "g${g + 1}mute", EngineParams.bool01(group.mute), record = false)
-            NativeEngine.setParam(0, "master", "g${g + 1}solo", EngineParams.bool01(group.solo), record = false)
-            NativeEngine.setParam(0, "master", "g${g + 1}pan", EngineParams.pan01(group.pan), record = false)
+            NativeEngine.setParam(base, "master", "g${g + 1}gain", EngineParams.volume01(group.volume), record = false)
+            NativeEngine.setParam(base, "master", "g${g + 1}mute", EngineParams.bool01(group.mute), record = false)
+            NativeEngine.setParam(base, "master", "g${g + 1}solo", EngineParams.bool01(group.solo), record = false)
+            NativeEngine.setParam(base, "master", "g${g + 1}pan", EngineParams.pan01(group.pan), record = false)
         }
-        NativeEngine.setParam(0, "master", "limiteron", EngineParams.bool01(m.limiter.on), record = false)
-        NativeEngine.setParam(0, "master", "limiterdrive", EngineParams.unit01(m.limiter.drive), record = false)
+        NativeEngine.setParam(base, "master", "limiteron", EngineParams.bool01(m.limiter.on), record = false)
+        NativeEngine.setParam(base, "master", "limiterdrive", EngineParams.unit01(m.limiter.drive), record = false)
         // The held performance effects' settings. Addressed to a rack like
         // everything on this unit, though they belong to the master.
-        NativeEngine.setParam(0, "perform", "stoplen", m.perform.stopLen / (STOP_LENGTHS - 1f), record = false)
-        NativeEngine.setParam(0, "perform", "throwtime", m.perform.throwTime / (THROW_TIMES.size - 1f), record = false)
-        NativeEngine.setParam(0, "perform", "feedback", (m.perform.feedback / 0.9f).coerceIn(0f, 1f), record = false)
-        NativeEngine.setParam(0, "perform", "riserlen", m.perform.riserLen / (RISER_LENGTHS - 1f), record = false)
-        NativeEngine.setParam(0, "perform", "xmode", m.perform.xMode.toFloat(), record = false)
-        NativeEngine.setParam(0, "perform", "ymode", m.perform.yMode.toFloat(), record = false)
+        NativeEngine.setParam(base, "perform", "stoplen", m.perform.stopLen / (STOP_LENGTHS - 1f), record = false)
+        NativeEngine.setParam(base, "perform", "throwtime", m.perform.throwTime / (THROW_TIMES.size - 1f), record = false)
+        NativeEngine.setParam(base, "perform", "feedback", (m.perform.feedback / 0.9f).coerceIn(0f, 1f), record = false)
+        NativeEngine.setParam(base, "perform", "riserlen", m.perform.riserLen / (RISER_LENGTHS - 1f), record = false)
+        NativeEngine.setParam(base, "perform", "xmode", m.perform.xMode.toFloat(), record = false)
+        NativeEngine.setParam(base, "perform", "ymode", m.perform.yMode.toFloat(), record = false)
+        pushPerformTarget(m, base)
+    }
+
+    /** Where the perform effects run: the set's choice for this deck while there is one, else the song's. */
+    private fun pushPerformTarget(m: Master, base: Int) {
         // A target past the existing groups means the whole mix. The engine
         // falls back too, but only for a group with nothing in it.
-        val target = m.perform.target.takeIf { it in 1..m.groups.size } ?: 0
-        NativeEngine.setParam(0, "perform", "target", target / MAX_GROUPS.toFloat(), record = false)
+        val set = deckPerform.getOrElse(base / RACKS) { -1 }
+        val wanted = if (set >= 0) set else m.perform.target
+        val target = wanted.takeIf { it in 1..m.groups.size } ?: 0
+        NativeEngine.setParam(base, "perform", "target", target / MAX_GROUPS.toFloat(), record = false)
     }
 
     /** The input effects' parameters. */
@@ -1303,11 +1433,11 @@ object EngineSync {
      * [ensureSends] has already m.mounted them by now, as for every other slot,
      * since an effect's parameter names can't be resolved until it's there.
      */
-    fun pushSends(m: Master) {
-        for (slot in 0 until SEND_SLOTS) pushSlot(0, sendUnit(slot), m.sendAt(slot))
-        for (slot in 0 until MASTER_INSERT_SLOTS) pushSlot(0, masterInsertUnit(slot), m.insertAt(slot))
+    fun pushSends(m: Master, base: Int = 0) {
+        for (slot in 0 until SEND_SLOTS) pushSlot(base, sendUnit(slot), m.sendAt(slot))
+        for (slot in 0 until MASTER_INSERT_SLOTS) pushSlot(base, masterInsertUnit(slot), m.insertAt(slot))
         for ((g, group) in m.groups.withIndex()) {
-            for (slot in 0 until GROUP_INSERT_SLOTS) pushSlot(0, groupInsertUnit(g, slot), group.insertAt(slot))
+            for (slot in 0 until GROUP_INSERT_SLOTS) pushSlot(base, groupInsertUnit(g, slot), group.insertAt(slot))
         }
     }
 
@@ -1359,9 +1489,9 @@ object EngineSync {
             val spec = com.rm.acidulous.model.NexusPatch
                 .decode(track!!.machine.settings["nexus"]).encode()
             load(m) {
-                val error = NativeEngine.loadNexusPatch(rack, spec)
-                if (m.live) patchStatus = error
-                if (m.live) nexusWarnings[rack] = error
+                val error = NativeEngine.loadNexusPatch(m.base + rack, spec)
+                if (m.shown) patchStatus = error
+                if (m.shown) nexusWarnings[rack] = error
                 if (error.isNotEmpty()) Log.w(TAG, "rack $rack patch: $error")
                 // The machine hadn't arrived: try again on the next sync.
                 if (error == "that rack is not a Nexus") m.loadedPatches[rack] = null

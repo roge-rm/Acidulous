@@ -36,6 +36,19 @@ integrated LUFS, and under it the short-term reading (**S**) and the true peak
 (**TP**). TP turns red above -1 dBTP. It resets every time you press play, or
 when you tap it.
 
+## Recording the set
+
+**Record the set** in **Sets…** or in the menu between two songs, or **rec** under the song strips in the
+mixer, records what you hear to one WAV file: the set's output, after the
+crossfader and the set's limiter. It keeps going through song changes, drops,
+stops and starts until you choose **Stop recording the set** or tap the button
+again, which shows the time so far. An export or a freeze while it records
+isn't in it.
+
+The file goes in the app's recordings folder, named for when it started, like
+**set 2026-12-15 21.04.wav**, at the depth set in Settings. When it stops, a
+window names the file and **Share** sends it on.
+
 ## Exports are repeatable
 
 Exporting the same song twice gives identical files, since every machine is
@@ -78,8 +91,8 @@ When an export finishes, **Share** sends it straight on through the phone's
 share sheet: email, Drive, a chat or another app. Stems go as all their files
 together.
 
-**Share song…** in the file menu sends the open song as a bundle, samples
-included, for someone else to open in Acidulous.
+**share** beside **song file** in the export window sends the open song as a
+bundle, samples included, for someone else to open in Acidulous.
 
 The other way works too. Open a MIDI file, a bundle, a shared voice or a sound
 with Acidulous, or share one to it, and it goes wherever **Import…** would have

@@ -225,7 +225,7 @@ curseurs font pareil, y compris dans le mixage : le fader d’une piste revient 
 poussée du limiteur et la profondeur de mod reviennent à ce qu’a une nouvelle
 chanson.
 
-Quand l’**affectation** MIDI est active, maintenir une commande efface plutôt
+Quand le mode affectation est actif, maintenir une commande efface plutôt
 son affectation.
 
 ## L’automatisation

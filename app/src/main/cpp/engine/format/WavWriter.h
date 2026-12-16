@@ -19,6 +19,8 @@ class WavWriter : public AudioSink {
     // Interleaved stereo floats, clipped to -1..1 unless writing float.
     void write(const float *interleaved, int32_t frames) override;
     bool close() override;
+    /** Writes the header for what's written so far and flushes, so a file cut off later still plays up to here. */
+    void updateHeader();
     int64_t framesWritten() const override { return frames; }
 
   private:

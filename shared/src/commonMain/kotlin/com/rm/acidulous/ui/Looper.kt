@@ -29,11 +29,16 @@ import com.rm.acidulous.model.SongEditor
  */
 class Looper(
     private val editor: SongEditor,
-    /** Arm or disarm recording, like the ○ button. */
-    private val arm: (Boolean) -> Unit,
-    private val armed: () -> Boolean,
+    /** Recording's arm, shared with the other song's looper. */
+    private val arm: LoopArm,
     /** Point MIDI in and the editor's keys at this track. */
     private val focus: (Int) -> Unit,
+    /** Launches [track]'s clip in a scene, by the engine's scene id, on this song's deck. */
+    private val launch: (track: Int, sceneId: Long) -> Unit = { t, id -> NativeEngine.launchClip(t, id) },
+    private val cancelLaunch: (track: Int) -> Unit = { NativeEngine.cancelLaunch(it) },
+    /** Starts this song's deck in clip mode, and stops it again for an undo. */
+    private val play: () -> Unit = { EngineSync.play(0, launcher = true) },
+    private val stop: () -> Unit = { NativeEngine.transportStop() },
 ) {
     enum class Phase {
         /** Tapped, waiting for its line. */
@@ -60,7 +65,8 @@ class Looper(
 
     /** By track. Observed, so the grid redraws a cell as its loop changes. */
     val loops = mutableStateMapOf<Int, Loop>()
-    private var armedHere = false
+    /** [LoopArm.handOffs] when this last looked. */
+    private var seenOffs = arm.handOffs
 
     fun phaseOf(track: Int, sceneId: String): Phase? = loops[track]?.takeIf { it.sceneId == sceneId }?.phase
 
@@ -119,20 +125,20 @@ class Looper(
         loops[track] = Loop(scene.id, sceneIndex, fixed, Phase.Waiting)
         lastTick[track] = 0L
         focus(track)
-        NativeEngine.launchClip(track, scene.engineId)
-        if (!playing) EngineSync.play(0, launcher = true)
+        launch(track, scene.engineId)
+        if (!playing) play()
         // Undo for a double tap, which opens the editor. It must not leave the
         // song playing just because the first tap started it.
         return {
             cancel(track, scene.id)
-            if (!playing) NativeEngine.transportStop()
+            if (!playing) stop()
         }
     }
 
     /** Undo a loop before it has started: no clip, no launch. */
     private fun cancel(track: Int, sceneId: String): () -> Unit {
         loops.remove(track)
-        NativeEngine.cancelLaunch(track)
+        cancelLaunch(track)
         editor.edit(track) { t -> t.copy(clips = t.clips - sceneId) }
         refreshArm()
         return {}
@@ -144,11 +150,13 @@ class Looper(
      * track has moved on or stopped.
      */
     fun poll(song: Song, launchStates: List<LaunchState>, playing: Boolean) {
+        arm.check()
+        val handOff = arm.handOffs != seenOffs
+        seenOffs = arm.handOffs
         if (loops.isEmpty()) return
         // Recording was turned off with ○ while a loop recorded. Treat it as a
         // tap on every recording loop instead of arming again.
-        if (armedHere && !armed()) {
-            armedHere = false
+        if (handOff) {
             for ((track, loop) in loops) {
                 val scene = song.scenes.getOrNull(loop.sceneIndex) ?: continue
                 if (loop.phase == Phase.Open) close(song, track, scene, launchStates.getOrNull(track) ?: continue)
@@ -184,21 +192,88 @@ class Looper(
 
     private val lastTick = LongArray(16)
 
-    /** Recording is on while any loop records. Only turns it off if we turned it on. */
+    /** Recording is on while any loop of either looper records. */
     private fun refreshArm() {
-        val wanted = loops.values.any { it.phase == Phase.Open || it.phase == Phase.Overdub }
-        if (wanted && !armed()) {
-            arm(true)
-            armedHere = true
-        } else if (!wanted && armedHere) {
-            if (armed()) arm(false)
-            armedHere = false
-        }
+        arm.want(this, loops.values.any { it.phase == Phase.Open || it.phase == Phase.Overdub })
+    }
+
+    /**
+     * A change made [from]'s song the open one, which this looper plays: its
+     * loops carry on here, recording with them, and this looper's own (the
+     * song now playing out) are let go.
+     */
+    fun adopt(from: Looper) {
+        loops.clear()
+        loops.putAll(from.loops)
+        from.lastTick.copyInto(lastTick)
+        refreshArm()
+        from.release()
+    }
+
+    /** Its song is unloaded: the loops go, and recording too if only they had it on. */
+    fun release() {
+        loops.clear()
+        refreshArm()
     }
 
     companion object {
         /** How long a free loop can run before it closes itself. */
         const val PROVISIONAL_BARS = 16
         private const val GRACE_MS = 1500L
+    }
+}
+
+/**
+ * Recording's arm for both songs' loopers: on while any loop of either
+ * records, and turned off only if a looper turned it on. Main thread.
+ */
+class LoopArm(
+    /** Arm or disarm recording, like the ○ button. */
+    private val arm: (Boolean) -> Unit,
+    private val armed: () -> Boolean,
+) {
+    private val wanting = HashSet<Looper>()
+    private var armedHere = false
+    /** How many times ○ was turned off by hand while loops had recording on. */
+    var handOffs = 0
+        private set
+
+    fun want(looper: Looper, on: Boolean) {
+        if (on) wanting += looper else wanting -= looper
+        if (wanting.isNotEmpty() && !armed()) {
+            arm(true)
+            armedHere = true
+        } else if (wanting.isEmpty() && armedHere) {
+            if (armed()) arm(false)
+            armedHere = false
+        }
+    }
+
+    /** Notices ○ turned off by hand; each looper then closes its recording loops. */
+    fun check() {
+        if (armedHere && !armed()) {
+            armedHere = false
+            wanting.clear()
+            handOffs++
+        }
+    }
+}
+
+/**
+ * What a looper tap did, by engine deck and cell (track, scene id), so a
+ * double tap undoes it. Kept by deck so an entry stays with its song while
+ * the songs swap roles, and cleared when a deck gets another song.
+ */
+internal class LooperUndos {
+    private val byDeck = arrayOf(mutableMapOf<Pair<Int, String>, () -> Unit>(), mutableMapOf())
+    private val songs = arrayOfNulls<String>(2)
+
+    /** [deck]'s entries, emptied first if its song is no longer [song]. */
+    fun of(deck: Int, song: String): MutableMap<Pair<Int, String>, () -> Unit> {
+        if (songs[deck] != song) {
+            byDeck[deck].clear()
+            songs[deck] = song
+        }
+        return byDeck[deck]
     }
 }

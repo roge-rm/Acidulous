@@ -72,6 +72,9 @@ data class LpSeq(
     val playhead: Int = -1,
 )
 
+/** The second song loaded beside the open one: its tracks and how many scenes it has. */
+data class LpSong(val tracks: List<LpTrack>, val scenes: Int)
+
     /** A snapshot of the app. */
 data class LpView(
     val tracks: List<LpTrack> = emptyList(),
@@ -102,7 +105,26 @@ data class LpView(
     val seq: LpSeq? = null,
     /** The played machine's first eight continuous knobs, 0..1, for the device faders. */
     val device: List<Float> = emptyList(),
+    /** The second song, or null with one song loaded. In clip mode the session pages reach across it. */
+    val other: LpSong? = null,
+    /** [played] is a track of [other], not of [tracks]. */
+    val playedOther: Boolean = false,
+    /** The crossfader between the two songs, 0 the open song and 1 the other, or null with one song. */
+    val crossfader: Float? = null,
+    /** The second song has the focus (its block was touched last). */
+    val focusOther: Boolean = false,
 )
+
+/**
+ * A column of the session page: a scene of the open song, the divider, or a
+ * scene of the second song. With one song every column is [Open].
+ */
+sealed class LpColumn {
+    data class Open(val scene: Int) : LpColumn()
+    object Divider : LpColumn()
+    data class Other(val scene: Int) : LpColumn()
+    object None : LpColumn()
+}
 
 /** The surface's own state. */
 data class LpState(
@@ -125,6 +147,9 @@ data class LpState(
     val fader: LpFader = LpFader.Level,
     /** Perform pads held, by LED, oldest first. The newest in a row is the one that applies. */
     val performing: List<Int> = emptyList(),
+    /** The track the held perform pads play, set by the first one pressed, so their releases go there too. */
+    val performTrack: Int = 0,
+    val performOther: Boolean = false,
 )
 
 sealed class LpAction {
@@ -138,25 +163,30 @@ sealed class LpAction {
     object Redo : LpAction()
     /** The scene loops, or stops looping. */
     object LoopScene : LpAction()
-    data class SelectTrack(val index: Int) : LpAction()
-    data class PlayScene(val index: Int) : LpAction()
-    data class LaunchClip(val track: Int, val scene: Int) : LpAction()
-    data class ClearClip(val track: Int, val scene: Int) : LpAction()
+    // [other] on these means the second song's track or scene (see LpView.other).
+    data class SelectTrack(val index: Int, val other: Boolean = false) : LpAction()
+    data class PlayScene(val index: Int, val other: Boolean = false) : LpAction()
+    data class LaunchClip(val track: Int, val scene: Int, val other: Boolean = false) : LpAction()
+    data class ClearClip(val track: Int, val scene: Int, val other: Boolean = false) : LpAction()
     /** A clip copied into the scene below, if that's empty. */
-    data class CopyClipDown(val track: Int, val scene: Int) : LpAction()
-    data class DuplicateScene(val scene: Int) : LpAction()
-    data class ToggleMute(val track: Int) : LpAction()
-    data class ToggleSolo(val track: Int) : LpAction()
+    data class CopyClipDown(val track: Int, val scene: Int, val other: Boolean = false) : LpAction()
+    data class DuplicateScene(val scene: Int, val other: Boolean = false) : LpAction()
+    data class ToggleMute(val track: Int, val other: Boolean = false) : LpAction()
+    data class ToggleSolo(val track: Int, val other: Boolean = false) : LpAction()
     /** Every launched clip in clip mode, or the song otherwise. */
     object StopClips : LpAction()
     /** Add a one-step note at [tick] and [pitch] in the played track's clip in [scene], or remove it if there is one. */
     data class ToggleStep(val track: Int, val scene: Int, val tick: Int, val pitch: Int, val length: Int) : LpAction()
     data class QuantiseClip(val track: Int, val scene: Int) : LpAction()
-    data class SetMix(val track: Int, val fader: LpFader, val value: Float) : LpAction()
+    data class SetMix(val track: Int, val fader: LpFader, val value: Float, val other: Boolean = false) : LpAction()
+    /** The crossfader between the two songs, 0 the open song and 1 the other. */
+    data class Crossfader(val value: Float) : LpAction()
+    /** Focus moves to the second song ([other]) or back to the open one. */
+    data class FocusSong(val other: Boolean) : LpAction()
     /** One of the played machine's knobs, by its place among the eight. */
     data class SetDevice(val index: Int, val value: Float) : LpAction()
-    /** A perform parameter on the played track, as the perform page sends it. */
-    data class PerformParam(val name: String, val value: Float) : LpAction()
+    /** A perform parameter on [track] (of the second song if [other]), as the perform page sends it. */
+    data class PerformParam(val name: String, val value: Float, val track: Int = 0, val other: Boolean = false) : LpAction()
 }
 
 object Surface {
@@ -173,6 +203,157 @@ object Surface {
     fun pulse(c: Int, beat: Float): Int = Rgb.scale(c, 0.35f + 0.65f * (1f - beat))
     /** Half a beat on, half off: for something waiting its turn. */
     fun flash(c: Int, beat: Float): Int = if (beat < 0.5f) c else Rgb.scale(c, 0.12f)
+
+    // --- Two songs ----------------------------------------------------------------
+    //
+    // In clip mode with a second song loaded, the session pages show it the
+    // way the grid does: the open song's scenes, a divider column, then the
+    // second song's scenes, so scrolling right goes across the divider. A
+    // track's row is that track number in both songs. The divider is lit
+    // grey and the second song's scene buttons are violet, so you can tell
+    // whose a pad is once the divider is out of view.
+
+    /** The divider column's pads. */
+    val DIVIDER = Rgb.of(28, 28, 28)
+    /** The second song's scene buttons; the open song's are green. */
+    val OTHER_SCENE = Rgb.of(60, 0, 127)
+
+    /** The session pages reach across both songs. */
+    fun across(view: LpView): Boolean = view.clipMode && view.other != null
+
+    /** Columns on the session pages: the open song's scenes, and with two songs the divider and the other's scenes. */
+    fun columns(view: LpView): Int = view.other?.takeIf { across(view) }?.let { view.scenes + 1 + it.scenes } ?: view.scenes
+
+    /** What column [c] of [columns] is. */
+    fun column(view: LpView, c: Int): LpColumn {
+        val other = view.other
+        return when {
+            c < 0 -> LpColumn.None
+            c < view.scenes -> LpColumn.Open(c)
+            other == null || !across(view) -> LpColumn.None
+            c == view.scenes -> LpColumn.Divider
+            c - view.scenes - 1 < other.scenes -> LpColumn.Other(c - view.scenes - 1)
+            else -> LpColumn.None
+        }
+    }
+
+    /** Track rows on the session pages: the longer song's tracks when it reaches across. */
+    fun rows(view: LpView): Int = view.other?.takeIf { across(view) }?.let { maxOf(view.tracks.size, it.tracks.size) } ?: view.tracks.size
+
+    /** The tracks of the song played: the track buttons, the played track's colour and drums. */
+    fun playedTracks(view: LpView): List<LpTrack> = view.other?.takeIf { view.playedOther }?.tracks ?: view.tracks
+
+    /** The second song is the played one, so track buttons act on it. */
+    fun playsOther(view: LpView): Boolean = view.playedOther && view.other != null
+
+    fun playedTrack(view: LpView): LpTrack? = playedTracks(view).getOrNull(view.played)
+
+    /** A session pad's colour: track [t] in column [col], as the grid shows it. */
+    fun cellColour(view: LpView, t: Int, col: LpColumn): Int = when (col) {
+        LpColumn.None -> Rgb.OFF
+        LpColumn.Divider -> if (t < rows(view)) DIVIDER else Rgb.OFF
+        is LpColumn.Open -> {
+            val track = view.tracks.getOrNull(t)
+            val s = col.scene
+            when {
+                track == null || s !in track.clips -> Rgb.OFF
+                view.clipMode && track.playingScene == s -> pulse(track.colour, view.beat)
+                view.clipMode && track.queuedScene == s -> flash(track.colour, view.beat)
+                !view.clipMode && view.playing && view.scene == s -> pulse(track.colour, view.beat)
+                !view.clipMode && view.queuedScene == s -> flash(track.colour, view.beat)
+                else -> Rgb.scale(track.colour, 0.3f)
+            }
+        }
+        is LpColumn.Other -> {
+            val track = view.other?.tracks?.getOrNull(t)
+            val s = col.scene
+            when {
+                track == null || s !in track.clips -> Rgb.OFF
+                track.playingScene == s -> pulse(track.colour, view.beat)
+                track.queuedScene == s -> flash(track.colour, view.beat)
+                else -> Rgb.scale(track.colour, 0.3f)
+            }
+        }
+    }
+
+    /** A scene button's colour for column [col]: green for the open song, violet for the other, grey on the divider. */
+    fun sceneColour(view: LpView, col: LpColumn): Int = when (col) {
+        LpColumn.None -> Rgb.OFF
+        LpColumn.Divider -> DIVIDER
+        is LpColumn.Open -> {
+            val s = col.scene
+            val playingHere = if (view.clipMode) view.tracks.any { it.playingScene == s } else view.playing && view.scene == s
+            val queuedHere = if (view.clipMode) view.tracks.any { it.queuedScene == s } else view.queuedScene == s
+            when {
+                playingHere -> pulse(Rgb.GREEN, view.beat)
+                queuedHere -> flash(Rgb.GREEN, view.beat)
+                else -> Rgb.scale(Rgb.GREEN, 0.25f)
+            }
+        }
+        is LpColumn.Other -> {
+            val tracks = view.other?.tracks.orEmpty()
+            when {
+                tracks.any { it.playingScene == col.scene } -> pulse(OTHER_SCENE, view.beat)
+                tracks.any { it.queuedScene == col.scene } -> flash(OTHER_SCENE, view.beat)
+                else -> Rgb.scale(OTHER_SCENE, 0.3f)
+            }
+        }
+    }
+
+    /**
+     * Pressing track [t]'s pad in column [col]: selects the track in its own
+     * song and launches the clip there (clip mode), or plays from the scene
+     * (song mode). Clear and Duplicate held clear or copy the clip instead.
+     */
+    fun cellPress(view: LpView, t: Int, col: LpColumn, clear: Boolean, duplicate: Boolean): List<LpAction> {
+        val (other, s, track, scenes) = when (col) {
+            is LpColumn.Open -> Quad(false, col.scene, view.tracks.getOrNull(t), view.scenes)
+            is LpColumn.Other -> Quad(true, col.scene, view.other?.tracks?.getOrNull(t), view.other?.scenes ?: 0)
+            else -> return emptyList()
+        }
+        if (track == null || s >= scenes) return emptyList()
+        val has = s in track.clips
+        return when {
+            clear -> if (has) listOf(LpAction.ClearClip(t, s, other)) else emptyList()
+            duplicate -> if (has && s + 1 < scenes && (s + 1) !in track.clips) listOf(LpAction.CopyClipDown(t, s, other)) else emptyList()
+            view.clipMode -> listOf(LpAction.SelectTrack(t, other)) + (if (has) listOf(LpAction.LaunchClip(t, s, other)) else emptyList())
+            else -> listOf(LpAction.SelectTrack(t), LpAction.PlayScene(s))
+        }
+    }
+
+    /** A scene button: plays the scene on its own song, or duplicates it with [duplicate]. */
+    fun scenePress(view: LpView, col: LpColumn, duplicate: Boolean): List<LpAction> = when (col) {
+        is LpColumn.Open -> listOf(if (duplicate) LpAction.DuplicateScene(col.scene) else LpAction.PlayScene(col.scene))
+        is LpColumn.Other -> listOf(if (duplicate) LpAction.DuplicateScene(col.scene, true) else LpAction.PlayScene(col.scene, true))
+        else -> emptyList()
+    }
+
+    /**
+     * The jump to the other song's block: the column offset that shows it,
+     * at the same scene as now if it has one, for [shown] columns in view.
+     * Away from the focused song, so pressing again comes back. Null when
+     * the pages don't reach across.
+     */
+    fun jump(view: LpView, offset: Int, shown: Int): Pair<Int, Boolean>? {
+        val other = view.other?.takeIf { across(view) } ?: return null
+        val last = maxOf(0, columns(view) - shown)
+        val toOther = !view.focusOther
+        val target = if (toOther) {
+            view.scenes + 1 + offset.coerceIn(0, maxOf(0, other.scenes - 1))
+        } else {
+            (offset - view.scenes - 1).coerceIn(0, maxOf(0, view.scenes - 1))
+        }
+        return target.coerceIn(0, last) to toOther
+    }
+
+    /** The jump button's light: the colour of the song it goes to, dark when there's nowhere to go. */
+    fun jumpColour(view: LpView): Int = when {
+        !across(view) -> Rgb.OFF
+        view.focusOther -> Rgb.GREEN
+        else -> OTHER_SCENE
+    }
+
+    private data class Quad(val other: Boolean, val scene: Int, val track: LpTrack?, val scenes: Int)
 
     private val pageButtons = mapOf(
         Button.Note to LpPage.Note, Button.Session to LpPage.Session, Button.Chord to LpPage.Chord,
@@ -222,8 +403,8 @@ object Surface {
         return note.takeIf { it in 0..127 }
     }
 
-    private fun drumsOf(view: LpView): List<Int>? = view.tracks.getOrNull(view.played)?.drums
-    private fun padsOf(view: LpView): List<Int>? = view.tracks.getOrNull(view.played)?.let { it.pads ?: it.drums }
+    private fun drumsOf(view: LpView): List<Int>? = playedTrack(view)?.drums
+    private fun padsOf(view: LpView): List<Int>? = playedTrack(view)?.let { it.pads ?: it.drums }
 
     /**
      * A drum machine's pads, laid out like the app does on screen: pad one at
@@ -246,7 +427,7 @@ object Surface {
 
     fun render(view: LpView, state: LpState): IntArray {
         val leds = IntArray(128)
-        val colour = view.tracks.getOrNull(view.played)?.colour ?: Rgb.WHITE
+        val colour = playedTrack(view)?.colour ?: Rgb.WHITE
         when (state.page) {
             LpPage.Note -> notePage(view, state, colour, leds)
             LpPage.Session -> sessionPage(view, state, leds)
@@ -270,8 +451,9 @@ object Surface {
         for (b in listOf(Button.Up, Button.Down, Button.Left, Button.Right)) leds[b.cc] = Rgb.DIM
         val muting = Button.Mute in state.held
         val soloing = Button.Solo in state.held
+        val trackList = playedTracks(view)
         fun trackLed(t: Int): Int {
-            val track = view.tracks.getOrNull(t) ?: return Rgb.OFF
+            val track = trackList.getOrNull(t) ?: return Rgb.OFF
             return when {
                 // While Mute or Solo is held, the buttons show what they'd change.
                 muting -> if (track.mute) MUTE else Rgb.scale(track.colour, 0.2f)
@@ -280,16 +462,7 @@ object Surface {
                 else -> Rgb.scale(track.colour, 0.2f)
             }
         }
-        fun sceneLed(s: Int): Int {
-            val playingHere = if (view.clipMode) view.tracks.any { it.playingScene == s } else view.playing && view.scene == s
-            val queuedHere = if (view.clipMode) view.tracks.any { it.queuedScene == s } else view.queuedScene == s
-            return when {
-                s >= view.scenes -> Rgb.OFF
-                playingHere -> pulse(Rgb.GREEN, view.beat)
-                queuedHere -> flash(Rgb.GREEN, view.beat)
-                else -> Rgb.scale(Rgb.GREEN, 0.25f)
-            }
-        }
+        fun sceneLed(c: Int): Int = sceneColour(view, column(view, c))
         // Laid out like the app on every page: tracks are rows, so the column
         // beside the grid is the tracks, top to bottom, and the row under it
         // is the scenes, left to right, like the song grid on screen.
@@ -301,14 +474,14 @@ object Surface {
         if (navigates(state)) {
             val lit = { can: Boolean -> if (can) Rgb.WHITE else Rgb.OFF }
             leds[Button.Up.cc] = lit(state.trackOffset > 0)
-            leds[Button.Down.cc] = lit(state.trackOffset < maxOffset(view.tracks.size))
+            leds[Button.Down.cc] = lit(state.trackOffset < maxOffset(navRows(view, state)))
             leds[Button.Left.cc] = lit(state.sceneOffset > 0)
-            leds[Button.Right.cc] = lit(state.sceneOffset < maxOffset(view.scenes))
+            leds[Button.Right.cc] = lit(state.sceneOffset < maxOffset(columns(view)))
         }
         // The track controls so far: record, mute and solo, and stop.
         leds[Button.RecordArm.cc] = leds[Button.Record.cc]
-        leds[Button.Mute.cc] = if (muting || view.tracks.any { it.mute }) MUTE else Rgb.scale(MUTE, 0.15f)
-        leds[Button.Solo.cc] = if (soloing || view.tracks.any { it.solo }) SOLO else Rgb.scale(SOLO, 0.15f)
+        leds[Button.Mute.cc] = if (muting || trackList.any { it.mute }) MUTE else Rgb.scale(MUTE, 0.15f)
+        leds[Button.Solo.cc] = if (soloing || trackList.any { it.solo }) SOLO else Rgb.scale(SOLO, 0.15f)
         leds[Button.StopClip.cc] = if (view.playing) Rgb.scale(Rgb.RED, 0.6f) else Rgb.scale(Rgb.RED, 0.15f)
         leds[Button.Quantise.cc] = if (view.seq != null) Rgb.DIM else Rgb.OFF
         val mixing = state.page == LpPage.Mixer
@@ -321,6 +494,8 @@ object Surface {
             leds[Button.Clear.cc] = if (Button.Clear in state.held) Rgb.WHITE else Rgb.DIM
             leds[Button.Duplicate.cc] = if (Button.Duplicate in state.held) Rgb.WHITE else Rgb.DIM
         }
+        // Fixed Length is the jump between the two songs' blocks.
+        leds[Button.FixedLength.cc] = jumpColour(view)
         // The logo keeps the beat while the song plays.
         leds[Button.Logo.cc] = if (view.playing) Rgb.scale(colour, 1f - 0.85f * view.beat) else Rgb.scale(colour, 0.3f)
         return leds
@@ -366,33 +541,18 @@ object Surface {
 
     private fun sessionPage(view: LpView, state: LpState, leds: IntArray) {
         for (row in 0..7) for (col in 0..7) {
-            val (t, s) = sessionCell(state, row, col)
-            val track = view.tracks.getOrNull(t)
-            val led = LaunchpadPro.ledOf(Control.Pad(row, col))
-            leds[led] = when {
-                track == null || s >= view.scenes || s !in track.clips -> Rgb.OFF
-                view.clipMode && track.playingScene == s -> pulse(track.colour, view.beat)
-                view.clipMode && track.queuedScene == s -> flash(track.colour, view.beat)
-                !view.clipMode && view.playing && view.scene == s -> pulse(track.colour, view.beat)
-                !view.clipMode && view.queuedScene == s -> flash(track.colour, view.beat)
-                else -> Rgb.scale(track.colour, 0.3f)
-            }
+            val (t, c) = sessionCell(state, row, col)
+            leds[LaunchpadPro.ledOf(Control.Pad(row, col))] = cellColour(view, t, column(view, c))
         }
     }
 
     private fun sessionPress(view: LpView, state: LpState, pad: Control.Pad): List<LpAction> {
-        val (t, s) = sessionCell(state, pad.row, pad.col)
-        val track = view.tracks.getOrNull(t) ?: return emptyList()
-        if (s >= view.scenes) return emptyList()
-        val has = s in track.clips
-        return when {
-            Button.Clear in state.held -> if (has) listOf(LpAction.ClearClip(t, s)) else emptyList()
-            Button.Duplicate in state.held ->
-                if (has && s + 1 < view.scenes && (s + 1) !in track.clips) listOf(LpAction.CopyClipDown(t, s)) else emptyList()
-            view.clipMode -> listOf(LpAction.SelectTrack(t)) + (if (has) listOf(LpAction.LaunchClip(t, s)) else emptyList())
-            else -> listOf(LpAction.SelectTrack(t), LpAction.PlayScene(s))
-        }
+        val (t, c) = sessionCell(state, pad.row, pad.col)
+        return cellPress(view, t, column(view, c), Button.Clear in state.held, Button.Duplicate in state.held)
     }
+
+    /** Rows the arrows move through: both songs' tracks on the session page, the open song's elsewhere. */
+    private fun navRows(view: LpView, state: LpState): Int = if (state.page == LpPage.Session) rows(view) else view.tracks.size
 
     /** The pitch a sequencer row edits: a scale note up from the note page's octave, or a drum voice. */
     fun seqPitch(view: LpView, state: LpState, row: Int): Int? {
@@ -453,7 +613,7 @@ object Surface {
      * are the played machine's eight knobs, first at the top.
      */
     private fun mixerPage(view: LpView, state: LpState, leds: IntArray) {
-        val colour = view.tracks.getOrNull(view.played)?.colour ?: Rgb.WHITE
+        val colour = playedTrack(view)?.colour ?: Rgb.WHITE
         for (row in 0..7) {
             val line = 7 - row
             val (c, v) = if (state.fader == LpFader.Device) {
@@ -504,6 +664,9 @@ object Surface {
         }
         for (row in 0..3) for (col in 0..7) lit(row, col, Rgb.of(0, 40, 127))
     }
+
+    private fun aimed(a: LpAction, state: LpState): LpAction =
+        if (a is LpAction.PerformParam) a.copy(track = state.performTrack, other = state.performOther) else a
 
     /** What pressing a perform pad sends. */
     private fun performOn(row: Int, col: Int): List<LpAction> = when (row) {
@@ -586,8 +749,11 @@ object Surface {
                         }
                     }
                     LpPage.Perform -> {
-                        val on = performOn(control.row, control.col)
-                        return (if (on.isEmpty()) state else state.copy(performing = state.performing - led + led)) to on
+                        // On the played track of the song it's in, the one the first held pad went to.
+                        val first = state.performing.isEmpty()
+                        val at = if (first) state.copy(performTrack = view.played, performOther = playsOther(view)) else state
+                        val on = performOn(control.row, control.col).map { aimed(it, at) }
+                        return (if (on.isEmpty()) state else at.copy(performing = state.performing - led + led)) to on
                     }
                     LpPage.Chord -> {
                         val notes = chordAt(view, state, control.row, control.col)
@@ -615,21 +781,21 @@ object Surface {
         }
     }
 
+    /** A track button: the played song's track, so with two songs it acts on the song last pressed. */
     private fun trackPress(view: LpView, state: LpState, t: Int): List<LpAction> {
-        if (t >= view.tracks.size) return emptyList()
+        if (t >= playedTracks(view).size) return emptyList()
+        val other = playsOther(view)
         return listOf(
             when {
-                Button.Mute in state.held -> LpAction.ToggleMute(t)
-                Button.Solo in state.held -> LpAction.ToggleSolo(t)
-                else -> LpAction.SelectTrack(t)
+                Button.Mute in state.held -> LpAction.ToggleMute(t, other)
+                Button.Solo in state.held -> LpAction.ToggleSolo(t, other)
+                else -> LpAction.SelectTrack(t, other)
             },
         )
     }
 
-    private fun scenePress(view: LpView, state: LpState, s: Int): List<LpAction> {
-        if (s >= view.scenes) return emptyList()
-        return listOf(if (Button.Duplicate in state.held) LpAction.DuplicateScene(s) else LpAction.PlayScene(s))
-    }
+    private fun scenePress(view: LpView, state: LpState, c: Int): List<LpAction> =
+        scenePress(view, column(view, c), Button.Duplicate in state.held)
 
     private fun key(view: LpView, state: LpState, b: Button): Pair<LpState, List<LpAction>> {
         pageButtons[b]?.let { page ->
@@ -655,17 +821,21 @@ object Surface {
                 fader = if (state.page == LpPage.Mixer && state.fader == LpFader.SendA) LpFader.SendB else LpFader.SendA,
             ) to emptyList()
             Button.StopClip -> state to listOf(LpAction.StopClips)
+            // To the other song's block on the session page, and focus with it.
+            Button.FixedLength -> jump(view, state.sceneOffset, 8)?.let { (offset, other) ->
+                state.copy(page = LpPage.Session, sceneOffset = offset) to listOf(LpAction.FocusSong(other))
+            } ?: (state to emptyList())
             Button.Quantise -> state to (view.seq?.let { listOf(LpAction.QuantiseClip(view.played, it.scene)) } ?: emptyList())
             // On the session and mixer pages (and any page with Shift) the
             // arrows move the view one row or column at a time, like the app's
             // grid: tracks up and down, scenes left and right.
             Button.Up -> (if (nav) state.copy(trackOffset = (state.trackOffset - 1).coerceAtLeast(0))
             else state.copy(octave = (state.octave + 1).coerceAtMost(8))) to emptyList()
-            Button.Down -> (if (nav) state.copy(trackOffset = (state.trackOffset + 1).coerceAtMost(maxOffset(view.tracks.size)))
+            Button.Down -> (if (nav) state.copy(trackOffset = (state.trackOffset + 1).coerceAtMost(maxOffset(navRows(view, state))))
             else state.copy(octave = (state.octave - 1).coerceAtLeast(-1))) to emptyList()
             Button.Left -> (if (nav) state.copy(sceneOffset = (state.sceneOffset - 1).coerceAtLeast(0))
             else state.copy(degree = state.degree - 1)) to emptyList()
-            Button.Right -> (if (nav) state.copy(sceneOffset = (state.sceneOffset + 1).coerceAtMost(maxOffset(view.scenes)))
+            Button.Right -> (if (nav) state.copy(sceneOffset = (state.sceneOffset + 1).coerceAtMost(maxOffset(columns(view))))
             else state.copy(degree = state.degree + 1)) to emptyList()
             Button.Play -> state to listOf(if (state.shift) LpAction.Panic else LpAction.Play)
             Button.Record -> state to listOf(LpAction.Record)
@@ -680,7 +850,7 @@ object Surface {
             val led = LaunchpadPro.ledOf(control)
             if (led in state.performing) {
                 val next = state.copy(performing = state.performing - led)
-                next to performOff(next, control.row, control.col)
+                next to performOff(next, control.row, control.col).map { aimed(it, next) }
             } else {
                 val notes = state.sounding[led].orEmpty()
                 // The notes the pad started, whatever the grid says now, so

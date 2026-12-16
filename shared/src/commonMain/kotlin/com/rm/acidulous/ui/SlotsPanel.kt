@@ -233,6 +233,7 @@ fun SlotDialog(
     fixedType: String? = null,
     onDismiss: () -> Unit,
 ) {
+    val deck = songDeck()
     val types = remember(kind) { kind.types() }
     // The controls write live, so you hear a knob as it turns. Cancel puts
     // every control and the bypass back to how they were when the window
@@ -262,7 +263,7 @@ fun SlotDialog(
                             ?: info.firstOrNull { it.name == name }?.defaultNormalized ?: 0f
                     },
                     apply = { params ->
-                        for (p in info) NativeEngine.setParam(trackIndex, unit, p.name, params[p.name] ?: p.defaultNormalized, record = false)
+                        for (p in info) NativeEngine.setParam(deck.rack(trackIndex), unit, p.name, params[p.name] ?: p.defaultNormalized, record = false)
                     },
                 )
             }
@@ -347,6 +348,7 @@ private fun SlotRow(
     /** The second screen's page: fills the room it's given, see [LocalPanelGrid]. */
     grid: Boolean = false,
 ) {
+    val deck = songDeck()
     val fx = kind.at(track, slot)
     // The bypass as the window found it. Bypass isn't a parameter, so it's not
     // in the binding's baseline and has to be remembered here.
@@ -408,7 +410,7 @@ private fun SlotRow(
                     b.resetAll()
                     if (fx.bypass != openedBypass) {
                         editor.edit(trackIndex) { t -> kind.withBypass(t, slot, openedBypass) }
-                        NativeEngine.setParam(trackIndex, kind.unit(slot), "bypass", if (openedBypass) 1f else 0f, record = true)
+                        NativeEngine.setParam(deck.rack(trackIndex), kind.unit(slot), "bypass", if (openedBypass) 1f else 0f, record = true)
                     }
                     val now = editor.song.tracks.getOrNull(trackIndex)?.let { kind.at(it, slot) }
                     if (now != null && now.settings[VenueRooms.SETTING] != openedImpulse) {
@@ -1229,12 +1231,13 @@ private fun androidx.compose.foundation.layout.RowScope.SlotHeader(
 /** A slot's on/bypass button. One line at the size of either language's longer word. */
 @Composable
 private fun SlotBypass(kind: SlotKind, fx: UnitSlot, trackIndex: Int, slot: Int, editor: SongEditor) {
+    val deck = songDeck()
     val on = !fx.bypass
     val toggle: () -> Unit = {
         val bypass = !fx.bypass
         // The document push mounts nothing new, so the flag also goes straight to the running effect.
         editor.edit(trackIndex) { t -> kind.withBypass(t, slot, bypass) }
-        NativeEngine.setParam(trackIndex, kind.unit(slot), "bypass", if (bypass) 1f else 0f, record = true)
+        NativeEngine.setParam(deck.rack(trackIndex), kind.unit(slot), "bypass", if (bypass) 1f else 0f, record = true)
     }
     if (LocalPanelGrid.current) {
         BypassChip(on, toggle)
@@ -1346,6 +1349,7 @@ private val CHORD_MEMORY_NOTE = Regex("m[1-8]_[1-6]")
  */
 @Composable
 private fun LearnChord(b: ParamBinding, trackIndex: Int, unit: String, editor: SongEditor, slot: Int, kind: SlotKind) {
+    val deck = songDeck()
     var learning by remember { mutableStateOf(false) }
     var learned by remember { mutableStateOf<List<Int>?>(null) }
     ButtonSquare(panelWord("learn"), panelWord(if (learning) "play~now" else "learn"), learning) {
@@ -1358,7 +1362,7 @@ private fun LearnChord(b: ParamBinding, trackIndex: Int, unit: String, editor: S
     }
     androidx.compose.runtime.DisposableEffect(learning) {
         if (learning) {
-            NativeEngine.setParam(trackIndex, unit, "bypass", 1f, record = false)
+            NativeEngine.setParam(deck.rack(trackIndex), unit, "bypass", 1f, record = false)
             val held = HashSet<Int>()
             val seen = HashSet<Int>()
             NativeEngine.noteWatch = { rack, note, on ->
@@ -1377,7 +1381,7 @@ private fun LearnChord(b: ParamBinding, trackIndex: Int, unit: String, editor: S
             if (learning || NativeEngine.noteWatch != null) {
                 NativeEngine.noteWatch = null
                 val bypassed = kind.at(editor.song.tracks[trackIndex], slot).bypass
-                NativeEngine.setParam(trackIndex, unit, "bypass", if (bypassed) 1f else 0f, record = false)
+                NativeEngine.setParam(deck.rack(trackIndex), unit, "bypass", if (bypassed) 1f else 0f, record = false)
             }
         }
     }
@@ -1460,6 +1464,7 @@ private fun SongSlotCell(
     withParam: (com.rm.acidulous.model.Song, Int, String, Float) -> com.rm.acidulous.model.Song,
     withBypass: (com.rm.acidulous.model.Song, Int, Boolean) -> com.rm.acidulous.model.Song,
 ) {
+    val deck = songDeck()
     val fx = at(song, slot)
     val types = remember { NativeEngine.effectTypes }
     var menu by remember { mutableStateOf(false) }
@@ -1489,7 +1494,7 @@ private fun SongSlotCell(
                 BypassChip(!fx.bypass) {
                     val bypass = !fx.bypass
                     editor.editSong { s -> withBypass(s, slot, bypass) }
-                    NativeEngine.setParam(0, unitOf(slot), "bypass", if (bypass) 1f else 0f, record = false)
+                    NativeEngine.setParam(deck.base, unitOf(slot), "bypass", if (bypass) 1f else 0f, record = false)
                 }
             }
         }
@@ -1499,12 +1504,12 @@ private fun SongSlotCell(
                 value = { n -> fx.params[n] ?: (info + modInfo).firstOrNull { it.name == n }?.defaultNormalized ?: 0f },
                 start = { editor.beginSongGesture() },
                 change = { n, nv ->
-                    NativeEngine.setParam(0, unitOf(slot), n, nv, record = false)
+                    NativeEngine.setParam(deck.base, unitOf(slot), n, nv, record = false)
                     editor.updateSongGesture { s -> withParam(s, slot, n, nv) }
                 },
                 end = { editor.endSongGesture() },
                 set = { n, nv ->
-                    NativeEngine.setParam(0, unitOf(slot), n, nv, record = false)
+                    NativeEngine.setParam(deck.base, unitOf(slot), n, nv, record = false)
                     editor.editSong { s -> withParam(s, slot, n, nv) }
                 },
                 modTracks = modTrackNames(editor),

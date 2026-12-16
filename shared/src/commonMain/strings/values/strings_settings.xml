@@ -27,6 +27,13 @@
         <item>dark</item>
         <item>high contrast</item>
     </string-array>
+    <string name="settings_two_songs">two songs</string>
+    <!-- In the order of TwoSongs: auto is stacked upright, side by side otherwise. -->
+    <string-array name="settings_two_songs_choices">
+        <item>auto</item>
+        <item>side by side</item>
+        <item>stacked</item>
+    </string-array>
     <string name="settings_size_second">second screen size</string>
     <string name="settings_size">size</string>
     <!-- The desktop build's output choice; the phone has none. -->
@@ -74,6 +81,9 @@
         <item>auto</item>
     </string-array>
     <string name="settings_recording">recording</string>
+    <!-- The sound window, opened on its record or library page. -->
+    <string name="settings_sound">sound</string>
+    <string name="settings_sound_open">open</string>
     <!-- Bits per sample for recordings and exports. -->
     <string name="settings_depth">depth</string>
     <!-- Bars of clicks before recording starts. -->
@@ -122,6 +132,7 @@
     <string name="settings_arriving_track">track</string>
     <!-- The second screen's pages: the mixer, and a machine's panel. -->
     <string name="second_mix">mix</string>
+    <string name="second_decks">decks</string>
     <string name="second_panel">panel</string>
     <string name="second_grid">grid</string>
     <string name="second_piano">piano</string>

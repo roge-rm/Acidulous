@@ -43,6 +43,7 @@ echo "--- mounttype"; "$ROOT/tools/mount_type_test.sh" | tail -2 || fail=1
 echo "--- machinefree"; "$ROOT/tools/machine_free_test.sh" | tail -2 || fail=1
 echo "--- sweep"; "$ROOT/tools/param_sweep.sh" | tail -1 || fail=1
 echo "--- render"; "$ROOT/tools/render_test.sh" | tail -2 || fail=1
+echo "--- decks"; "$ROOT/tools/deck_test.sh" | tail -2 || fail=1
 echo "--- insert mods"; "$ROOT/tools/insert_mod_test.sh" | tail -2 || fail=1
 echo "--- divisi motion"; "$ROOT/tools/divisi_motion_test.sh" | tail -2 || fail=1
 echo "--- loudness"; "$ROOT/tools/loudness_test.sh" | tail -2 || fail=1
@@ -95,6 +96,7 @@ echo "--- overwrite"; "$ROOT/tools/overwrite_test.sh" | tail -2 || fail=1
 # Link takes about half a minute, mostly two sessions finding each other over
 # the local network.
 echo "--- link";  "$ROOT/tools/link_test.sh"  | tail -2 || fail=1
+echo "--- deck link"; "$ROOT/tools/deck_link_test.sh" | tail -2 || fail=1
 # The host's beat (EngineHost::alignBeat), followed like Link.
 echo "--- hostbeat"; "$ROOT/tools/hostbeat_test.sh" | tail -2 || fail=1
 echo "--- host getters"; "$ROOT/tools/host_getters_test.sh" | tail -2 || fail=1

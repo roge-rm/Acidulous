@@ -244,5 +244,11 @@
     <string name="a11y_bend_down">down %1$d%%</string>
 
     <string name="a11y_share_patch">Share %1$s</string>
+    <string name="a11y_queue_song">Queue %1$s</string>
+    <string name="a11y_crossfader">Crossfader</string>
+    <string name="a11y_deck_menu">%1$s, song menu</string>
     <string name="a11y_slot_switch">Switch on or off</string>
+    <string name="a11y_set_up">Move %1$s up</string>
+    <string name="a11y_set_down">Move %1$s down</string>
+    <string name="a11y_set_remove">Take %1$s out of the set</string>
 </resources>

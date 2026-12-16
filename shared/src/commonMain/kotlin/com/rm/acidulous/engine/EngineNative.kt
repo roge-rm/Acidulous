@@ -51,6 +51,12 @@ internal expect object EngineNative {
     fun nativeCaptureOverflowed(): Boolean
     fun nativeCaptureDeaf(): Boolean
     fun nativeCapturedFrames(): Long
+    fun nativeStartSetRecording(path: String): String
+    fun nativeStopSetRecording()
+    fun nativeSetRecording(): Boolean
+    fun nativeSetRecordedFrames(): Long
+    fun nativeSetRecordedPeak(): Float
+    fun nativeSetRecordingGap(): Boolean
     fun nativeRoomTone(on: Boolean, levelDb: Float)
     fun nativeRoomSweepStart(seconds: Float, repeats: Int, levelDb: Float): String
     fun nativeRoomSweepStop()
@@ -109,6 +115,7 @@ internal expect object EngineNative {
     fun nativeMountSend(slot: Int, typeName: String): Boolean // line
     suspend fun nativeMeasureLoudness(tailSeconds: Float, startScene: Int, maxSeconds: Float): FloatArray?
     fun nativeSetRenderGain(db: Float)
+    fun nativeSetRenderDeck(deck: Int)
     fun nativeLoudness(): FloatArray
     fun nativeResetLoudness()
     fun nativeMountMasterInsert(slot: Int, typeName: String): Boolean // line
@@ -229,4 +236,46 @@ internal expect object EngineNative {
     fun nativeMachineParamInfo(type: String): Array<String>
     fun nativeParamNormalized(rackId: Int, unit: String, name: String): Float
     fun nativeSnapshotAbandon(handle: Long) // line
+    // Decks: the calls above without a deck act on deck 0. A rack argument
+    // is an engine rack, deck * 16 + track.
+    fun nativeSnapshotCommitDeck(handle: Long, deck: Int): Boolean // line
+    fun nativeDeckPlay(deck: Int, sceneIdx: Int)
+    fun nativeDeckStop(deck: Int)
+    fun nativeDeckIsPlaying(deck: Int): Boolean
+    fun nativeDeckPosition(deck: Int): Long
+    fun nativeDeckSetLoopSong(deck: Int, on: Boolean)
+    fun nativeDeckSetLoopScene(deck: Int, on: Boolean)
+    fun nativeDeckSetStopAtEnd(deck: Int, on: Boolean)
+    fun nativeDeckQueueScene(deck: Int, idx: Int)
+    fun nativeDeckSetLauncher(deck: Int, on: Boolean)
+    fun nativeDeckLaunchScene(deck: Int, sceneId: Long)
+    fun nativeDeckStopAllClips(deck: Int)
+    fun nativeDeckDrop(deck: Int, mode: Int)
+    fun nativeDeckLaunchStates(deck: Int, out: LongArray)
+    fun nativeDeckMountSend(deck: Int, slot: Int, typeName: String): Boolean
+    fun nativeDeckMountMasterInsert(deck: Int, slot: Int, typeName: String): Boolean
+    fun nativeDeckMountGroupInsert(deck: Int, group: Int, slot: Int, typeName: String): Boolean
+    fun nativeDeckSetSongTuning(deck: Int, ratios: FloatArray?)
+    fun nativeDeckSetSwingUnit(deck: Int, unit: Int)
+    fun nativeSetCrossfader(x: Float)
+    fun nativeSetSongFader(deck: Int, gain: Float, mute: Boolean)
+    fun nativeSongFaderPeak(deck: Int): Float
+    fun nativeSetSetPerformDeck(deck: Int)
+    fun nativeDeckSetFollow(deck: Int, leader: Int, offset: Long, glide: Long, jumpScene: Int)
+    fun nativeCancelFollows()
+    fun nativeSetLeadDeck(deck: Int, glideTicks: Int)
+    fun nativeSetOpenDeck(deck: Int)
+    fun nativeDeckFollowState(deck: Int): Int
+    fun nativeDeckQuiet(deck: Int): Boolean
+    fun nativeDeckSetTempo(deck: Int, bpm: Float)
+    fun nativeDeckRewind(deck: Int)
+    fun nativeDeckQueuedScene(deck: Int): Int
+    fun nativeDeckStopAtEndArmed(deck: Int): Boolean
+    fun nativeDeckPeakLevel(deck: Int): Float
+    fun nativeDeckGroupPeak(deck: Int, group: Int): Float
+    fun nativeDeckMasterFade(deck: Int): Float
+    fun nativeDeckLoudness(deck: Int): FloatArray
+    fun nativeDeckResetLoudness(deck: Int)
+    fun nativeDeckSetFill(deck: Int, on: Boolean)
+    fun nativeDeckSetLaunchQuantise(deck: Int, ticks: Int)
 }

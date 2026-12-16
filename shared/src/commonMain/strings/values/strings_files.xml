@@ -11,6 +11,9 @@
     <!-- A bundle switch: the frozen clips' audio goes in the zip. -->
     <string name="export_frozen">frozen audio</string>
     <string name="export_what">what</string>
+    <!-- Share the song file through the share sheet, from the export window. -->
+    <string name="export_song_file">song file</string>
+    <string name="export_share_song">share</string>
     <string name="export_what_song">song</string>
     <string name="export_what_scene">this scene</string>
     <string name="export_what_stems">stems</string>

@@ -39,7 +39,7 @@ quatre fois en boucle.
 
 Le morceau en cours est sauvegardé au fur et à mesure et revient la prochaine
 fois que vous ouvrez l’appli. **sauver** dans l’en-tête le sauvegarde sous son
-nom, et **fichier** a nouveau morceau, enregistrer sous, vos autres morceaux, le clic, couper tout le son et l’affectation MIDI. Un
+nom, et **fichier** a nouveau morceau, vos autres morceaux, enregistrer sous, importer et exporter, puis le morceau suivant et les listes, puis MIDI, les réglages et l’aide. Un
 point après le nom dans l’en-tête veut dire des changements non sauvés.
 Nouveau morceau et l’ouverture d’un autre morceau demandent s’il faut sauver
 d’abord, et enregistrer sous et nouveau morceau demandent avant de remplacer un
@@ -62,3 +62,9 @@ explorer et à démonter. Il utilise presque tout ce que l’appli sait faire :
   compresseur et des effets sur la sortie principale.
 
 Vous pouvez le rouvrir n’importe quand avec **fichier · Morceaux…**.
+
+Un deuxième morceau de démo, **Smoulder**, est aussi dans les morceaux : de la
+deep house à 122 bpm en ré mineur, avec les mêmes notes que Squelch. Il commence
+par la batterie seule et finit par la batterie et la basse, pour essayer un set
+en direct. Ouvrez-en un et mettez l’autre ensuite avec **Morceau suivant…**
+dans **fichier**.

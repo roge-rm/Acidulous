@@ -164,6 +164,9 @@ object UiPrefs {
     var launchQuantise by mutableStateOf(0)
         private set
 
+    /** How two songs share the grid in clip mode, see [stackDecks]. */
+    var twoSongs by mutableStateOf(TwoSongs.Auto)
+
     /** What the time on the readout shows in song mode: one of [SongTime]. */
     var songTime by mutableStateOf(SongTime.Position)
         private set
@@ -404,6 +407,7 @@ object UiPrefs {
         clipMode = p.getBoolean(KEY_CLIP_MODE, false)
         launchQuantise = p.getInt(KEY_LAUNCH_Q, 0)
         songTime = SongTime.entries.getOrElse(p.getInt(KEY_SONG_TIME, 0)) { SongTime.Position }
+        twoSongs = runCatching { TwoSongs.valueOf(p.getString(KEY_TWO_SONGS, null) ?: "Auto") }.getOrDefault(TwoSongs.Auto)
         loopBars = p.getInt(KEY_LOOP_BARS, 0)
         keyBindings = DEFAULT_KEYS + decodeKeys(p.getString(KEY_KEYS, null).orEmpty())
         padJobs = p.getString(KEY_PAD_JOBS, null).orEmpty().split(';').mapNotNull { e ->
@@ -496,7 +500,7 @@ object UiPrefs {
         updateCheckedAt = p.getString(KEY_UPDATE_CHECKED, null)?.toLongOrNull() ?: 0L
         updateDismissed = p.getString(KEY_UPDATE_DISMISSED, null)
         secondScreen = p.getBoolean(KEY_SECOND_SCREEN, true)
-        secondPageHome = p.getInt(KEY_SECOND_PAGE_HOME, 0).coerceIn(0, 4)
+        secondPageHome = p.getInt(KEY_SECOND_PAGE_HOME, 0).coerceIn(0, 5)
         secondPageTrack = p.getInt(KEY_SECOND_PAGE_TRACK, 0)
         gridTracks = p.getString(KEY_GRID_TRACKS, null).orEmpty().split(',').filter { it.isNotEmpty() }
     }
@@ -509,7 +513,7 @@ object UiPrefs {
         store?.edit()?.putBoolean(KEY_SECOND_SCREEN, on)?.apply()
     }
 
-    /** The second screen's page under the song screen: 0 mixer, 1 effects, 2 hold, 3 pad, 4 live. */
+    /** The second screen's page under the song screen: 0 mixer, 1 effects, 2 hold, 3 pad, 4 live, 5 decks. */
     var secondPageHome by mutableStateOf(0)
         private set
     /** The second screen's page under a track's editor: 0 the keys or pads, 1 the machine's panel. */
@@ -803,6 +807,11 @@ object UiPrefs {
         language = l
         store?.edit()?.putString(KEY_LANGUAGE, l.name)?.apply()
         com.rm.acidulous.AppHost.current.applyLanguage(l.tag)
+    }
+
+    fun chooseTwoSongs(layout: TwoSongs) {
+        twoSongs = layout
+        store?.edit()?.putString(KEY_TWO_SONGS, layout.name)?.apply()
     }
 
     fun chooseTheme(mode: ThemeMode) {
@@ -1156,6 +1165,7 @@ object UiPrefs {
     private const val KEY_SONG_TIME = "song_time"
     private const val KEY_LOOP_BARS = "loop_bars"
     private const val KEY_THEME = "theme"
+    private const val KEY_TWO_SONGS = "two_songs"
     private const val KEY_LANGUAGE = "language"
     private const val KEY_KEYS = "key_bindings"
     private const val KEY_PAD_JOBS = "pad_jobs"
@@ -1264,3 +1274,13 @@ object UiPrefs {
 
 /** The time on the readout in song mode: where the playhead is in the song, the time left, or the time since play. */
 enum class SongTime { Position, Remaining, Elapsed }
+
+/** Two songs on the grid: stacked upright and side by side otherwise, or always one way. */
+enum class TwoSongs { Auto, SideBySide, Stacked }
+
+/** Whether two songs go one above the other for [choice] on a screen of [shape]. */
+fun stackDecks(choice: TwoSongs, shape: ScreenShape): Boolean = when (choice) {
+    TwoSongs.Stacked -> true
+    TwoSongs.SideBySide -> false
+    TwoSongs.Auto -> shape == ScreenShape.Tall
+}

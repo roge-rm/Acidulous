@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -43,13 +44,16 @@ import kotlin.math.min
 
 /**
  * The insets the app keeps clear: the sides, for a cutout in landscape or a
- * curved edge, and the bottom, for the gesture handle. Never the top, which
- * the headers lay out around themselves. [CutoutRow] uses this to find its
- * own left edge, so the two must stay the same expression.
+ * curved edge, the bottom, for the gesture handle, and the status bar while
+ * it shows (an open menu brings the bars back on some devices). Never the
+ * cutout's own top, which the headers lay out around themselves. [CutoutRow]
+ * uses this to find its own left edge, so the two must stay the same
+ * expression.
  */
 val AppContentInsets: WindowInsets
     @Composable get() = WindowInsets.displayCutout.union(WindowInsets.navigationBars)
         .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        .union(WindowInsets.statusBars.only(WindowInsetsSides.Top))
 
 @LayoutScopeMarker
 interface CutoutRowScope {

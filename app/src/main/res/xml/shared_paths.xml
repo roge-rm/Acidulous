@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the one folder the app writes things to share into. -->
+<!-- The folder the app writes things to share into, and the set recordings, which are too big to copy there. -->
 <paths>
     <cache-path name="shared" path="shared/" />
+    <files-path name="recordings" path="user/recordings/" />
 </paths>

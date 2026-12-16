@@ -6,6 +6,10 @@
 // "b" plays the other twelve machines instead, for a ThreadSanitizer run to
 // cover every machine.
 //
+// PERFORM=1 holds the master's performance effects as it plays: a kill, the
+// pad's filter and echo, then a beat repeat, then a gate. Run it on two
+// builds to show they sound the same.
+//
 // PACED=1 renders as a sound card asks: four blocks every 5.33 ms, sleeping
 // between, so the workers sleep and wake as they would live. It prints how
 // long the callbacks took (the middle one, 1 in 100, the worst) against the
@@ -185,7 +189,14 @@ int main(int argc, char **argv) {
     const auto period = std::chrono::nanoseconds(static_cast<int64_t>(4.0e9 * kBlockFrames / kSampleRate));
     auto next = callbackStart;
     const auto started = std::chrono::steady_clock::now();
+    const bool perform = std::getenv("PERFORM") != nullptr && std::getenv("PERFORM")[0] == '1';
     for (int32_t b = 0; b < blocks; ++b) {
+        if (perform) {
+            ParamSet &p = e.master.perform.params();
+            if (b == 0) { set(p, "killlow", 1.0f); set(p, "x", 0.3f); set(p, "y", 0.6f); }
+            if (b == blocks / 3) set(p, "repeat", 3.0f);
+            if (b == 2 * blocks / 3) { set(p, "repeat", 0.0f); set(p, "gate", 2.0f); set(p, "y", 0.0f); }
+        }
         if (paced && b % 4 == 0) {
             if (b > 0) {
                 callbacks.push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - callbackStart).count());

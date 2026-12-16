@@ -36,7 +36,8 @@ chord clip just loops four times.
 
 The song you're working on is saved as you go and comes back next time you open
 the app. **save** in the header saves it under its name, and **file** has new
-song, save as and your other songs, and the click, stop all sound and MIDI mapping. A dot after the name in the header means
+song, your other songs, save as, import and export, then queuing a song and
+sets, then MIDI, settings and help. A dot after the name in the header means
 changes that aren't saved. New song and opening another song ask whether to
 save first, and save as and new song ask before replacing a song with the same
 name. Tap the name to rename the song and its file.
@@ -56,3 +57,8 @@ look around in and pull apart. It uses most of what the app can do:
   effects on the master.
 
 You can open it again any time from **file · Songs…**.
+
+A second demo, **Smoulder**, is in the songs too: deep house at 122 bpm in D
+minor, with the same notes as Squelch. It starts with drums alone and ends with
+drums and bass, so it's made for trying a live set. Open one and queue the
+other with **Queue song…** in **file**.

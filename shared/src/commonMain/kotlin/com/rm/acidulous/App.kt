@@ -50,6 +50,8 @@ import com.rm.acidulous.engine.Position
 import com.rm.acidulous.engine.Recorder
 import com.rm.acidulous.engine.uniqueIn
 import com.rm.acidulous.model.withImpulseChanged
+import com.rm.acidulous.model.samplesInUse
+import com.rm.acidulous.model.DemoSmoulder
 import com.rm.acidulous.model.DemoSong
 import com.rm.acidulous.model.Patch
 import com.rm.acidulous.model.PatchStore
@@ -70,6 +72,7 @@ import com.rm.acidulous.model.withParam
 import com.rm.acidulous.model.withSetting
 import com.rm.acidulous.model.withTake
 import com.rm.acidulous.model.withRecorded
+import com.rm.acidulous.ui.shownSong
 import com.rm.acidulous.model.stack
 import com.rm.acidulous.model.writeTextSafely
 import com.rm.acidulous.res.*
@@ -88,6 +91,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 
 /**
  * Everything above [App]: the interface scale, the theme, the Scaffold and
@@ -107,10 +112,10 @@ fun AppRoot(onLightTheme: (Boolean) -> Unit = {}) {
             modifier = Modifier.fillMaxSize()
                 .then(androidx.compose.ui.Modifier.onFocusChanged { com.rm.acidulous.ui.KeyHub.anyFocused = it.hasFocus }),
             containerColor = com.rm.acidulous.ui.theme.Acid.colors.bg,
-            // The bars are hidden, so their insets aren't space the app has
-            // to give up. A camera cutout is, but only the sides and bottom
-            // are taken here, because each screen's header lays itself out
-            // around the hole in the top strip (see ui/Cutout.kt).
+            // The bars are hidden, so their insets are only space the app
+            // gives up while they show. A camera cutout is, but only the
+            // sides and bottom are taken here, because each screen's header
+            // lays itself out around the hole in the top strip (see ui/Cutout.kt).
             contentWindowInsets = com.rm.acidulous.ui.AppContentInsets,
         ) { innerPadding ->
             App(Modifier.padding(innerPadding))
@@ -149,7 +154,10 @@ fun ScaledTheme(
     /** The smallest long edge the content can be laid out in. */
     minLongEdgeDp: Float = com.rm.acidulous.ui.MinLongEdgeDp,
     content: @Composable () -> Unit,
-) {
+) = com.rm.acidulous.ui.MeasuredWindow { ScaledThemeInside(chosenScale, minLongEdgeDp, content) }
+
+@Composable
+private fun ScaledThemeInside(chosenScale: Float, minLongEdgeDp: Float, content: @Composable () -> Unit) {
     // One density above everything.
     //
     // The interface scale multiplies the density rather than each size, so
@@ -200,6 +208,8 @@ private const val QUIT_HOLD_MS = 2000L
 /** Remembers that the demo has been opened once: see the start of [App]. */
 private const val FIRST_RUN = "first_run"
 private const val DEMO_OPENED = "demo_opened"
+/** Remembers that the second demo has been put with the songs once. */
+private const val DEMO_SMOULDER_SAVED = "demo_smoulder_saved"
 
 /**
  * What the file picker offers when asked for audio.
@@ -222,13 +232,20 @@ private val AUDIO_TYPES = arrayOf(
     "audio/mpeg", "audio/mp3", "audio/x-mp3", "audio/mpeg3",
 )
 
+/** A track of a song, kept while a picker is open. Its song is looked up again when the file comes back. */
+private class TrackAt(val deck: com.rm.acidulous.model.SongDeck, val track: Int) {
+    fun edit(f: (com.rm.acidulous.model.Track) -> com.rm.acidulous.model.Track) { deck.editor?.edit(track, f = f) }
+    fun track(): com.rm.acidulous.model.Track? = deck.editor?.song?.tracks?.getOrNull(track)
+}
+
 /** What the main screen shows; see [AppState.screen]. */
 internal sealed class Screen {
     object Main : Screen()
-    data class Edit(val track: Int, val sceneId: String) : Screen()
+    /** [song] is the [com.rm.acidulous.model.SongDeck.song] the track is in: the open song, or the queued one. */
+    data class Edit(val track: Int, val sceneId: String, val song: Long = com.rm.acidulous.model.SongDeck.OPEN) : Screen()
     // Nexus's graph needs a whole screen. A node canvas can't fit in the
     // strip under the piano roll.
-    data class Patch(val track: Int, val sceneId: String) : Screen()
+    data class Patch(val track: Int, val sceneId: String, val song: Long = com.rm.acidulous.model.SongDeck.OPEN) : Screen()
 
     companion object {
         /**
@@ -239,8 +256,9 @@ internal sealed class Screen {
         val Saver: Saver<MutableState<Screen>, Any> = listSaver<MutableState<Screen>, Any>(
             save = { state ->
                 when (val v = state.value) {
-                    is Edit -> listOf("edit", v.track, v.sceneId)
-                    is Patch -> listOf("patch", v.track, v.sceneId)
+                    // A queued song isn't kept across a restart in this form, so only the open song's.
+                    is Edit -> if (v.song == com.rm.acidulous.model.SongDeck.OPEN) listOf("edit", v.track, v.sceneId) else listOf("main")
+                    is Patch -> if (v.song == com.rm.acidulous.model.SongDeck.OPEN) listOf("patch", v.track, v.sceneId) else listOf("main")
                     else -> listOf("main")
                 }
             },
@@ -283,16 +301,30 @@ fun App(modifier: Modifier = Modifier) {
         saver = Saver<MutableState<Int>, Int>({ it.value }, { AppState.midiTrack.apply { value = it } }),
     ) { AppState.midiTrack }
     LaunchedEffect(screen) {
-        (screen as? Screen.Edit)?.let { midiTrack = it.track }
-        com.rm.acidulous.midi.MidiHub.target = { midiTrack }
-        com.rm.acidulous.ui.KeyHub.target = { midiTrack }
+        (screen as? Screen.Edit)?.let { midiTrack = it.track; AppState.midiSong.value = it.song }
+        // The app rack: the queued song's tracks are 16-31.
+        com.rm.acidulous.midi.MidiHub.target = { AppState.playedRack() }
+        com.rm.acidulous.midi.MidiHub.deckBase = { AppState.queue.focusedDeck.base.takeIf { it >= 0 } ?: 0 }
+        com.rm.acidulous.ui.KeyHub.target = { AppState.playedRack() }
+    }
+    // Notes go back to the open song when the song they were played on is gone.
+    val playedGone = AppState.playedDeck.gone
+    LaunchedEffect(playedGone) {
+        if (playedGone) AppState.midiSong.value = com.rm.acidulous.model.SongDeck.OPEN
+    }
+    // The song and track app rack [rack] plays: the open song's, or the queued one's for 16-31.
+    fun songAndTrack(rack: Int): Pair<com.rm.acidulous.model.Song, com.rm.acidulous.model.Track>? {
+        val (deck, track) = AppState.songTrackOf(rack) ?: return null
+        val inSong = deck.shownSong() ?: return null
+        return inSong.tracks.getOrNull(track)?.let { inSong to it }
     }
     // An Exquis shows the scale of the track it plays, the same one the roll
     // would show: its own Scale modifier, or else the song's key. The routing
     // decides which track, the same rule its notes follow.
-    val exquisTrack = song.tracks.getOrNull(com.rm.acidulous.midi.MidiHub.trackForChannel(com.rm.acidulous.midi.MidiHub.exquisChannel))
-    val exquisScale = exquisTrack?.let {
-        com.rm.acidulous.model.Scales.rootFor(song, it) to com.rm.acidulous.model.Scales.activeFor(song, it)
+    val exquisAt = songAndTrack(com.rm.acidulous.midi.MidiHub.trackForChannel(com.rm.acidulous.midi.MidiHub.exquisChannel))
+    val exquisTrack = exquisAt?.second
+    val exquisScale = exquisAt?.let { (inSong, t) ->
+        com.rm.acidulous.model.Scales.rootFor(inSong, t) to com.rm.acidulous.model.Scales.activeFor(inSong, t)
     }
     LaunchedEffect(exquisScale) {
         com.rm.acidulous.midi.MidiHub.showScale(exquisScale?.first, exquisScale?.second)
@@ -310,14 +342,14 @@ fun App(modifier: Modifier = Modifier) {
     androidx.compose.runtime.SideEffect {
         // A controller's notes follow the track's scale chip, or else the song's key.
         com.rm.acidulous.ui.KeyHub.scaleOf = { rack ->
-            song.tracks.getOrNull(rack)?.let { t ->
-                com.rm.acidulous.model.Scales.activeFor(song, t)?.let { classes ->
-                    (com.rm.acidulous.model.Scales.rootFor(song, t) ?: classes.minOrNull() ?: 0) to classes
+            songAndTrack(rack)?.let { (inSong, t) ->
+                com.rm.acidulous.model.Scales.activeFor(inSong, t)?.let { classes ->
+                    (com.rm.acidulous.model.Scales.rootFor(inSong, t) ?: classes.minOrNull() ?: 0) to classes
                 }
             }
         }
         com.rm.acidulous.ui.KeyHub.drumVoices = { rack ->
-            song.tracks.getOrNull(rack)?.machine?.let { m ->
+            songAndTrack(rack)?.second?.machine?.let { m ->
                 if (com.rm.acidulous.model.MachineUi.kindOf(m) == com.rm.acidulous.model.MachineKind.Drums) {
                     com.rm.acidulous.model.MachineUi.voicesOf(m).map { it.note }
                 } else null
@@ -394,7 +426,7 @@ fun App(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
 
     // Mosaic's instrument: a SoundFont preset, or WAVs turned into zones.
-    var mapTarget by remember { mutableStateOf<Int?>(null) }
+    var mapTarget by remember { mutableStateOf<TrackAt?>(null) }
     var presetChoice by AppState.presetChoice
     var mapBottom by remember { mutableStateOf(false) }
     var mapBusy by remember { mutableStateOf(false) }
@@ -434,9 +466,10 @@ fun App(modifier: Modifier = Modifier) {
             title = stringResource(Res.string.quit_ask),
             onDismiss = { askQuit = false },
             confirmLabel = stringResource(Res.string.quit),
-            onConfirm = { askQuit = false; AppHost.current.quit() },
+            onConfirm = { askQuit = false; com.rm.acidulous.ui.SetRecorder.stop(); AppHost.current.quit() },
         ) {}
     }
+    com.rm.acidulous.ui.SetRecordingNotice()
     problem?.let { message ->
         com.rm.acidulous.ui.PlainDialog(
             title = stringResource(Res.string.app_load_failed_title),
@@ -490,29 +523,62 @@ fun App(modifier: Modifier = Modifier) {
      * because it belongs to the track it was opened from even if the
      * selection moves.
      */
+    // A queued song: its change is armed, the decks swap as it starts, and
+    // the old song unloads once it has played out. Wherever the screen is.
+    val queueActive = AppState.queue.active
+    LaunchedEffect(queueActive) {
+        if (!queueActive) return@LaunchedEffect
+        while (isActive) {
+            val scene = Position.unpack(NativeEngine.positionPacked).scene
+            AppState.queue.poll(AppState.editor.song, com.rm.acidulous.ui.UiPrefs.clipMode, scene)
+            delay(100)
+        }
+    }
+    // After a swap the open song is another one, so an editor on the old one
+    // closes. One on the song that became the open one stays (SongDeck follows it).
+    val playingDeck = AppState.queue.playingDeck
+    var shownDeck by remember { mutableStateOf(playingDeck) }
+    LaunchedEffect(playingDeck) {
+        if (shownDeck == playingDeck) return@LaunchedEffect
+        shownDeck = playingDeck
+        val s = screen
+        if (s is Screen.Edit && s.song == com.rm.acidulous.model.SongDeck.OPEN) screen = Screen.Main
+        if (s is Screen.Patch && s.song == com.rm.acidulous.model.SongDeck.OPEN) screen = Screen.Main
+        if (AppState.midiSong.value == AppState.queue.openedId) AppState.midiSong.value = com.rm.acidulous.model.SongDeck.OPEN
+    }
+    // A screen on a song that's been unloaded goes back to the grid.
+    val screenGone = when (val s = screen) {
+        is Screen.Edit -> AppState.queue.deckOf(s.song).gone
+        is Screen.Patch -> AppState.queue.deckOf(s.song).gone
+        else -> false
+    }
+    LaunchedEffect(screenGone) { if (screenGone) screen = Screen.Main }
     var sampleEditAt by AppState.sampleEdit
     // A track deleted under an open window would leave it pointing at nothing,
     // and the keys would play a track that isn't there any more.
     LaunchedEffect(song.tracks.size) {
-        if (sampleEditAt?.first?.let { it !in song.tracks.indices } == true) sampleEditAt = null
-        if (song.tracks.isNotEmpty() && midiTrack !in song.tracks.indices) midiTrack = song.tracks.size - 1
+        if (sampleEditAt?.first?.let { songAndTrack(it) == null } == true) sampleEditAt = null
+        if (AppState.midiSong.value == com.rm.acidulous.model.SongDeck.OPEN && song.tracks.isNotEmpty() && midiTrack !in song.tracks.indices) midiTrack = song.tracks.size - 1
     }
     // The editor draws nothing for a track or scene that's gone, and its back
     // button goes with it, so leave it for the grid instead.
-    LaunchedEffect(song.tracks.size, song.scenes) {
+    val screenSong = (screen as? Screen.Edit)?.let { s -> AppState.queue.deckOf(s.song).shownSong() } ?: song
+    LaunchedEffect(screenSong.tracks.size, screenSong.scenes) {
         val s = screen as? Screen.Edit ?: return@LaunchedEffect
-        if (s.track !in song.tracks.indices || song.scenes.none { it.id == s.sceneId }) screen = Screen.Main
+        if (s.track !in screenSong.tracks.indices || screenSong.scenes.none { it.id == s.sceneId }) screen = Screen.Main
     }
     // A window the second screen asked for is drawn there, unless it has gone.
     val bottomUp = AppState.secondScreenShown.value
-    sampleEditAt?.takeIf { it.first in song.tracks.indices && (!it.third || !bottomUp) }?.let { (track, pad) ->
-        com.rm.acidulous.ui.SampleDialog(
-            track = song.tracks[track],
-            trackIndex = track,
-            pad = pad,
-            editor = editor,
-            onBack = { sampleEditAt = null },
-        )
+    sampleEditAt?.takeIf { !it.third || !bottomUp }?.let { (rack, pad) ->
+        com.rm.acidulous.ui.ForRack(rack) { inSong, track, trackEditor ->
+            com.rm.acidulous.ui.SampleDialog(
+                track = inSong.tracks[track],
+                trackIndex = track,
+                pad = pad,
+                editor = trackEditor,
+                onBack = { sampleEditAt = null },
+            )
+        }
     }
 
     /** Tell the user when only the start of a long file was imported. */
@@ -565,24 +631,24 @@ fun App(modifier: Modifier = Modifier) {
         }
     }
 
-    var importTarget by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var importTarget by remember { mutableStateOf<Pair<TrackAt, String>?>(null) }
     val onSampleDoc: (Doc?) -> Unit = onSampleDoc@{ uri ->
-        val (track, key) = importTarget ?: return@onSampleDoc
+        val (at, key) = importTarget ?: return@onSampleDoc
         importTarget = null
         if (uri == null) return@onSampleDoc
         // A slice source is one file for the whole machine, so it may be a
         // whole track. See SLICE_SECONDS.
         val seconds = if (key == "slice_sample") NativeEngine.SLICE_SECONDS else NativeEngine.PAD_SECONDS
-        bringIn(uri, "sample.wav", seconds) { rel -> editor.edit(track) { t -> t.withSetting(key, rel) } }
+        bringIn(uri, "sample.wav", seconds) { rel -> at.edit { t -> t.withSetting(key, rel) } }
     }
     val samplePicker = rememberOpenDocument(onSampleDoc)
 
     // A whole kit in one go: fills pads from the selected one onwards, in the
     // order the file names sort, which is how kit folders are usually
     // numbered. Works like Mosaic's multi-select zones.
-    var kitTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var kitTarget by remember { mutableStateOf<Pair<TrackAt, Int>?>(null) }
     val onKitDocs: (List<Doc>) -> Unit = onKitDocs@{ uris ->
-        val (track, firstPad) = kitTarget ?: return@onKitDocs
+        val (at, firstPad) = kitTarget ?: return@onKitDocs
         kitTarget = null
         if (uris.isEmpty()) return@onKitDocs
         scope.launch {
@@ -617,7 +683,7 @@ fun App(modifier: Modifier = Modifier) {
             // One edit for the whole kit, so thirteen samples are one undo
             // and one autosave.
             if (assigned.isNotEmpty()) {
-                editor.edit(track) { t ->
+                at.edit { t ->
                     var next = t
                     for ((key, rel) in assigned) next = next.withSetting(key, rel)
                     next
@@ -638,13 +704,13 @@ fun App(modifier: Modifier = Modifier) {
     var status by remember { mutableStateOf("starting…") }
 
     val onSoundFontDoc: (Doc?) -> Unit = onSoundFontDoc@{ uri ->
-        val track = mapTarget ?: return@onSoundFontDoc
+        val at = mapTarget ?: return@onSoundFontDoc
         mapTarget = null
         if (uri == null) return@onSoundFontDoc
         runCatching {
             val dest = copyIn(uri, "soundfonts", "instrument.sf2")
             val rel = "soundfonts/${dest.name}"
-            editor.edit(track) { t -> t.withSetting("zones", null).withSetting("sf2", rel).withSetting("sf2preset", "0") }
+            at.edit { t -> t.withSetting("zones", null).withSetting("sf2", rel).withSetting("sf2preset", "0") }
             // Listing presets reads the file, so it waits for a worker.
             mapBusy = true
             scope.launch {
@@ -654,7 +720,7 @@ fun App(modifier: Modifier = Modifier) {
                     val why = withContext(Dispatchers.IO) { NativeEngine.soundFontError(dest.absolutePath) }
                     Log.w(TAG, "soundfont ${dest.name}: ${why.ifEmpty { "no presets" }}")
                 } else if (presets.size > 1) {
-                    presetChoice = PresetChoice(track, presets, mapBottom)
+                    presetChoice = PresetChoice(at.deck.rack(at.track), presets, mapBottom)
                 }
             }
         }.onFailure { Log.w(TAG, "soundfont import failed", it) }
@@ -662,20 +728,20 @@ fun App(modifier: Modifier = Modifier) {
     val soundFontPicker = rememberOpenDocument(onSoundFontDoc)
 
     val onZoneDocs: (List<Doc>) -> Unit = onZoneDocs@{ uris ->
-        val track = mapTarget ?: return@onZoneDocs
+        val at = mapTarget ?: return@onZoneDocs
         mapTarget = null
         if (uris.isEmpty()) return@onZoneDocs
         // Undispatched: on Android this runs straight through right here. In
         // a browser it waits on the imports.
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { runCatching {
-            val existing = com.rm.acidulous.model.Zones.decode(song.tracks[track].machine.settings["zones"])
+            val existing = com.rm.acidulous.model.Zones.decode(at.track()?.machine?.settings?.get("zones"))
             val added = uris.mapNotNull { uri ->
                 val dest = copyIn(uri, "samples", "sample.wav")
                 val converted = NativeEngine.importAudio(dest.absolutePath)
                 if (converted.isFailure) { dest.delete(); null }
                 else com.rm.acidulous.model.Zone(path = "samples/" + File(converted.getOrThrow().path).name)
             }
-            editor.edit(track) { t ->
+            at.edit { t ->
                 t.withSetting("sf2", null).withSetting("sf2preset", null)
                     .withSetting("zones", com.rm.acidulous.model.Zones.encode(existing + added))
             }
@@ -697,6 +763,8 @@ fun App(modifier: Modifier = Modifier) {
     var exportState by remember { mutableStateOf<com.rm.acidulous.ui.ExportState?>(null) }
     var exportAsk by remember { mutableStateOf(false) }
     var exportWanted by remember { mutableStateOf(com.rm.acidulous.ui.ExportOptions()) }
+    // The song an export writes: the focused one, taken when the export is asked for.
+    var exportFrom by remember { mutableStateOf<com.rm.acidulous.model.SongDeck?>(null) }
 
     fun safeName(text: String): String =
         text.replace(Regex("[^A-Za-z0-9 _-]"), "_").trim().ifEmpty { "export" }
@@ -733,6 +801,14 @@ fun App(modifier: Modifier = Modifier) {
     // should be delivered, and an error if it didn't get that far.
     suspend fun produceExport(options: com.rm.acidulous.ui.ExportOptions): Pair<List<File>, String> =
         withContext(Dispatchers.IO) {
+            // Either song: a render plays its own deck, its master the mix and its racks the stems.
+            val deck = exportFrom?.takeIf { !it.gone } ?: AppState.queue.openDeck
+            val song = deck.editor?.song ?: song
+            // The render takes the engine off the device, which would cut the other song off.
+            if (options.format.audio && NativeEngine.deckIsPlaying(1 - deck.deck)) {
+                return@withContext emptyList<File>() to AppStrings.getString(Res.string.app_export_other_playing)
+            }
+            NativeEngine.setRenderDeck(deck.deck)
             val base = safeName(song.name)
             val cache = EngineAssets.cacheRoot()
             val scene = if (options.what == com.rm.acidulous.ui.ExportWhat.Scene) position.scene else 0
@@ -751,7 +827,7 @@ fun App(modifier: Modifier = Modifier) {
             if (options.normalise && options.format.audio) {
                 // A render starts from the song (see pushForRender). Runs on
                 // the main thread, the only one that may send parameters.
-                withContext(Dispatchers.Main) { EngineSync.pushForRender(song) }
+                withContext(Dispatchers.Main) { EngineSync.pushForRender(song, deck.base) }
                 val m = NativeEngine.measureLoudness(options.tailSeconds, scene, limit)
                     ?: return@withContext emptyList<File>() to AppStrings.getString(Res.string.app_export_unmeasured)
                 if (m[0] > -70f) gainDb = minOf(com.rm.acidulous.ui.NORMALISE_LUFS - m[0], -1f - m[1])
@@ -759,7 +835,7 @@ fun App(modifier: Modifier = Modifier) {
             }
             NativeEngine.setRenderGain(gainDb)
             // Again after the measuring pass, whose lanes moved things.
-            if (options.format.audio) withContext(Dispatchers.Main) { EngineSync.pushForRender(song) }
+            if (options.format.audio) withContext(Dispatchers.Main) { EngineSync.pushForRender(song, deck.base) }
             try { when (options.format) {
                 com.rm.acidulous.ui.ExportFormat.Midi -> {
                     val file = File(cache, "$base.mid")
@@ -825,7 +901,7 @@ fun App(modifier: Modifier = Modifier) {
                                 groups.indices.map {
                                     File(cache, "G%d %s%s".format(it + 1, safeName(groups[it].name), options.format.extension))
                                 }
-                            val ids = intArrayOf(-1) + racks.toIntArray() + IntArray(groups.size) { -2 - it }
+                            val ids = intArrayOf(-1) + racks.map { deck.base + it }.toIntArray() + IntArray(groups.size) { -2 - it }
                             val error = NativeEngine.renderStems(
                                 files.map { it.absolutePath }.toTypedArray(), ids,
                                 options.tailSeconds, engineFormat, depth, scene, limit,
@@ -842,6 +918,7 @@ fun App(modifier: Modifier = Modifier) {
                 }
             } } finally {
                 NativeEngine.setRenderGain(0f)
+                NativeEngine.setRenderDeck(0)
             }
         }
 
@@ -956,9 +1033,28 @@ fun App(modifier: Modifier = Modifier) {
                 else -> com.rm.acidulous.ui.UiPrefs.newSong(AppStrings.getString(Res.string.main_untitled))
             }
             firstRun.edit().putBoolean(DEMO_OPENED, true).apply()
+            // The second demo goes in with the songs once, on a new install or
+            // an update, so it can be opened or queued from the song list. One
+            // that's been deleted stays deleted.
+            if (!firstRun.getBoolean(DEMO_SMOULDER_SAVED, false)) {
+                runCatching { if (!SongStore.exists(DemoSmoulder.NAME)) SongStore.save(DemoSmoulder.build()) }
+                firstRun.edit().putBoolean(DEMO_SMOULDER_SAVED, true).apply()
+            }
             editor.replace(loaded)
             // What's on file under this name is what the open song is compared to; a song never saved has nothing to lose yet.
             SongStore.baseline(loaded)?.let { editor.markSaved(it) } ?: editor.markUnsaved()
+            // A queued song outlives the activity, and the new engine has nothing on its deck.
+            AppState.queue.resync()
+            // After a restart the queued song comes back from the session.
+            runCatching { SongStore.loadQueued() }.getOrNull()?.let { s ->
+                AppState.queue.restore(s, runCatching { SongStore.load(s.name) }.getOrNull())
+            }
+            // And "save changes?" for songs it wasn't answered for before the quit.
+            AppState.queue.restoreQuestions(runCatching { SongStore.loadQuestions() }.getOrDefault(emptyList()))
+            // And the set being played, where it was.
+            runCatching { com.rm.acidulous.model.SetStore.loadSession() }.getOrNull()?.let { AppState.queue.restoreSet(it) }
+            // And the set's mix: crossfader, song faders and where the perform effects run.
+            runCatching { SongStore.loadMix() }.getOrNull()?.let { AppState.queue.restoreMix(it) }
             Log.i(TAG, if (restored != null) "resumed '${loaded.name}'" else "no session: opened '${loaded.name}'")
             status = "${NativeEngine.sampleRate / 1000}k · burst ${NativeEngine.framesPerBurst}"
         } else {
@@ -997,6 +1093,9 @@ fun App(modifier: Modifier = Modifier) {
     // decides what's playing, like it does for queuedScene.
     val launchPacked = remember { LongArray(16) }
     var launchStates by remember { mutableStateOf(List(16) { LaunchState.idle }) }
+    // The same for the song on the other deck, while there is one.
+    val otherPacked = remember { LongArray(16) }
+    var otherLaunches by remember { mutableStateOf(List(16) { LaunchState.idle }) }
     var notesOn by remember { mutableStateOf(0) }
     var notesOff by remember { mutableStateOf(0) }
     var load by remember { mutableStateOf(0f) }
@@ -1006,16 +1105,26 @@ fun App(modifier: Modifier = Modifier) {
     var clickOn by remember { mutableStateOf(false) }
 
     val sceneIdOf: (Long) -> String? = { id -> song.scenes.firstOrNull { it.engineId == id }?.id }
+    // The queued song's scene ids, for notes recorded on its deck.
+    val otherSceneIdOf: (Long) -> String? = { id -> AppState.queue.queued?.song?.scenes?.firstOrNull { it.engineId == id }?.id }
     fun applyRecorded(result: Recorder.Result) {
         if (result.song !== song) {
             result.song.tracks.forEachIndexed { i, t -> if (t !== song.tracks.getOrNull(i)) editor.recorded(i, t) }
         }
         if (result.push) EngineSync.sync(editor.song)
+        // Notes played on the queued song's tracks go into its own editor, which pushes its deck.
+        val q = AppState.queue.queued
+        val other = result.other
+        if (q != null && other != null && other !== q.song) {
+            other.tracks.forEachIndexed { i, t -> if (t !== q.song.tracks.getOrNull(i)) q.editor.recorded(i, t, push = result.push) }
+        }
     }
     // --- Freeze ---------------------------------------------------------
     // The render stops the audio stream while it runs, so it happens on a
     // worker with the transport stopped, one clip at a time, and the model is
-    // only changed back on the main thread.
+    // only changed back on the main thread. Either song can be frozen, on its
+    // own deck, but not while the other one plays: the stream going down
+    // would cut it off.
     var freezeStatus by remember { mutableStateOf<String?>(null) }
     /** The freeze batch running, if any. Opening another song stops it first ([stopFreezing]). */
     val freezeJob = remember { arrayOfNulls<Job>(1) }
@@ -1033,9 +1142,15 @@ fun App(modifier: Modifier = Modifier) {
      */
     fun freeze(
         targets: List<com.rm.acidulous.model.Freeze.Target>,
+        deck: com.rm.acidulous.model.SongDeck = AppState.queue.openDeck,
         done: (List<com.rm.acidulous.model.Freeze.Rendered>) -> Unit = {},
     ) {
         if (targets.isEmpty() || freezeStatus != null || freezeJob[0]?.isActive == true || saveJob[0]?.isActive == true) return
+        if (deck.gone) return
+        if (NativeEngine.deckIsPlaying(1 - deck.deck)) {
+            problem = AppStrings.getString(Res.string.app_freeze_other_playing)
+            return
+        }
         // Busy from the tap, so a second tap can't start a second batch.
         freezeStatus = AppStrings.getString(Res.string.app_freezing, 1, targets.size)
         freezeJob[0] = scope.launch {
@@ -1048,21 +1163,25 @@ fun App(modifier: Modifier = Modifier) {
                 }
                 for ((i, t) in targets.withIndex()) {
                     if (!isActive || songGeneration[0] != generation) return@launch
+                    // The song was unloaded, or the other one started.
+                    val ed = deck.editor ?: return@launch
+                    if (NativeEngine.deckIsPlaying(1 - deck.deck)) return@launch
                     freezeStatus = AppStrings.getString(Res.string.app_freezing, i + 1, targets.size)
                     // A freeze is a render, so it starts from the song too.
-                    val song = editor.song
-                    EngineSync.pushForRender(song)
+                    val song = ed.song
+                    val base = deck.base
+                    EngineSync.pushForRender(song, base)
                     // Not cancellable: the render can't be interrupted, and a
                     // song swap waits for it to finish before touching the engine.
                     val frozen = withContext(NonCancellable + Dispatchers.IO) {
-                        com.rm.acidulous.model.Freeze.render(song, t)
+                        com.rm.acidulous.model.Freeze.render(song, t, base)
                     } ?: continue
                     if (!isActive || songGeneration[0] != generation) {
                         File(EngineAssets.freezeRoot(), frozen.file).delete()
                         return@launch
                     }
                     song.tracks.getOrNull(t.track)?.let { rendered += com.rm.acidulous.model.Freeze.Rendered(it.id, t.sceneId, frozen) }
-                    editor.editClipQuietly(t.track, t.sceneId) { it.copy(frozen = frozen) }
+                    ed.editClipQuietly(t.track, t.sceneId) { it.copy(frozen = frozen) }
                 }
                 Log.i(TAG, "froze ${rendered.size} of ${targets.size} clip(s)")
             } finally {
@@ -1075,7 +1194,7 @@ fun App(modifier: Modifier = Modifier) {
     suspend fun stopFreezing() {
         while (true) freezeJob[0]?.takeIf { it.isActive }?.cancelAndJoin() ?: break
     }
-    val onFreeze: (List<com.rm.acidulous.model.Freeze.Target>) -> Unit = { freeze(it) }
+    val onFreeze: (com.rm.acidulous.model.SongDeck, List<com.rm.acidulous.model.Freeze.Target>) -> Unit = { deck, targets -> freeze(targets, deck) }
 
     /**
      * Deletes renders nothing uses: not the open song or its undo history,
@@ -1086,7 +1205,7 @@ fun App(modifier: Modifier = Modifier) {
      * safe, and if any saved song can't be read nothing is deleted.
      */
     fun sweepFreezes() {
-        val open = editor.withHistory()
+        val open = editor.withHistory() + AppState.queue.queued?.editor?.withHistory().orEmpty() + AppState.queue.questions()
         val since = System.currentTimeMillis()
         scope.launch(Dispatchers.IO) {
             runCatching {
@@ -1107,12 +1226,13 @@ fun App(modifier: Modifier = Modifier) {
         com.rm.acidulous.ui.UiPrefs.carryZooms(ids)
         com.rm.acidulous.ui.QuantiseMemory.carry(ids)
     }
-    val onThaw: (List<com.rm.acidulous.model.Freeze.Target>) -> Unit = { targets ->
-        for (t in targets) {
-            if (editor.song.tracks.getOrNull(t.track)?.clips?.get(t.sceneId)?.frozen == null) continue
+    val onThaw: (com.rm.acidulous.model.SongDeck, List<com.rm.acidulous.model.Freeze.Target>) -> Unit = { deck, targets ->
+        val ed = deck.editor
+        if (ed != null) for (t in targets) {
+            if (ed.song.tracks.getOrNull(t.track)?.clips?.get(t.sceneId)?.frozen == null) continue
             // The file stays until the sweep at the next song open, since a
             // song undo that brings back a deleted track can still name it.
-            editor.editClipQuietly(t.track, t.sceneId) { it.copy(frozen = null) }
+            ed.editClipQuietly(t.track, t.sceneId) { it.copy(frozen = null) }
         }
     }
 
@@ -1141,6 +1261,7 @@ fun App(modifier: Modifier = Modifier) {
             return
         }
         songGeneration[0]++
+        AppState.queue.openReplaced()
         NativeEngine.transportStop()
         NativeEngine.queuedScene = -1
         NativeEngine.stopAtEnd = false
@@ -1436,6 +1557,10 @@ fun App(modifier: Modifier = Modifier) {
         val file = biasTakeFile ?: return
         val track = BiasArm.track
         val lane = BiasArm.lane
+        // The armed lane's song, either one; gone if it was unloaded since.
+        val deck = AppState.queue.deckOf(BiasArm.song)
+        val editor = deck.editor
+        val sceneIdOf: (Long) -> String? = { id -> editor?.song?.scenes?.firstOrNull { it.engineId == id }?.id }
         biasTakeFile = null
         NativeEngine.stopCapture()
         val raw = LongArray(NativeEngine.MAX_MARKS * NativeEngine.MARK_LONGS)
@@ -1448,7 +1573,7 @@ fun App(modifier: Modifier = Modifier) {
             problem = AppStrings.getString(Res.string.app_record_gap)
             return
         }
-        if (count == 0 || track < 0 || lane < 0) {
+        if (count == 0 || track < 0 || lane < 0 || editor == null) {
             problem = AppStrings.getString(Res.string.app_record_unplaced)
             return
         }
@@ -1479,7 +1604,8 @@ fun App(modifier: Modifier = Modifier) {
                 comp = { held -> TakePeaks.comp(held) { shapes[it] } },
             )
             for ((i, step) in steps.withIndex()) editor.edit(track, push = i == steps.lastIndex) { step }
-            EngineSync.sync(editor.song)
+            // The queued song's editor pushes itself.
+            if (!deck.queued) EngineSync.sync(editor.song)
         }
     }
 
@@ -1502,20 +1628,51 @@ fun App(modifier: Modifier = Modifier) {
                 else askToRecord.ask(com.rm.acidulous.ui.Permissions.RECORD_AUDIO)
             }
         } else {
-            applyRecorded(recorder.flush(song, sceneIdOf))
+            applyRecorded(recorder.flush(song, sceneIdOf, AppState.queue.queued?.song, otherSceneIdOf, otherId = AppState.queue.queued?.id ?: -1L))
             editor.endTake()
+            AppState.queue.queued?.editor?.endTake()
             finishBiasCapture()
         }
     }
     // Empty launcher cells record into themselves. It arms recording like the
     // ○ button does, and points MIDI in at the track it's looping.
+    // One arm for both songs' loopers, so one finishing doesn't stop the other recording.
+    val onArmNow by rememberUpdatedState(onArm)
+    val loopArm = remember {
+        com.rm.acidulous.ui.LoopArm(arm = { on -> armed = on; onArmNow(on) }, armed = { NativeEngine.recordArmed })
+    }
     val looper = remember(editor) {
         com.rm.acidulous.ui.Looper(
             editor,
-            arm = { on -> armed = on; onArm(on) },
-            armed = { NativeEngine.recordArmed },
-            focus = { track -> midiTrack = track },
+            loopArm,
+            focus = { track -> midiTrack = track; AppState.midiSong.value = com.rm.acidulous.model.SongDeck.OPEN },
         )
+    }
+    // The same on the queued song's block, launching on its deck.
+    val queuedForLoops = AppState.queue.queued
+    val otherLooper = remember(queuedForLoops) {
+        queuedForLoops?.let { q ->
+            com.rm.acidulous.ui.Looper(
+                q.editor,
+                loopArm,
+                focus = { track -> midiTrack = track; AppState.midiSong.value = q.id },
+                launch = { track, sceneId -> AppState.queue.launchClip(track, sceneId) },
+                cancelLaunch = { track -> AppState.queue.cancelLaunch(track) },
+                // Launching on the queued song starts its deck.
+                play = {},
+                stop = { NativeEngine.deckStop(1) },
+            )
+        }
+    }
+    val otherLooperNow = rememberUpdatedState(otherLooper)
+    // When the queued song goes: after a change it's the open song and its loops carry on there; otherwise they go.
+    DisposableEffect(otherLooper) {
+        val q = queuedForLoops
+        onDispose {
+            if (otherLooper != null) {
+                if (q != null && AppState.queue.openedId == q.id) looper.adopt(otherLooper) else otherLooper.release()
+            }
+        }
     }
     val onLoopScene: (Boolean) -> Unit = { on ->
         loopScene = on
@@ -1537,13 +1694,21 @@ fun App(modifier: Modifier = Modifier) {
     }
     val lpAct by rememberUpdatedState<(com.rm.acidulous.midi.launchpad.LpAction) -> Unit> { a ->
         val none = NativeEngine.NO_CHANNEL
+        // With two songs, actions marked other go to the second song through
+        // the queue (its SongDeck), and the played song's to whichever it is.
+        val queue = AppState.queue
+        val q = queue.queued
+        val openPlaying = playing && (queue.otherSong == null || NativeEngine.deckIsPlaying(0))
+        val playedEditor = AppState.playedDeck.editor ?: editor
+        val playedSong = playedEditor.song
         when (a) {
             is com.rm.acidulous.midi.launchpad.LpAction.NoteOn -> {
-                lpNoteRack[a.note] = midiTrack
-                NativeEngine.midiEvent(midiTrack, 0x90, a.note, a.velocity, none)
+                val rack = AppState.playedRack()
+                lpNoteRack[a.note] = rack
+                NativeEngine.midiEvent(rack, 0x90, a.note, a.velocity, none)
             }
             is com.rm.acidulous.midi.launchpad.LpAction.NoteOff -> {
-                val rack = lpNoteRack[a.note].takeIf { it >= 0 } ?: midiTrack
+                val rack = lpNoteRack[a.note].takeIf { it >= 0 } ?: AppState.playedRack()
                 lpNoteRack[a.note] = -1
                 NativeEngine.midiEvent(rack, 0x80, a.note, 0, none)
             }
@@ -1563,44 +1728,79 @@ fun App(modifier: Modifier = Modifier) {
             com.rm.acidulous.midi.launchpad.LpAction.Undo -> com.rm.acidulous.ui.KeyHub.run(com.rm.acidulous.ui.KeyAction.Undo)
             com.rm.acidulous.midi.launchpad.LpAction.Redo -> com.rm.acidulous.ui.KeyHub.run(com.rm.acidulous.ui.KeyAction.Redo)
             com.rm.acidulous.midi.launchpad.LpAction.LoopScene -> onLoopScene(!loopScene)
-            is com.rm.acidulous.midi.launchpad.LpAction.SelectTrack -> if (a.index in song.tracks.indices) midiTrack = a.index
-            // Like tapping the scene in the grid.
-            is com.rm.acidulous.midi.launchpad.LpAction.PlayScene -> song.scenes.getOrNull(a.index)?.let { scene ->
+            is com.rm.acidulous.midi.launchpad.LpAction.SelectTrack -> when {
+                a.other -> if (q != null && a.index in q.song.tracks.indices) {
+                    midiTrack = a.index
+                    AppState.midiSong.value = q.id
+                    queue.focus(true)
+                }
+                a.index in song.tracks.indices -> {
+                    midiTrack = a.index
+                    AppState.midiSong.value = com.rm.acidulous.model.SongDeck.OPEN
+                    queue.focus(false)
+                }
+            }
+            // The second song's scene, on its own deck, as its block's header does.
+            is com.rm.acidulous.midi.launchpad.LpAction.PlayScene -> if (a.other) {
+                if (com.rm.acidulous.ui.UiPrefs.clipMode) queue.otherSong?.scenes?.getOrNull(a.index)?.let { queue.launchScene(it.engineId) }
+            } else song.scenes.getOrNull(a.index)?.let { scene ->
+                // Like tapping the scene in the grid.
                 when {
                     com.rm.acidulous.ui.UiPrefs.clipMode -> {
+                        queue.focus(false)
                         NativeEngine.launchScene(scene.engineId)
-                        if (!playing) EngineSync.play(0, true)
+                        if (!openPlaying) EngineSync.play(0, true)
                     }
                     playing && position.scene == a.index -> NativeEngine.stopAtEnd = !NativeEngine.stopAtEnd
                     playing -> NativeEngine.queuedScene = if (NativeEngine.queuedScene == a.index) -1 else a.index
                     else -> { onLoopScene(song.loopSong); EngineSync.play(a.index, false) }
                 }
             }
-            is com.rm.acidulous.midi.launchpad.LpAction.LaunchClip -> song.scenes.getOrNull(a.scene)?.let { scene ->
+            is com.rm.acidulous.midi.launchpad.LpAction.LaunchClip -> if (a.other) {
+                queue.otherSong?.scenes?.getOrNull(a.scene)?.let { queue.launchClip(a.track, it.engineId) }
+            } else song.scenes.getOrNull(a.scene)?.let { scene ->
+                queue.focus(false)
                 NativeEngine.launchClip(a.track, scene.engineId)
-                if (!playing) EngineSync.play(0, true)
+                if (!openPlaying) EngineSync.play(0, true)
             }
-            // Like the clip window's clear and cut, and the scene menu's duplicate.
-            is com.rm.acidulous.midi.launchpad.LpAction.ClearClip -> song.scenes.getOrNull(a.scene)?.let { scene ->
-                editor.editClip(a.track, scene.id) { it.cleared() }
+            // Like the clip window's clear and cut, and the scene menu's
+            // duplicate, on the song the pad belongs to.
+            is com.rm.acidulous.midi.launchpad.LpAction.ClearClip -> {
+                val ed = if (a.other) q?.editor else editor
+                ed?.song?.scenes?.getOrNull(a.scene)?.let { scene -> ed.editClip(a.track, scene.id) { it.cleared() } }
             }
             is com.rm.acidulous.midi.launchpad.LpAction.CopyClipDown -> {
-                val from = song.scenes.getOrNull(a.scene)
-                val to = song.scenes.getOrNull(a.scene + 1)
-                val clip = from?.let { song.tracks.getOrNull(a.track)?.clips?.get(it.id) }
-                if (to != null && clip != null) editor.edit(a.track) { t -> t.copy(clips = t.clips + (to.id to clip)) }
+                val ed = if (a.other) q?.editor else editor
+                val s = ed?.song
+                val from = s?.scenes?.getOrNull(a.scene)
+                val to = s?.scenes?.getOrNull(a.scene + 1)
+                val clip = from?.let { s.tracks.getOrNull(a.track)?.clips?.get(it.id) }
+                if (ed != null && to != null && clip != null) ed.edit(a.track) { t -> t.copy(clips = t.clips + (to.id to clip)) }
             }
-            is com.rm.acidulous.midi.launchpad.LpAction.DuplicateScene -> editor.editSong { it.duplicateScene(a.scene) }
+            is com.rm.acidulous.midi.launchpad.LpAction.DuplicateScene -> (if (a.other) q?.editor else editor)?.editSong { it.duplicateScene(a.scene) }
             is com.rm.acidulous.midi.launchpad.LpAction.ToggleMute ->
-                editor.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(mute = !t.mixer.mute)) }
+                (if (a.other) q?.editor else editor)?.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(mute = !t.mixer.mute)) }
             is com.rm.acidulous.midi.launchpad.LpAction.ToggleSolo ->
-                editor.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(solo = !t.mixer.solo)) }
+                (if (a.other) q?.editor else editor)?.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(solo = !t.mixer.solo)) }
+            is com.rm.acidulous.midi.launchpad.LpAction.Crossfader -> queue.moveCrossfaderToOther(a.value)
+            // The jump button: focus and the played song move to that song, on the same track if it has one.
+            // A song playing out takes the focus but not the played track: it can't be played into.
+            is com.rm.acidulous.midi.launchpad.LpAction.FocusSong -> {
+                val tracks = (if (a.other) q?.song else song)?.tracks?.size ?: 0
+                if (tracks > 0 && (!a.other || q != null)) {
+                    queue.focus(a.other)
+                    midiTrack = midiTrack.coerceIn(0, tracks - 1)
+                    AppState.midiSong.value = if (a.other) q!!.id else com.rm.acidulous.model.SongDeck.OPEN
+                } else if (a.other && queue.otherSong != null) {
+                    queue.focus(true)
+                }
+            }
             com.rm.acidulous.midi.launchpad.LpAction.StopClips ->
-                if (com.rm.acidulous.ui.UiPrefs.clipMode && playing) NativeEngine.stopAllClips() else NativeEngine.transportStop()
+                if (com.rm.acidulous.ui.UiPrefs.clipMode && playing) com.rm.acidulous.AppState.queue.stopAllClips() else NativeEngine.transportStop()
             // A step: removes the note starting there at that pitch, or adds
             // one a step long. One undo each, like a tap in the roll.
-            is com.rm.acidulous.midi.launchpad.LpAction.ToggleStep -> song.scenes.getOrNull(a.scene)?.let { scene ->
-                editor.editClip(a.track, scene.id) { clip ->
+            is com.rm.acidulous.midi.launchpad.LpAction.ToggleStep -> playedSong.scenes.getOrNull(a.scene)?.let { scene ->
+                playedEditor.editClip(a.track, scene.id) { clip ->
                     val i = clip.notes.indexOfFirst { it.pitch == a.pitch && it.tick >= a.tick && it.tick < a.tick + clip.grid }
                     if (i >= 0) clip.copy(notes = clip.notes.filterIndexed { j, _ -> j != i })
                     else clip.copy(notes = (clip.notes + com.rm.acidulous.model.Note(a.tick, a.length, a.pitch, 100)).sortedBy { it.tick })
@@ -1614,62 +1814,76 @@ fun App(modifier: Modifier = Modifier) {
                     com.rm.acidulous.midi.launchpad.LpFader.SendA -> "sendreverb" to { m: com.rm.acidulous.model.Mixer -> m.copy(sendReverb = a.value) }
                     else -> "senddelay" to { m: com.rm.acidulous.model.Mixer -> m.copy(sendDelay = a.value) }
                 }
-                NativeEngine.setParam(a.track, "channel", name, a.value)
-                editor.edit(a.track) { t -> t.copy(mixer = update(t.mixer)) }
-            }
-            is com.rm.acidulous.midi.launchpad.LpAction.SetDevice -> song.tracks.getOrNull(midiTrack)?.let { t ->
-                lpDeviceKnobs(t.machine.type).getOrNull(a.index)?.let { p ->
-                    NativeEngine.setParam(midiTrack, "machine", p.name, a.value, record = true)
-                    editor.edit(midiTrack) { it.withParam(p.name, a.value) }
+                val deck = if (a.other) queue.queuedDeck else queue.openDeck
+                val ed = deck?.editor
+                if (deck != null && ed != null) {
+                    NativeEngine.setParam(deck.rack(a.track), "channel", name, a.value)
+                    ed.edit(a.track) { t -> t.copy(mixer = update(t.mixer)) }
                 }
             }
-            is com.rm.acidulous.midi.launchpad.LpAction.PerformParam ->
-                NativeEngine.setParam(midiTrack, "perform", a.name, a.value, record = true)
+            is com.rm.acidulous.midi.launchpad.LpAction.SetDevice -> playedSong.tracks.getOrNull(midiTrack)?.let { t ->
+                lpDeviceKnobs(t.machine.type).getOrNull(a.index)?.let { p ->
+                    NativeEngine.setParam(AppState.playedRack(), "machine", p.name, a.value, record = true)
+                    playedEditor.edit(midiTrack) { it.withParam(p.name, a.value) }
+                }
+            }
+            // On the track the surface says, of the song it's in. After a change the queued song is the open one.
+            is com.rm.acidulous.midi.launchpad.LpAction.PerformParam -> {
+                val deck = (if (a.other) queue.queuedDeck else null) ?: queue.openDeck
+                NativeEngine.setParam(deck.rack(a.track), "perform", a.name, a.value, record = true)
+            }
             // Uses the Quantise window's last settings, since they mean the same thing.
-            is com.rm.acidulous.midi.launchpad.LpAction.QuantiseClip -> song.scenes.getOrNull(a.scene)?.let { scene ->
-                editor.editClip(a.track, scene.id) { clip ->
-                    val len = song.clipLengthTicks(scene.id, clip)
-                    clip.copy(notes = com.rm.acidulous.ui.QuantiseMemory.applyTo(song, clip, len).sortedBy { it.tick })
+            is com.rm.acidulous.midi.launchpad.LpAction.QuantiseClip -> playedSong.scenes.getOrNull(a.scene)?.let { scene ->
+                playedEditor.editClip(a.track, scene.id) { clip ->
+                    val len = playedSong.clipLengthTicks(scene.id, clip)
+                    clip.copy(notes = com.rm.acidulous.ui.QuantiseMemory.applyTo(playedSong, clip, len).sortedBy { it.tick })
                 }
             }
         }
     }
-    val playedScale = song.tracks.getOrNull(midiTrack)?.let { t ->
-        val root = com.rm.acidulous.model.Scales.rootFor(song, t)
-        val classes = com.rm.acidulous.model.Scales.activeFor(song, t)
+    // The song played notes go to: the open one, or the second song after a
+    // pad or track of its was pressed.
+    val lpPlayedDeck = AppState.playedDeck
+    val lpPlayedSong = (if (lpPlayedDeck.queued) AppState.queue.queued?.observed else null) ?: song
+    val playedScale = lpPlayedSong.tracks.getOrNull(midiTrack)?.let { t ->
+        val root = com.rm.acidulous.model.Scales.rootFor(lpPlayedSong, t)
+        val classes = com.rm.acidulous.model.Scales.activeFor(lpPlayedSong, t)
         if (root == null || classes == null) null to null
         else root to classes.map { Math.floorMod(it - root, 12) }.sorted()
     } ?: (null to null)
+    fun lpTracks(s: com.rm.acidulous.model.Song, states: List<LaunchState>) = s.tracks.mapIndexed { i, t ->
+        com.rm.acidulous.midi.launchpad.LpTrack(
+            colour = com.rm.acidulous.midi.launchpad.Rgb.fromArgb(com.rm.acidulous.ui.trackColour(i, t.colour).toArgb()),
+            // Lowest first for the sequencer, like the drum grid, and in
+            // the on-screen pad order for the note page.
+            drums = if (com.rm.acidulous.model.MachineUi.kindOf(t.machine) == com.rm.acidulous.model.MachineKind.Drums) {
+                com.rm.acidulous.model.MachineUi.voicesOf(t.machine).map { it.note }.sorted()
+            } else null,
+            pads = if (com.rm.acidulous.model.MachineUi.kindOf(t.machine) == com.rm.acidulous.model.MachineKind.Drums) {
+                val voices = com.rm.acidulous.model.MachineUi.voicesOf(t.machine)
+                com.rm.acidulous.model.MachineUi.padOrder(t.machine.type, voices).map { it.note }
+            } else null,
+            clips = s.scenes.indices.filter { s.scenes[it].id in t.clips }.toSet(),
+            mute = t.mixer.mute,
+            solo = t.mixer.solo,
+            playingScene = states.getOrNull(i)?.takeIf { it.playing }?.scene ?: -1,
+            queuedScene = states.getOrNull(i)?.takeIf { it.queued }?.pending ?: -1,
+            level = com.rm.acidulous.model.EngineParams.volume01(t.mixer.volume),
+            pan = com.rm.acidulous.model.EngineParams.pan01(t.mixer.pan),
+            sendA = t.mixer.sendReverb,
+            sendB = t.mixer.sendDelay,
+        )
+    }
     val lpSample by rememberUpdatedState {
+        val other = AppState.queue.otherSong
+        val playedOther = lpPlayedDeck.queued && other != null
         com.rm.acidulous.midi.launchpad.LpView(
-            tracks = song.tracks.mapIndexed { i, t ->
-                com.rm.acidulous.midi.launchpad.LpTrack(
-                    colour = com.rm.acidulous.midi.launchpad.Rgb.fromArgb(com.rm.acidulous.ui.trackColour(i, t.colour).toArgb()),
-                    // Lowest first for the sequencer, like the drum grid, and in
-                    // the on-screen pad order for the note page.
-                    drums = if (com.rm.acidulous.model.MachineUi.kindOf(t.machine) == com.rm.acidulous.model.MachineKind.Drums) {
-                        com.rm.acidulous.model.MachineUi.voicesOf(t.machine).map { it.note }.sorted()
-                    } else null,
-                    pads = if (com.rm.acidulous.model.MachineUi.kindOf(t.machine) == com.rm.acidulous.model.MachineKind.Drums) {
-                        val voices = com.rm.acidulous.model.MachineUi.voicesOf(t.machine)
-                        com.rm.acidulous.model.MachineUi.padOrder(t.machine.type, voices).map { it.note }
-                    } else null,
-                    clips = song.scenes.indices.filter { song.scenes[it].id in t.clips }.toSet(),
-                    mute = t.mixer.mute,
-                    solo = t.mixer.solo,
-                    playingScene = launchStates.getOrNull(i)?.takeIf { it.playing }?.scene ?: -1,
-                    queuedScene = launchStates.getOrNull(i)?.takeIf { it.queued }?.pending ?: -1,
-                    level = com.rm.acidulous.model.EngineParams.volume01(t.mixer.volume),
-                    pan = com.rm.acidulous.model.EngineParams.pan01(t.mixer.pan),
-                    sendA = t.mixer.sendReverb,
-                    sendB = t.mixer.sendDelay,
-                )
-            },
+            tracks = lpTracks(song, launchStates),
             played = midiTrack,
             // The played track's scale, as its roll shows it: its own, or the song's.
             root = playedScale.first,
             intervals = playedScale.second,
-            scaleLocked = song.tracks.getOrNull(midiTrack)?.let { com.rm.acidulous.model.Scales.activeFor(it) != null } == true,
+            scaleLocked = lpPlayedSong.tracks.getOrNull(midiTrack)?.let { com.rm.acidulous.model.Scales.activeFor(it) != null } == true,
             playing = playing,
             armed = armed,
             loop = loopScene,
@@ -1681,24 +1895,33 @@ fun App(modifier: Modifier = Modifier) {
             seq = run {
                 // The played track's clip: in clip mode the scene it's
                 // playing, otherwise the song's.
-                val t = song.tracks.getOrNull(midiTrack) ?: return@run null
+                val ps = lpPlayedSong
+                val t = ps.tracks.getOrNull(midiTrack) ?: return@run null
                 val clipMode = com.rm.acidulous.ui.UiPrefs.clipMode
-                val ls = launchStates.getOrNull(midiTrack)
-                val sceneIdx = if (clipMode && ls?.playing == true) ls.scene else position.scene
-                val scene = song.scenes.getOrNull(sceneIdx) ?: return@run null
-                val clip = t.clips[scene.id] ?: song.emptyClipFor(scene.id)
-                val len = song.clipLengthTicks(scene.id, clip).coerceAtLeast(1)
+                val ls = (if (playedOther) otherLaunches else launchStates).getOrNull(midiTrack)
+                val sceneIdx = when {
+                    clipMode && ls?.playing == true -> ls.scene
+                    playedOther -> 0
+                    else -> position.scene
+                }
+                val scene = ps.scenes.getOrNull(sceneIdx) ?: return@run null
+                val clip = t.clips[scene.id] ?: ps.emptyClipFor(scene.id)
+                val len = ps.clipLengthTicks(scene.id, clip).coerceAtLeast(1)
                 val head = when {
                     !playing -> -1
                     clipMode -> if (ls?.playing == true && ls.scene == sceneIdx) (ls.tickInCycle % len).toInt() else -1
-                    position.scene == sceneIdx -> (position.tickInIteration % len).toInt()
+                    !playedOther && position.scene == sceneIdx -> (position.tickInIteration % len).toInt()
                     else -> -1
                 }
                 com.rm.acidulous.midi.launchpad.LpSeq(sceneIdx, clip.grid.coerceAtLeast(1), len, clip.notes.map { it.tick to it.pitch }, head)
             },
-            device = song.tracks.getOrNull(midiTrack)?.let { t ->
+            device = lpPlayedSong.tracks.getOrNull(midiTrack)?.let { t ->
                 lpDeviceKnobs(t.machine.type).map { p -> t.machine.params[p.name] ?: p.defaultNormalized }
             } ?: emptyList(),
+            other = other?.let { com.rm.acidulous.midi.launchpad.LpSong(lpTracks(it, otherLaunches), it.scenes.size) },
+            playedOther = playedOther,
+            crossfader = if (other != null) AppState.queue.crossfaderToOther else null,
+            focusOther = AppState.queue.focusQueued,
         )
     }
     val launchpad = remember { com.rm.acidulous.ui.launchpad.LaunchpadController { lpAct(it) } }
@@ -1798,7 +2021,7 @@ fun App(modifier: Modifier = Modifier) {
                 }
             }
         } else {
-            fireMapping(m, value, note != null, routedRack, editor, midiTrack)
+            fireMapping(m, value, note != null, routedRack)
         }
         true
     }
@@ -1895,10 +2118,23 @@ fun App(modifier: Modifier = Modifier) {
                 }
                 launchStates = next
                 looper.poll(song, launchStates, playing)
+                if (AppState.queue.otherSong != null) {
+                    NativeEngine.deckLaunchStates(1, otherPacked)
+                    val other = otherPacked.map { LaunchState.unpack(it) }
+                    if (other != otherLaunches) otherLaunches = other
+                    AppState.queue.queued?.let { q -> otherLooperNow.value?.poll(q.song, other, NativeEngine.deckIsPlaying(1)) }
+                } else if (otherLaunches.any { it != LaunchState.idle }) {
+                    otherLaunches = List(16) { LaunchState.idle }
+                }
             }
             // Only when a level moved: a new array every poll would count as a
             // change and redraw every meter for nothing.
-            val levels = FloatArray(16) { i -> if (i < song.tracks.size) NativeEngine.readRackPeak(i) else 0f }
+            // The queued song's tracks after the open one's, as app racks 16-31.
+            val otherTracks = AppState.queue.queued?.song?.tracks?.size ?: 0
+            val levels = FloatArray(32) { i ->
+                val n = if (i < 16) song.tracks.size else otherTracks
+                if (i % 16 < n) NativeEngine.readRackPeak(i) else 0f
+            }
             if (!levels.contentEquals(rackPeaks)) rackPeaks = levels
             // Whether it's struggling now, not whether it ever did. It's the
             // change since the last poll, held briefly so a single late
@@ -1980,19 +2216,30 @@ fun App(modifier: Modifier = Modifier) {
             if (!hot.contentEquals(rackHot)) rackHot = hot
             if (armed || playing) {
                 // Each track's clip and how far in, for a take that replaces.
+                // App racks 16-31 are the other song's tracks.
                 val heads = launchStates
+                val otherHeads = otherLaunches
+                val otherSong = AppState.queue.queued?.song
                 val inClips = com.rm.acidulous.ui.UiPrefs.clipMode
-                val playhead: (Int) -> Pair<String, Long>? = { rack ->
-                    if (inClips) {
-                        heads.getOrNull(rack)?.takeIf { it.playing }?.let { st -> song.scenes.getOrNull(st.scene)?.id?.let { it to st.tickInCycle } }
+                val playhead: (Int) -> Pair<String, Long>? = { appRack ->
+                    val onOther = appRack >= com.rm.acidulous.model.SongDeck.DECK_RACKS
+                    val of = if (onOther) otherSong else song
+                    val rack = appRack % com.rm.acidulous.model.SongDeck.DECK_RACKS
+                    if (of == null) {
+                        null
+                    } else if (inClips) {
+                        (if (onOther) otherHeads else heads).getOrNull(rack)?.takeIf { it.playing }
+                            ?.let { st -> of.scenes.getOrNull(st.scene)?.id?.let { it to st.tickInCycle } }
                     } else {
-                        song.scenes.getOrNull(position.scene)?.id?.let { it to position.tickInIteration }
+                        val at = if (onOther) Position.unpack(NativeEngine.deckPosition(1)) else position
+                        of.scenes.getOrNull(at.scene)?.id?.let { it to at.tickInIteration }
                     }
                 }
-                applyRecorded(recorder.poll(song, position, playing, sceneIdOf, cycleWrapped, playhead))
+                applyRecorded(recorder.poll(song, position, playing, sceneIdOf, cycleWrapped, playhead, AppState.queue.queued?.song, otherSceneIdOf, AppState.queue.queued?.id ?: -1L))
             }
             // A take is one pass of armed and playing. Stopping either ends it.
             if (!(armed && playing)) editor.endTake()
+            if (!armed) AppState.queue.queued?.editor?.endTake()
             delay(80)
         }
     }
@@ -2005,7 +2252,46 @@ fun App(modifier: Modifier = Modifier) {
         com.rm.acidulous.model.saveSessionLater(song)
     }
     val currentSong by rememberUpdatedState(song)
-    OnBackground { com.rm.acidulous.model.saveSessionNow(currentSong) }
+    // The queued song the same way, beside it.
+    LaunchedEffect(Unit) {
+        // The first value is from before the restore, and mustn't remove the file.
+        androidx.compose.runtime.snapshotFlow { AppState.queue.session() to AppState.queue.questions() }.drop(1)
+            .collectLatest { (queuedNow, questions) ->
+                delay(5000)
+                val number = SongStore.nextQueuedSave()
+                withContext(Dispatchers.IO) { SongStore.saveQueued(queuedNow, questions, number) }
+            }
+    }
+    // Set recordings cut short by a killed app get their header put right.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { com.rm.acidulous.ui.SetRecorder.repairAll() }
+    }
+    // The set being played: its list and place, written a moment after each change.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { AppState.queue.setSession() }.drop(1)
+            .collectLatest { s ->
+                delay(1000)
+                withContext(Dispatchers.IO) { runCatching { com.rm.acidulous.model.SetStore.saveSession(s) } }
+            }
+    }
+    // The set's mix the same way.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { AppState.queue.mixSession() }.drop(1)
+            .collectLatest { m ->
+                delay(1000)
+                withContext(Dispatchers.IO) { runCatching { SongStore.saveMix(m) } }
+            }
+    }
+    // A set queues its next song each time one opens.
+    LaunchedEffect(AppState.queue.setWantsNext) {
+        if (AppState.queue.setWantsNext) AppState.queue.queueSetNext()
+    }
+    OnBackground {
+        com.rm.acidulous.model.saveSessionNow(currentSong)
+        SongStore.saveQueued(AppState.queue.session(), AppState.queue.questions(), SongStore.nextQueuedSave())
+        runCatching { com.rm.acidulous.model.SetStore.saveSession(AppState.queue.setSession()) }
+        runCatching { SongStore.saveMix(AppState.queue.mixSession()) }
+    }
 
     // Load and xruns come first, after the stream's own description, since
     // this line is cut off on a phone and it's the only place they're shown.
@@ -2048,10 +2334,11 @@ fun App(modifier: Modifier = Modifier) {
                 else com.rm.acidulous.model.SongBundle.frozenBytes(song, EngineAssets.freezeRoot())
             },
             onDismiss = { exportAsk = false },
+            onShare = { exportAsk = false; shareSong() },
         ) { options ->
             exportAsk = false
             exportWanted = options
-            val base = safeName(song.name)
+            val base = safeName(exportFrom?.editor?.song?.name ?: song.name)
             if (options.manyFiles) {
                 folderPicker()
             } else {
@@ -2079,58 +2366,71 @@ fun App(modifier: Modifier = Modifier) {
     val pickerResults = PickerResults(onSampleDoc, onKitDocs, onSoundFontDoc, onZoneDocs)
     androidx.compose.runtime.SideEffect { AppState.pickerResults = pickerResults }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { AppState.pickerResults = null } }
+    // The actions name app racks (see PanelActions): a track of the open song or the queued one.
+    fun trackOf(rack: Int): com.rm.acidulous.model.Track? = songAndTrack(rack)?.second
+    fun atRack(rack: Int): TrackAt? = AppState.songTrackOf(rack)?.let { (deck, track) -> TrackAt(deck, track) }
     val panelActions = remember {
         com.rm.acidulous.ui.PanelActions(
-            patchNames = { track -> PatchStore.list(song.tracks[track].machine.type) },
+            patchNames = { rack -> trackOf(rack)?.let { PatchStore.list(it.machine.type) }.orEmpty() },
             // Save the settings, not only the knobs: a Nexus patch without its
             // graph, a Mosaic without its zones or a Formulate without its
             // formula would come back wrong.
-            savePatch = { track, name, low, high, effects ->
-                val t = song.tracks[track]
-                val m = t.machine
-                val patch = Patch(m.type, name, m.params, m.settings, low, high)
-                PatchStore.save(if (effects) com.rm.acidulous.model.PatchChain.withEffectsOf(patch, t) else patch)
+            savePatch = { rack, name, low, high, effects ->
+                trackOf(rack)?.let { t ->
+                    val m = t.machine
+                    val patch = Patch(m.type, name, m.params, m.settings, low, high)
+                    PatchStore.save(if (effects) com.rm.acidulous.model.PatchChain.withEffectsOf(patch, t) else patch)
+                }
             },
-            loadPatch = { track, name -> PatchStore.load(song.tracks[track].machine.type, name) },
-            factoryPatches = { track -> PatchStore.factory(song.tracks[track].machine.type) },
-            userPatchNames = { track -> PatchStore.userList(song.tracks[track].machine.type) },
-            deletePatch = { track, name -> PatchStore.delete(song.tracks[track].machine.type, name) },
-            importSample = { track, pad ->
-                importTarget = track to "p%02d_sample".format(pad)
-                pickSample(AUDIO_TYPES)
+            loadPatch = { rack, name -> trackOf(rack)?.let { PatchStore.load(it.machine.type, name) } },
+            factoryPatches = { rack -> trackOf(rack)?.let { PatchStore.factory(it.machine.type) }.orEmpty() },
+            userPatchNames = { rack -> trackOf(rack)?.let { PatchStore.userList(it.machine.type) }.orEmpty() },
+            deletePatch = { rack, name -> trackOf(rack)?.let { PatchStore.delete(it.machine.type, name) } },
+            importSample = { rack, pad ->
+                atRack(rack)?.let { at ->
+                    importTarget = at to "p%02d_sample".format(pad)
+                    pickSample(AUDIO_TYPES)
+                }
             },
-            importKit = { track, pad ->
-                kitTarget = track to pad
-                pickKit(AUDIO_TYPES)
+            importKit = { rack, pad ->
+                atRack(rack)?.let { at ->
+                    kitTarget = at to pad
+                    pickKit(AUDIO_TYPES)
+                }
             },
             // One file for all thirteen pads. The slice points are worked
             // out afterwards in the panel.
-            importSlice = { track ->
-                importTarget = track to "slice_sample"
-                pickSample(AUDIO_TYPES)
+            importSlice = { rack ->
+                atRack(rack)?.let { at ->
+                    importTarget = at to "slice_sample"
+                    pickSample(AUDIO_TYPES)
+                }
             },
-            openSample = { track, pad -> sampleEditAt = Triple(track, pad, AppState.fromBottom) },
-            importOneSample = { track ->
-                importTarget = track to "sample"
-                pickSample(AUDIO_TYPES)
+            openSample = { rack, pad -> sampleEditAt = Triple(rack, pad, AppState.fromBottom) },
+            importOneSample = { rack ->
+                atRack(rack)?.let { at ->
+                    importTarget = at to "sample"
+                    pickSample(AUDIO_TYPES)
+                }
             },
-            importSoundFont = { track -> mapTarget = track; mapBottom = AppState.fromBottom; pickSoundFont(arrayOf("*/*")) },
-            pickPreset = { track ->
+            importSoundFont = { rack -> atRack(rack)?.let { at -> mapTarget = at; mapBottom = AppState.fromBottom; pickSoundFont(arrayOf("*/*")) } },
+            pickPreset = { rack ->
                 val bottom = AppState.fromBottom
-                val rel = song.tracks[track].machine.settings["sf2"]
+                val rel = trackOf(rack)?.machine?.settings?.get("sf2")
                 if (rel != null) {
                     mapBusy = true
                     scope.launch {
                         val path = File(EngineAssets.userRoot(), rel).absolutePath
                         val presets = withContext(Dispatchers.IO) { NativeEngine.soundFontPresets(path) }
                         mapBusy = false
-                        if (presets.isNotEmpty()) presetChoice = PresetChoice(track, presets, bottom)
+                        if (presets.isNotEmpty()) presetChoice = PresetChoice(rack, presets, bottom)
                     }
                 }
             },
-            importZoneSamples = { track -> mapTarget = track; mapBottom = AppState.fromBottom; pickZoneSamples(AUDIO_TYPES) },
-            openPatch = { track, sceneId ->
-                if (AppState.fromBottom) AppState.patchEdit.value = track to sceneId else screen = Screen.Patch(track, sceneId)
+            importZoneSamples = { rack -> atRack(rack)?.let { at -> mapTarget = at; mapBottom = AppState.fromBottom; pickZoneSamples(AUDIO_TYPES) } },
+            openPatch = { rack, sceneId ->
+                if (AppState.fromBottom) AppState.patchEdit.value = rack to sceneId
+                else atRack(rack)?.let { at -> screen = Screen.Patch(at.track, sceneId, at.deck.song) }
             },
         )
     }
@@ -2140,7 +2440,7 @@ fun App(modifier: Modifier = Modifier) {
     val performState = remember { com.rm.acidulous.ui.PerformState() }
     LaunchedEffect(playing) { if (!playing) performState.forgetHeld() }
     val hooks = remember {
-        TopHooks({ rackPeaks }, { peak }, { clickOn }, onClickNow, panelActions, performState, { playing }, { position.scene })
+        TopHooks({ rackPeaks }, { peak }, { clickOn }, onClickNow, panelActions, performState, { playing }, { position.scene }, { launchStates }, { otherLaunches })
     }
     androidx.compose.runtime.DisposableEffect(hooks) {
         AppState.hooks.value = hooks
@@ -2159,7 +2459,7 @@ fun App(modifier: Modifier = Modifier) {
         screen = when (val s = screen) {
             // The graph belongs to a machine, so back goes to the machine
             // rather than all the way out, like its own arrow does.
-            is Screen.Patch -> Screen.Edit(s.track, s.sceneId)
+            is Screen.Patch -> Screen.Edit(s.track, s.sceneId, s.song)
             else -> Screen.Main
         }
     }
@@ -2176,6 +2476,7 @@ fun App(modifier: Modifier = Modifier) {
     // What the main screen last saw, kept while it's hidden behind the editor.
     val heldPosition = remember { arrayOf(position) }
     val heldLaunches = remember { arrayOf(launchStates) }
+    val heldOther = remember { arrayOf(otherLaunches) }
     val playingNow by rememberUpdatedState(playing)
     com.rm.acidulous.ui.KeepBuilt(!hidden) {
         MainScreen(
@@ -2186,10 +2487,12 @@ fun App(modifier: Modifier = Modifier) {
             performTrack = heldWhile(hidden, midiTrack),
             performState = performState,
             looper = looper,
+            otherLooper = otherLooper,
             countInBeats = heldWhile(hidden, countInBeats),
             elapsedSeconds = { elapsedSeconds },
             clipMode = heldWhile(hidden, com.rm.acidulous.ui.UiPrefs.clipMode),
             launchStates = { if (hidden) heldLaunches[0] else launchStates.also { heldLaunches[0] = it } },
+            otherLaunches = { if (hidden) heldOther[0] else otherLaunches.also { heldOther[0] = it } },
             onClipMode = onClipMode,
             loopScene = heldWhile(hidden, loopScene), stopAtEnd = heldWhile(hidden, stopAtEnd),
             queuedScene = heldWhile(hidden, queuedScene),
@@ -2199,12 +2502,15 @@ fun App(modifier: Modifier = Modifier) {
             straining = heldWhile(hidden, straining), rackHot = heldWhile(hidden, rackHot),
             onClick = { on -> clickOn = on; EngineSync.setMetronome(on, com.rm.acidulous.ui.UiPrefs.clickVolume, com.rm.acidulous.ui.UiPrefs.clickVoice, com.rm.acidulous.ui.UiPrefs.clickDivision, com.rm.acidulous.ui.UiPrefs.clickWhen) },
             onArm = onArm, onLoopScene = onLoopScene,
-            onOpenClip = { track, sceneId -> screen = Screen.Edit(track, sceneId) },
+            onOpenClip = { track, sceneId, inSong -> screen = Screen.Edit(track, sceneId, inSong) },
             onSave = { SongStore.save(currentSong); editor.markSaved(currentSong); Log.i(TAG, "saved ${currentSong.name}") },
             onRename = { name ->
-                val renamed = SongStore.rename(editor.song, editor.song.name, name)
+                val old = editor.song.name
+                val renamed = SongStore.rename(editor.song, old, name)
                 editor.rename(renamed.name)
                 editor.markSaved(renamed)
+                com.rm.acidulous.model.SetStore.renameSong(old, renamed.name)
+                AppState.queue.songRenamed(old, renamed.name)
                 Log.i(TAG, "renamed to $name")
             },
             onSaveAs = { name ->
@@ -2253,13 +2559,17 @@ fun App(modifier: Modifier = Modifier) {
                 runCatching { SongStore.load(name) }
                     .onSuccess { swapSong(it) }
                     .onFailure { Log.w(TAG, "load failed", it) }
+                    .isSuccess
             },
             onDelete = { name -> SongStore.delete(name); Log.i(TAG, "deleted $name") },
             songNames = { SongStore.list() },
             // The render runs offline, so it doesn't need the transport; it's stopped so the song isn't playing under the window.
-            onExport = { if (playingNow) NativeEngine.transportStop(); exportAsk = true },
+            onExport = {
+                exportFrom = AppState.queue.focusedDeck
+                if (playingNow && !AppState.queue.focusedDeck.queued) NativeEngine.transportStop()
+                exportAsk = true
+            },
             onImport = { importPicker(arrayOf("*/*")) },
-            onShareSong = { shareSong() },
             onShareExport = { done -> AppHost.current.share(done.uris.filterIsInstance<Doc>(), done.mime, done.fileName) },
             exportState = heldWhile(hidden, exportState),
             onExportCancel = { NativeEngine.cancelRender() },
@@ -2279,21 +2589,40 @@ fun App(modifier: Modifier = Modifier) {
     if (away != null) com.rm.acidulous.ui.KeepBuilt(screen !is Screen.Main) {
     when (val s = away) {
         Screen.Main, null -> Unit
-        is Screen.Edit -> EditScreen(
-            song = song, editor = editor, trackIndex = s.track, sceneId = s.sceneId,
-            position = { position }, playing = playing, armed = armed, onArm = onArm,
-            rackPeaks = { rackPeaks }, masterPeak = { peak }, clickOn = clickOn, onClick = { on -> clickOn = on; EngineSync.setMetronome(on, com.rm.acidulous.ui.UiPrefs.clickVolume, com.rm.acidulous.ui.UiPrefs.clickVoice, com.rm.acidulous.ui.UiPrefs.clickDivision, com.rm.acidulous.ui.UiPrefs.clickWhen) },
-            onBack = { screen = Screen.Main },
-            onTrack = { t -> screen = Screen.Edit(t, s.sceneId) },
-            onOpenClip = { t, sceneId -> screen = Screen.Edit(t, sceneId) },
-            actions = panelActions,
-        )
-        is Screen.Patch -> com.rm.acidulous.ui.PatchScreen(
-            track = song.tracks[s.track],
-            trackIndex = s.track,
-            editor = editor,
-            onBack = { screen = Screen.Edit(s.track, s.sceneId) },
-        )
+        // The track's song: the open one, or the queued one opened from its block.
+        is Screen.Edit -> {
+            val deck = AppState.queue.deckOf(s.song)
+            val deckEditor = deck.editor
+            val deckSong = deck.shownSong()
+            if (deckEditor != null && deckSong != null && s.track in deckSong.tracks.indices) {
+                androidx.compose.runtime.CompositionLocalProvider(com.rm.acidulous.ui.LocalSongDeck provides deck) {
+                    EditScreen(
+                        song = deckSong, editor = deckEditor, trackIndex = s.track, sceneId = s.sceneId,
+                        position = { position }, playing = playing, armed = armed, onArm = onArm,
+                        rackPeaks = { rackPeaks }, masterPeak = { peak }, clickOn = clickOn, onClick = { on -> clickOn = on; EngineSync.setMetronome(on, com.rm.acidulous.ui.UiPrefs.clickVolume, com.rm.acidulous.ui.UiPrefs.clickVoice, com.rm.acidulous.ui.UiPrefs.clickDivision, com.rm.acidulous.ui.UiPrefs.clickWhen) },
+                        onBack = { screen = Screen.Main },
+                        onTrack = { t -> screen = Screen.Edit(t, s.sceneId, s.song) },
+                        onOpenClip = { t, sceneId -> screen = Screen.Edit(t, sceneId, s.song) },
+                        actions = panelActions,
+                    )
+                }
+            }
+        }
+        is Screen.Patch -> {
+            val deck = AppState.queue.deckOf(s.song)
+            val deckEditor = deck.editor
+            val deckSong = deck.shownSong()
+            if (deckEditor != null && deckSong != null && s.track in deckSong.tracks.indices) {
+                androidx.compose.runtime.CompositionLocalProvider(com.rm.acidulous.ui.LocalSongDeck provides deck) {
+                    com.rm.acidulous.ui.PatchScreen(
+                        track = deckSong.tracks[s.track],
+                        trackIndex = s.track,
+                        editor = deckEditor,
+                        onBack = { screen = Screen.Edit(s.track, s.sceneId, s.song) },
+                    )
+                }
+            }
+        }
     }
     }
     }
@@ -2305,14 +2634,26 @@ fun App(modifier: Modifier = Modifier) {
     // Choosing which SoundFont preset to play. Shown over either screen,
     // because the import starts from the Edit screen but the listing
     // finishes on a worker.
-    presetChoice?.takeIf { !it.bottom || !bottomUp }?.let { com.rm.acidulous.ui.PresetChoiceWindow(it, editor) { presetChoice = null } }
+    presetChoice?.takeIf { !it.bottom || !bottomUp }?.let { com.rm.acidulous.ui.PresetChoiceWindow(it) { presetChoice = null } }
 
-    // Settings and About, from the song screen's menu or a Mac's app menu, over
+    // The page the sound window opens on, from Settings.
+    var soundPage by remember { mutableStateOf(com.rm.acidulous.ui.RecorderPage.Library) }
+    // Settings, Sound and About, from the song screen's menu or a Mac's app menu, over
     // whatever screen is showing. Not shown by the song screen, which is kept
     // hidden under the others, and a window it opens then gets none of its keys.
     when (Incoming.window) {
-        AppWindow.Settings -> com.rm.acidulous.ui.SettingsDialog(song.tracks.map { it.name }) { Incoming.window = null }
+        AppWindow.Settings -> com.rm.acidulous.ui.SettingsDialog(
+            song.tracks.map { it.name },
+            onSound = { page -> soundPage = page; Incoming.window = AppWindow.Sound },
+        ) { Incoming.window = null }
         AppWindow.About -> com.rm.acidulous.ui.AboutDialog(onDismiss = { Incoming.window = null })
+        // From Settings, so closing it goes back there. No machine is waiting for a file.
+        AppWindow.Sound -> com.rm.acidulous.ui.RecorderDialog(
+            editor = editor,
+            onDismiss = { Incoming.window = AppWindow.Settings },
+            startOn = soundPage,
+            inUse = song.samplesInUse(),
+        )
         null -> Unit
     }
 }
@@ -2334,7 +2675,7 @@ private fun learnMapping(target: String, cc: Int?, note: Int?) {
             com.rm.acidulous.model.Mapping(cc = cc, note = note, action = parts[1])
         parts.size == 3 -> com.rm.acidulous.model.Mapping(
             cc = cc, note = note, unit = parts[1], name = parts[2],
-            rack = parts[0].toIntOrNull(),
+            rack = if (parts[1] == com.rm.acidulous.model.Mappings.SET_UNIT) null else parts[0].toIntOrNull(),
         )
         else -> return
     }
@@ -2355,18 +2696,23 @@ private fun fireMapping(
     value: Int,
     fromNote: Boolean,
     routedRack: Int,
-    editor: com.rm.acidulous.model.SongEditor,
-    selectedRack: Int,
 ) {
     val unit = m.unit ?: return
     val name = m.name ?: return
-    // The master has no rack. Everything else uses the mapping's own, then
-    // whatever the MIDI routing chose, then the selected track.
-    val rack = if (unit == "master") {
-        0
-    } else {
-        m.rack ?: routedRack.takeIf { it in 0 until com.rm.acidulous.model.MAX_TRACKS } ?: selectedRack
+    // The set's controls aren't any song's.
+    if (unit == com.rm.acidulous.model.Mappings.SET_UNIT) {
+        if (name == com.rm.acidulous.model.Mappings.CROSSFADER) AppState.queue.controlCrossfader(value / 127f)
+        return
     }
+    // A mapping's own track is the open song's. Otherwise the app rack the
+    // MIDI routing chose, then the played track, which may be the queued song's.
+    val (deck, trackIndex) = when {
+        m.rack != null && unit != "master" -> AppState.queue.openDeck to m.rack
+        else -> AppState.songTrackOf(routedRack) ?: AppState.songTrackOf(AppState.playedRack()) ?: return
+    }
+    val editor = deck.editor ?: return
+    // The master is the song's, at its first rack.
+    val rack = if (unit == "master") 0 else trackIndex
     val track = editor.song.tracks.getOrNull(rack)
     if (unit != "master" && track == null) return
     val switch = com.rm.acidulous.model.mappedIsSwitch(track, unit, name)
@@ -2379,7 +2725,7 @@ private fun fireMapping(
         fromNote && switch -> if (current >= 0.5f) 0f else 1f
         else -> value / 127f
     }
-    editor.applyMapped(rack, unit, name, v01)
+    editor.applyMapped(rack, unit, name, v01, appRack = if (unit == "master") deck.base else deck.rack(rack))
 }
 
 

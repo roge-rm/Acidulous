@@ -57,6 +57,12 @@ internal actual object EngineNative {
     actual external fun nativeCaptureOverflowed(): Boolean
     actual external fun nativeCaptureDeaf(): Boolean
     actual external fun nativeCapturedFrames(): Long
+    actual external fun nativeStartSetRecording(path: String): String
+    actual external fun nativeStopSetRecording()
+    actual external fun nativeSetRecording(): Boolean
+    actual external fun nativeSetRecordedFrames(): Long
+    actual external fun nativeSetRecordedPeak(): Float
+    actual external fun nativeSetRecordingGap(): Boolean
     actual external fun nativeRoomTone(on: Boolean, levelDb: Float)
     actual external fun nativeRoomSweepStart(seconds: Float, repeats: Int, levelDb: Float): String
     actual external fun nativeRoomSweepStop()
@@ -215,6 +221,7 @@ internal actual object EngineNative {
     private external fun blocking_nativeMeasureLoudness(tailSeconds: Float, startScene: Int, maxSeconds: Float): FloatArray?
     actual suspend fun nativeMeasureLoudness(tailSeconds: Float, startScene: Int, maxSeconds: Float): FloatArray? = blocking_nativeMeasureLoudness(tailSeconds, startScene, maxSeconds)
     actual external fun nativeSetRenderGain(db: Float)
+    actual external fun nativeSetRenderDeck(deck: Int)
     actual external fun nativeLoudness(): FloatArray
     actual external fun nativeResetLoudness()
     @JvmName("nativeMountMasterInsert")
@@ -600,4 +607,54 @@ internal actual object EngineNative {
         EngineLines.writer?.call("SnapshotAbandon") { handle(handle) }
         jni_nativeSnapshotAbandon(handle)
     }
+    @JvmName("nativeSnapshotCommitDeck")
+    private external fun jni_nativeSnapshotCommitDeck(handle: Long, deck: Int): Boolean
+    @JvmName("lines_nativeSnapshotCommitDeck")
+    actual fun nativeSnapshotCommitDeck(handle: Long, deck: Int): Boolean {
+        val dry_ = DryLines.writer.get()
+        if (dry_ != null) { dry_.call("SnapshotCommitDeck") { handle(handle); int(deck) }; return true }
+        EngineLines.sent++
+        EngineLines.writer?.call("SnapshotCommitDeck") { handle(handle); int(deck) }
+        val result_ = jni_nativeSnapshotCommitDeck(handle, deck)
+        return result_
+    }
+    actual external fun nativeDeckPlay(deck: Int, sceneIdx: Int)
+    actual external fun nativeDeckStop(deck: Int)
+    actual external fun nativeDeckIsPlaying(deck: Int): Boolean
+    actual external fun nativeDeckPosition(deck: Int): Long
+    actual external fun nativeDeckSetLoopSong(deck: Int, on: Boolean)
+    actual external fun nativeDeckSetLoopScene(deck: Int, on: Boolean)
+    actual external fun nativeDeckSetStopAtEnd(deck: Int, on: Boolean)
+    actual external fun nativeDeckQueueScene(deck: Int, idx: Int)
+    actual external fun nativeDeckSetLauncher(deck: Int, on: Boolean)
+    actual external fun nativeDeckLaunchScene(deck: Int, sceneId: Long)
+    actual external fun nativeDeckStopAllClips(deck: Int)
+    actual external fun nativeDeckDrop(deck: Int, mode: Int)
+    actual external fun nativeDeckLaunchStates(deck: Int, out: LongArray)
+    actual external fun nativeDeckMountSend(deck: Int, slot: Int, typeName: String): Boolean
+    actual external fun nativeDeckMountMasterInsert(deck: Int, slot: Int, typeName: String): Boolean
+    actual external fun nativeDeckMountGroupInsert(deck: Int, group: Int, slot: Int, typeName: String): Boolean
+    actual external fun nativeDeckSetSongTuning(deck: Int, ratios: FloatArray?)
+    actual external fun nativeDeckSetSwingUnit(deck: Int, unit: Int)
+    actual external fun nativeSetCrossfader(x: Float)
+    actual external fun nativeSetSongFader(deck: Int, gain: Float, mute: Boolean)
+    actual external fun nativeSongFaderPeak(deck: Int): Float
+    actual external fun nativeSetSetPerformDeck(deck: Int)
+    actual external fun nativeDeckSetFollow(deck: Int, leader: Int, offset: Long, glide: Long, jumpScene: Int)
+    actual external fun nativeCancelFollows()
+    actual external fun nativeSetLeadDeck(deck: Int, glideTicks: Int)
+    actual external fun nativeSetOpenDeck(deck: Int)
+    actual external fun nativeDeckFollowState(deck: Int): Int
+    actual external fun nativeDeckQuiet(deck: Int): Boolean
+    actual external fun nativeDeckSetTempo(deck: Int, bpm: Float)
+    actual external fun nativeDeckRewind(deck: Int)
+    actual external fun nativeDeckQueuedScene(deck: Int): Int
+    actual external fun nativeDeckStopAtEndArmed(deck: Int): Boolean
+    actual external fun nativeDeckPeakLevel(deck: Int): Float
+    actual external fun nativeDeckGroupPeak(deck: Int, group: Int): Float
+    actual external fun nativeDeckMasterFade(deck: Int): Float
+    actual external fun nativeDeckLoudness(deck: Int): FloatArray
+    actual external fun nativeDeckResetLoudness(deck: Int)
+    actual external fun nativeDeckSetFill(deck: Int, on: Boolean)
+    actual external fun nativeDeckSetLaunchQuantise(deck: Int, ticks: Int)
 }

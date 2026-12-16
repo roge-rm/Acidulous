@@ -60,6 +60,27 @@ Les boutons du pourtour fonctionnent sur toutes les pages :
   de quantification.
 - **Stop Clip** arrête les clips, ou le morceau.
 
+## Deux morceaux
+
+Avec un deuxième morceau chargé en mode clips (voir
+[Deux morceaux](../02-the-song-grid.md)), **Session** le montre
+comme la grille : les scènes du morceau ouvert, une colonne de séparation grise,
+puis les scènes du deuxième morceau, et droite continue au-delà du séparateur.
+Une rangée, c’est cette piste dans les deux morceaux. Les boutons de scène du
+deuxième morceau sont violets, pour savoir à qui est un pad quand le séparateur
+n’est plus visible.
+
+Un pad lance le clip dans son propre morceau, et un bouton de scène joue la
+scène dans son propre morceau seulement. Le dernier morceau touché prend le
+focus, comme à l’écran, et les boutons de droite sont ses pistes.
+
+**Fixed Length** saute au bloc de l’autre morceau, à la même scène s’il en a une,
+et y déplace le focus. Appuyez de nouveau pour revenir. Il est allumé de la
+couleur du morceau où il mène, et éteint avec un seul morceau.
+
+Le Launchpad n’a pas de curseur libre pour le crossfader. Assignez-le depuis un
+autre contrôleur (voir [Affecter un contrôleur](../07-midi-and-sync.md)).
+
 Ses pads envoient la vélocité et la pression, et les deux sont enregistrées
 comme pour n’importe quel clavier.
 

@@ -7,6 +7,8 @@
         <item>control</item>
     </string-array>
     <string name="midi_unsupported">This device has no MIDI support.</string>
+    <!-- Mapping mode, at the top of the first tab. -->
+    <string name="midi_map_card">mapping</string>
     <!-- The marks are the ones the rows use: a cable, and Bluetooth. -->
     <string name="midi_inputs">inputs · ⎓ cable, ᛒ bluetooth</string>
     <!-- The same, where the app doesn't search for Bluetooth instruments itself (desktop). -->

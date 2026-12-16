@@ -62,6 +62,12 @@ namespace acidulous {
 
 namespace {
 Engine sEngine;
+
+/** Engine rack [rack]'s deck; anything outside them, like -1 for the master, is deck 0. */
+int deckOfRack(int rack) { return rack >= 0 && rack < kEngineRacks ? rack / kRackCount : 0; }
+/** A deck's transport or master, deck 0 for a deck that doesn't exist. */
+seq::Transport &deckTransport(int deck) { return sEngine.decks[deck >= 0 && deck < kDeckCount ? deck : 0].transport; }
+MasterBus &deckMaster(int deck) { return sEngine.decks[deck >= 0 && deck < kDeckCount ? deck : 0].master; }
 AudioDriver sAudio;
 /** Link, created once and kept, since the audio thread holds a pointer to it. */
 LinkTimebase sLink;
@@ -190,7 +196,7 @@ bool EngineHost::mountWithRetry(Mount &m, void (*deleter)(void *)) {
 }
 
 bool EngineHost::mountMachine(int rack, const std::string &typeName) {
-    if (rack < 0 || rack >= kRackCount) return false;
+    if (rack < 0 || rack >= kEngineRacks) return false;
     Machine *machine = MachineRegistry::create(typeName.c_str());
     if (machine == nullptr) {
         LOGE("unknown machine '%s'", typeName.c_str());
@@ -210,7 +216,7 @@ bool EngineHost::mountMachine(int rack, const std::string &typeName) {
 }
 
 void EngineHost::unmountMachine(int rack) {
-    if (rack < 0 || rack >= kRackCount) return;
+    if (rack < 0 || rack >= kEngineRacks) return;
     Mount m;
     m.kind = Mount::Kind::Machine;
     m.rack = rack;
@@ -245,8 +251,8 @@ bool EngineHost::mountInputEffect(int slot, const std::string &typeName) {
  * The mix is set fully wet, since any dry signal on a send would reach the
  * mix twice. The editor doesn't show the mix knob for sends.
  */
-bool EngineHost::mountSend(int slot, const std::string &typeName) {
-    if (slot < 0 || slot >= kSendSlots) return false;
+bool EngineHost::mountSend(int slot, const std::string &typeName, int deck) {
+    if (slot < 0 || slot >= kSendSlots || deck < 0 || deck >= kDeckCount) return false;
     Effect *fx = nullptr;
     if (!typeName.empty()) {
         fx = EffectRegistry::create(typeName.c_str());
@@ -264,14 +270,16 @@ bool EngineHost::mountSend(int slot, const std::string &typeName) {
     Mount m;
     m.kind = Mount::Kind::Send;
     m.slot = slot;
+    m.deck = deck;
     m.object = fx;
     if (!mountWithRetry(m, deleteAs<Effect>)) return false;
-    mountedSendType[slot] = typeName;
+    mountedSendType[deck][slot] = typeName;
     return true;
 }
 
-bool EngineHost::mountGroupInsert(int group, int slot, const std::string &typeName) {
-    if (group < 0 || group >= kGroupSlots || slot < 0 || slot >= kGroupInsertSlots) return false;
+bool EngineHost::mountGroupInsert(int group, int slot, const std::string &typeName, int deck) {
+    if (group < 0 || group >= kGroupSlots || slot < 0 || slot >= kGroupInsertSlots || deck < 0 || deck >= kDeckCount)
+        return false;
     Effect *fx = nullptr;
     if (!typeName.empty()) {
         fx = EffectRegistry::create(typeName.c_str());
@@ -285,14 +293,15 @@ bool EngineHost::mountGroupInsert(int group, int slot, const std::string &typeNa
     m.kind = Mount::Kind::GroupInsert;
     m.rack = group;
     m.slot = slot;
+    m.deck = deck;
     m.object = fx;
     if (!mountWithRetry(m, deleteAs<Effect>)) return false;
-    mountedGroupInsertType[group][slot] = typeName;
+    mountedGroupInsertType[deck][group][slot] = typeName;
     return true;
 }
 
-bool EngineHost::mountMasterInsert(int slot, const std::string &typeName) {
-    if (slot < 0 || slot >= kMasterInsertSlots) return false;
+bool EngineHost::mountMasterInsert(int slot, const std::string &typeName, int deck) {
+    if (slot < 0 || slot >= kMasterInsertSlots || deck < 0 || deck >= kDeckCount) return false;
     Effect *fx = nullptr;
     if (!typeName.empty()) {
         fx = EffectRegistry::create(typeName.c_str());
@@ -305,14 +314,15 @@ bool EngineHost::mountMasterInsert(int slot, const std::string &typeName) {
     Mount m;
     m.kind = Mount::Kind::MasterInsert;
     m.slot = slot;
+    m.deck = deck;
     m.object = fx;
     if (!mountWithRetry(m, deleteAs<Effect>)) return false;
-    mountedMasterInsertType[slot] = typeName;
+    mountedMasterInsertType[deck][slot] = typeName;
     return true;
 }
 
 bool EngineHost::mountEffect(int rack, int slot, const std::string &typeName) {
-    if (rack < 0 || rack >= kRackCount || slot < 0 || slot >= kEffectSlots) return false;
+    if (rack < 0 || rack >= kEngineRacks || slot < 0 || slot >= kEffectSlots) return false;
     Effect *fx = nullptr;
     if (!typeName.empty()) {
         fx = EffectRegistry::create(typeName.c_str());
@@ -358,7 +368,7 @@ SendPlan EngineHost::applyPatchChain(int rack, const PatchChain &chain, PatchTra
                                      float sendDelayNow, int32_t *skipped, int32_t *unknown) {
     if (skipped != nullptr) *skipped = 0;
     if (unknown != nullptr) *unknown = 0;
-    if (rack < 0 || rack >= kRackCount) return SendPlan();
+    if (rack < 0 || rack >= kEngineRacks) return SendPlan();
     const uint32_t owned = state.owned;
     // An effect this build doesn't have (a patch from a newer one) is left
     // out before the plan, so it never takes a slot.
@@ -443,7 +453,7 @@ PresetPatch EngineHost::rackPatch(int rack, const std::string &name, std::string
     PresetPatch p;
     p.name = name;
     error.clear();
-    if (rack < 0 || rack >= kRackCount || mountedType[rack].empty()) {
+    if (rack < 0 || rack >= kEngineRacks || mountedType[rack].empty()) {
         error = "no machine on the track";
         return p;
     }
@@ -539,7 +549,7 @@ bool EngineHost::readPreset(const uint8_t *data, size_t size, Preset &out, std::
 }
 
 bool EngineHost::mountInputMod(int rack, int slot, const std::string &typeName) {
-    if (rack < 0 || rack >= kRackCount || slot < 0 || slot >= kInputModSlots) return false;
+    if (rack < 0 || rack >= kEngineRacks || slot < 0 || slot >= kInputModSlots) return false;
     InputMod *ev = nullptr;
     if (!typeName.empty()) {
         ev = InputModRegistry::create(typeName.c_str());
@@ -569,11 +579,11 @@ void EngineHost::prewarm() {
 }
 
 const char *EngineHost::mountedEffect(int rack, int slot) const {
-    return (rack >= 0 && rack < kRackCount && slot >= 0 && slot < kEffectSlots) ? mountedEffectType[rack][slot].c_str() : "";
+    return (rack >= 0 && rack < kEngineRacks && slot >= 0 && slot < kEffectSlots) ? mountedEffectType[rack][slot].c_str() : "";
 }
 
 bool EngineHost::loadSample(int rack, int slot, const std::string &path, std::string &error, int maxSeconds) {
-    if (rack < 0 || rack >= kRackCount) { error = "bad rack"; return false; }
+    if (rack < 0 || rack >= kEngineRacks) { error = "bad rack"; return false; }
     const char *type = queuedType[rack];
     SampleData *sample = nullptr;
     if (!path.empty()) {
@@ -670,7 +680,7 @@ std::string stampOf(const std::string &path) {
 
 int32_t EngineHost::sampleShape(int rack, int pad, float *dest, int32_t columns, int32_t fromFrame,
                                int32_t toFrame) const {
-    if (rack < 0 || rack >= kRackCount) return 0;
+    if (rack < 0 || rack >= kEngineRacks) return 0;
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
     auto *forage = dynamic_cast<machine::Forage *>(sEngine.racks[rack].currentMachine());
     if (forage == nullptr) return 0;
@@ -963,7 +973,7 @@ bool mountMap(EngineHost &host, Engine &engine, int rack, const char *type, Samp
 }
 
 bool EngineHost::loadSoundFont(int rack, const std::string &path, int presetIndex, std::string &error) {
-    if (rack < 0 || rack >= kRackCount) { error = "bad rack"; return false; }
+    if (rack < 0 || rack >= kEngineRacks) { error = "bad rack"; return false; }
     const char *type = queuedType[rack];
     auto built = Sf2Reader::load(path, presetIndex, error);
     if (!built) return false;
@@ -973,7 +983,7 @@ bool EngineHost::loadSoundFont(int rack, const std::string &path, int presetInde
 }
 
 bool EngineHost::loadZoneMap(int rack, const std::string &spec, const std::string &name, std::string &error) {
-    if (rack < 0 || rack >= kRackCount) { error = "bad rack"; return false; }
+    if (rack < 0 || rack >= kEngineRacks) { error = "bad rack"; return false; }
     const char *type = queuedType[rack];
     auto built = std::make_unique<SampleMap>();
     built->name = name;
@@ -1036,7 +1046,7 @@ bool mountMap(EngineHost &host, Engine &, int rack, const char *type, SampleMap 
 } // namespace
 
 std::string EngineHost::loadNexusPatch(int rack, const std::string &spec) {
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
     if (awaitMachine(sEngine, rack, "Nexus") == nullptr) return "that rack is not a Nexus";
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
     Machine *m = sEngine.racks[rack].currentMachine();
@@ -1097,7 +1107,7 @@ std::string EngineHost::nexusPalette() const {
 }
 
 int32_t EngineHost::nexusScope(int rack, float *dest, int32_t max) const {
-    if (rack < 0 || rack >= kRackCount || dest == nullptr) return 0;
+    if (rack < 0 || rack >= kEngineRacks || dest == nullptr) return 0;
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
     Machine *m = sEngine.racks[rack].currentMachine();
     if (m == nullptr || std::strcmp(m->typeName(), "Nexus") != 0) return 0;
@@ -1105,7 +1115,7 @@ int32_t EngineHost::nexusScope(int rack, float *dest, int32_t max) const {
 }
 
 int32_t EngineHost::nexusActivity(int rack, float *dest, int32_t max) const {
-    if (rack < 0 || rack >= kRackCount || dest == nullptr) return 0;
+    if (rack < 0 || rack >= kEngineRacks || dest == nullptr) return 0;
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
     Machine *m = sEngine.racks[rack].currentMachine();
     if (m == nullptr || std::strcmp(m->typeName(), "Nexus") != 0) return 0;
@@ -1113,7 +1123,7 @@ int32_t EngineHost::nexusActivity(int rack, float *dest, int32_t max) const {
 }
 
 std::string EngineHost::sampleMapInfo(int rack) const {
-    if (rack < 0 || rack >= kRackCount) return "";
+    if (rack < 0 || rack >= kEngineRacks) return "";
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
     auto *mosaic = dynamic_cast<machine::Mosaic *>(sEngine.racks[rack].currentMachine());
     if (mosaic == nullptr) return "";
@@ -1126,7 +1136,7 @@ std::string EngineHost::sampleMapInfo(int rack) const {
 }
 
 std::string EngineHost::sampleInfo(int rack, int slot) const {
-    if (rack < 0 || rack >= kRackCount) return "";
+    if (rack < 0 || rack >= kEngineRacks) return "";
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
     auto *forage = dynamic_cast<machine::Forage *>(sEngine.racks[rack].currentMachine());
     if (forage == nullptr) return "";
@@ -1138,17 +1148,30 @@ std::string EngineHost::sampleInfo(int rack, int slot) const {
 }
 
 const char *EngineHost::mountedMachine(int rack) const {
-    return (rack >= 0 && rack < kRackCount) ? mountedType[rack].c_str() : "";
+    return (rack >= 0 && rack < kEngineRacks) ? mountedType[rack].c_str() : "";
 }
 
+namespace {
+/** A message for engine rack [rack]: its track in the status nibble, its deck beside. */
+MidiMessage midiFor(int rack, uint8_t kind, uint8_t d1, uint8_t d2, uint8_t channel = kNoChannel) {
+    MidiMessage m;
+    m.status = static_cast<uint8_t>(kind | (rack % kRackCount));
+    m.data1 = d1;
+    m.data2 = d2;
+    m.channel = channel;
+    m.deck = static_cast<uint8_t>(rack / kRackCount);
+    return m;
+}
+} // namespace
+
 void EngineHost::noteOn(int rack, uint8_t note, uint8_t velocity) {
-    if (rack < 0 || rack >= kRackCount) return;
-    sEngine.pushMidi({static_cast<uint8_t>(0x90 | rack), note, velocity});
+    if (rack < 0 || rack >= kEngineRacks) return;
+    sEngine.pushMidi(midiFor(rack, 0x90, note, velocity));
 }
 
 void EngineHost::noteOff(int rack, uint8_t note) {
-    if (rack < 0 || rack >= kRackCount) return;
-    sEngine.pushMidi({static_cast<uint8_t>(0x80 | rack), note, 0});
+    if (rack < 0 || rack >= kEngineRacks) return;
+    sEngine.pushMidi(midiFor(rack, 0x80, note, 0));
 }
 
 namespace {
@@ -1169,7 +1192,7 @@ void pushPerformance(int rack, int32_t index, uint8_t value, bool record) {
 } // namespace
 
 void EngineHost::controlChange(int rack, uint8_t cc, uint8_t value, bool record) {
-    if (rack < 0 || rack >= kRackCount) return;
+    if (rack < 0 || rack >= kEngineRacks) return;
     if (cc == 1) {
         pushPerformance(rack, kPerfMod, value, record);
         return;
@@ -1179,11 +1202,11 @@ void EngineHost::controlChange(int rack, uint8_t cc, uint8_t value, bool record)
         pushPerformance(rack, cc == 64 ? kPerfSustain : cc == 66 ? kPerfSostenuto : kPerfSoft, value, record);
         return;
     }
-    sEngine.pushMidi({static_cast<uint8_t>(0xb0 | rack), cc, value});
+    sEngine.pushMidi(midiFor(rack, 0xb0, cc, value));
 }
 
 void EngineHost::channelPressure(int rack, uint8_t value, bool record) {
-    if (rack < 0 || rack >= kRackCount) return;
+    if (rack < 0 || rack >= kEngineRacks) return;
     pushPerformance(rack, kPerfPressure, value, record);
 }
 
@@ -1205,12 +1228,12 @@ bool EngineHost::mpeMemberChannel(uint8_t channel) const {
 int EngineHost::mpeHeldMask() const { return sEngine.mpeHeldMask(); }
 
 void EngineHost::midiEvent(int rack, uint8_t status, uint8_t d1, uint8_t d2, uint8_t channel) {
-    if (rack < 0 || rack >= kRackCount) return;
+    if (rack < 0 || rack >= kEngineRacks) return;
     const uint8_t kind = status & 0xf0;
     // On an MPE member channel, bend and pressure belong to one note, so they
     // go through as MIDI and the rack works out which note.
     if (mpeMemberChannel(channel)) {
-        sEngine.pushMidi({static_cast<uint8_t>(kind | rack), d1, d2, channel});
+        sEngine.pushMidi(midiFor(rack, kind, d1, d2, channel));
         return;
     }
     // A controller's mod wheel and pedals take the same path as the on-screen
@@ -1224,11 +1247,14 @@ void EngineHost::midiEvent(int rack, uint8_t status, uint8_t d1, uint8_t d2, uin
         channelPressure(rack, d1);
         return;
     }
-    sEngine.pushMidi({static_cast<uint8_t>(kind | rack), d1, d2, channel});
+    sEngine.pushMidi(midiFor(rack, kind, d1, d2, channel));
 }
 
-int EngineHost::paramIndex(const std::string &machineType, const std::string &unit, const std::string &name) const {
+int EngineHost::paramIndex(const std::string &machineType, const std::string &unit, const std::string &name,
+                           int deck) const {
     const Unit u = unitFromName(unit);
+    if (deck < 0 || deck >= kDeckCount) return -1;
+    MasterBus &master = sEngine.decks[deck].master;
     if (u == Unit::Machine) {
         int32_t n = 0;
         const ParamDef *defs = MachineRegistry::paramDefs(machineType.c_str(), n);
@@ -1240,15 +1266,15 @@ int EngineHost::paramIndex(const std::string &machineType, const std::string &un
         // resolve without changes here.
         return sEngine.racks[0].channelIndexOf(name.c_str());
     }
-    if (u == Unit::Master) return sEngine.master.params().indexOf(name.c_str());
-    if (u == Unit::Perform) return sEngine.master.perform.params().indexOf(name.c_str());
+    if (u == Unit::Master) return master.params().indexOf(name.c_str());
+    if (u == Unit::Perform) return master.perform.params().indexOf(name.c_str());
     if (u >= Unit::Group1Fx1 && u <= Unit::Group4Fx2) {
         if (name == "bypass") return kEffectBypassIndex;
         if (const int32_t mod = slotModIndexOf(name.c_str()); mod != -1) return mod;
         const int k = static_cast<int>(u) - static_cast<int>(Unit::Group1Fx1);
         int32_t n = 0;
         const ParamDef *defs = EffectRegistry::paramDefs(
-            mountedGroupInsertType[k / kGroupInsertSlots][k % kGroupInsertSlots].c_str(), n);
+            mountedGroupInsertType[deck][k / kGroupInsertSlots][k % kGroupInsertSlots].c_str(), n);
         for (int32_t i = 0; i < n; ++i) if (name == defs[i].name) return i;
         return -1;
     }
@@ -1257,7 +1283,7 @@ int EngineHost::paramIndex(const std::string &machineType, const std::string &un
         if (const int32_t mod = slotModIndexOf(name.c_str()); mod != -1) return mod;
         int32_t n = 0;
         const ParamDef *defs =
-            EffectRegistry::paramDefs(mountedMasterInsertType[u == Unit::MasterFx1 ? 0 : 1].c_str(), n);
+            EffectRegistry::paramDefs(mountedMasterInsertType[deck][u == Unit::MasterFx1 ? 0 : 1].c_str(), n);
         for (int32_t i = 0; i < n; ++i) if (name == defs[i].name) return i;
         return -1;
     }
@@ -1265,7 +1291,7 @@ int EngineHost::paramIndex(const std::string &machineType, const std::string &un
         if (name == "bypass") return kEffectBypassIndex;
         if (const int32_t mod = slotModIndexOf(name.c_str()); mod != -1) return mod;
         int32_t n = 0;
-        const ParamDef *defs = EffectRegistry::paramDefs(mountedSendType[u == Unit::Send1 ? 0 : 1].c_str(), n);
+        const ParamDef *defs = EffectRegistry::paramDefs(mountedSendType[deck][u == Unit::Send1 ? 0 : 1].c_str(), n);
         for (int32_t i = 0; i < n; ++i) if (name == defs[i].name) return i;
         return -1;
     }
@@ -1307,7 +1333,10 @@ int EngineHost::paramIndex(const std::string &machineType, const std::string &un
 bool EngineHost::setParam(int rack, const std::string &unit, const std::string &name, float value, bool record,
                           int quantise) {
     const Unit u = unitFromName(unit);
-    if (u != Unit::Master && (rack < 0 || rack >= kRackCount)) return false;
+    if (u != Unit::Master && (rack < 0 || rack >= kEngineRacks)) return false;
+    // The song-level units are on the rack's deck; -1 (the master's) is deck 0.
+    const int deck = deckOfRack(rack);
+    MasterBus &master = sEngine.decks[deck].master;
     int32_t index = -1;
     if (u == Unit::Machine) {
         int32_t n = 0;
@@ -1318,16 +1347,16 @@ bool EngineHost::setParam(int rack, const std::string &unit, const std::string &
     } else if (u == Unit::Channel) {
         index = sEngine.racks[rack].channelIndexOf(name.c_str()); // see paramIndex
     } else if (u == Unit::Master) {
-        index = sEngine.master.params().indexOf(name.c_str());
+        index = master.params().indexOf(name.c_str());
     } else if (u == Unit::Perform) {
-        index = sEngine.master.perform.params().indexOf(name.c_str());
+        index = master.perform.params().indexOf(name.c_str());
     } else if (u >= Unit::Group1Fx1 && u <= Unit::Group4Fx2) {
         const int k = static_cast<int>(u) - static_cast<int>(Unit::Group1Fx1);
-        index = paramIndex(mountedGroupInsertType[k / kGroupInsertSlots][k % kGroupInsertSlots], unit, name);
+        index = paramIndex(mountedGroupInsertType[deck][k / kGroupInsertSlots][k % kGroupInsertSlots], unit, name, deck);
     } else if (u == Unit::MasterFx1 || u == Unit::MasterFx2) {
-        index = paramIndex(mountedMasterInsertType[u == Unit::MasterFx1 ? 0 : 1], unit, name);
+        index = paramIndex(mountedMasterInsertType[deck][u == Unit::MasterFx1 ? 0 : 1], unit, name, deck);
     } else if (u == Unit::Send1 || u == Unit::Send2) {
-        index = paramIndex(mountedSendType[u == Unit::Send1 ? 0 : 1], unit, name);
+        index = paramIndex(mountedSendType[deck][u == Unit::Send1 ? 0 : 1], unit, name, deck);
     } else if (u == Unit::Input1 || u == Unit::Input2) {
         index = paramIndex(mountedInputType[u == Unit::Input1 ? 0 : 1], unit, name);
     } else if (trackInsertSlot(u) >= 0) {
@@ -1344,6 +1373,7 @@ bool EngineHost::setParam(int rack, const std::string &unit, const std::string &
     p.value = std::clamp(value, 0.0f, 1.0f);
     p.record = record;
     p.quantise = quantise;
+    p.deck = deck;
     return sEngine.pushParam(p);
 }
 
@@ -1398,6 +1428,11 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
                                dsp::Loudness *measure) {
     if (targets.empty() && measure == nullptr) { error = "nothing to render"; return false; }
     if (!running) { error = "engine not running"; return false; }
+    // The render drives the whole engine off the device, so a song playing on another deck would stop.
+    const int32_t deck = renderDeck;
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (d != deck && deckTransport(d).isPlayingForUi()) { error = "stop the other song first"; return false; }
+    }
     if (rendering.exchange(true)) { error = "already rendering"; return false; }
     renderCancel.store(false, std::memory_order_relaxed);
     renderSeconds.store(0.0f, std::memory_order_relaxed);
@@ -1426,16 +1461,20 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     // at full quality whatever the setting says, since there's no deadline.
     const OfflineRender renderingAtFullQuality;
     sAudio.stop();
-    const bool loopSongBefore = sEngine.transport.loopSong();
-    const bool loopSceneBefore = sEngine.transport.loopScene();
+    // No song-end change starts in the render; an armed one is put back after.
+    const Engine::HeldChanges held = sEngine.holdChanges();
+    Engine::Deck &song = sEngine.decks[deck];
+    seq::Transport &transport = song.transport;
+    const bool loopSongBefore = transport.loopSong();
+    const bool loopSceneBefore = transport.loopScene();
     // This drives the scheduler through one scene by hand, so clip mode is
     // turned off and restored afterwards.
-    const bool launcherBefore = sEngine.transport.launcherMode();
-    sEngine.transport.setLauncher(false);
-    const float clickBefore = sEngine.master.params().normalized(sEngine.master.params().indexOf("clickon"));
-    sEngine.transport.setLoopSong(false);
-    sEngine.transport.setLoopScene(false);
-    sEngine.transport.requestStop();
+    const bool launcherBefore = transport.launcherMode();
+    transport.setLauncher(false);
+    const float clickBefore = song.master.params().normalized(song.master.params().indexOf("clickon"));
+    transport.setLoopSong(false);
+    transport.setLoopScene(false);
+    transport.requestStop();
     float silent[kBlockFrames * 2];
     sEngine.renderBlock(nullptr, silent); // apply the stop
     // Listening through a phrase plays instead of the song, so it would be
@@ -1454,10 +1493,12 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     sEngine.midiOut.hold(true);
 
     ParamMessage click;
-    click.rack = 0; click.unit = Unit::Master; click.index = sEngine.master.params().indexOf("clickon"); click.value = 0.0f; click.record = false;
+    click.rack = deck * kRackCount; click.deck = deck; click.unit = Unit::Master;
+    click.index = song.master.params().indexOf("clickon"); click.value = 0.0f; click.record = false;
     sEngine.pushParam(click);
-    sEngine.transport.requestPlay(startScene);
+    transport.requestPlay(startScene);
 
+    float raw[kBlockFrames * 2];
     float block[kBlockFrames * 2];
     float stem[kBlockFrames * 2];
     // An hour as a safety limit, or the caller's limit, which is how a
@@ -1472,7 +1513,9 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     bool ended = false, cancelled = false;
     for (;;) {
         if (renderCancel.load(std::memory_order_relaxed)) { cancelled = true; break; }
-        sEngine.renderBlock(nullptr, block);
+        sEngine.renderBlock(nullptr, raw);
+        // The song's own master, before the set's crossfader and limiter.
+        std::memcpy(block, song.out, sizeof(block));
         if (measure != nullptr) {
             float ml[kBlockFrames], mr[kBlockFrames];
             for (int32_t f = 0; f < kBlockFrames; ++f) { ml[f] = block[f * 2]; mr[f] = block[f * 2 + 1]; }
@@ -1492,7 +1535,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
                 // A mixer group: -2 is group 0.
                 const int32_t g = -2 - rack;
                 if (g >= kGroupSlots) continue;
-                const float *gl = sEngine.master.groupOutL(g), *gr = sEngine.master.groupOutR(g);
+                const float *gl = song.master.groupOutL(g), *gr = song.master.groupOutR(g);
                 for (int32_t f = 0; f < kBlockFrames; ++f) {
                     stem[f * 2] = gl[f] * renderGain;
                     stem[f * 2 + 1] = gr[f] * renderGain;
@@ -1512,7 +1555,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
         ++blocks;
         // The end is either the song finishing or the caller's limit. Either
         // way the tail is rendered after it.
-        if (!ended && !sEngine.transport.isPlaying()) ended = true;
+        if (!ended && !sEngine.deckPlaying(deck)) ended = true;
         if (!ended && blocks >= maxBlocks) ended = true;
         if (ended && --tailBlocks < 0) break;
         if ((blocks & 63) == 0) {
@@ -1524,7 +1567,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     renderPeak.store(peak, std::memory_order_relaxed);
     // Stop and then panic. A stop only sends note-offs, so without the panic
     // the stream would reopen onto whatever was still ringing.
-    sEngine.transport.requestStop();
+    transport.requestStop();
     sEngine.renderBlock(nullptr, silent);
     sEngine.panicFlag.store(true, std::memory_order_release);
     sEngine.renderBlock(nullptr, silent);
@@ -1535,11 +1578,12 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     }
 
     // Restore everything as it was.
-    sEngine.transport.setLoopSong(loopSongBefore);
-    sEngine.transport.setLoopScene(loopSceneBefore);
-    sEngine.transport.setLauncher(launcherBefore);
+    transport.setLoopSong(loopSongBefore);
+    transport.setLoopScene(loopSceneBefore);
+    transport.setLauncher(launcherBefore);
     click.value = clickBefore;
     sEngine.pushParam(click);
+    sEngine.restoreChanges(held);
     if (!sAudio.start()) LOGE("audio failed to restart after render");
     rendering.store(false);
     LOGI("rendered %zu file(s) from %s: %lld blocks (%.2f s), peak %.3f%s", targets.size(),
@@ -1556,20 +1600,51 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
 
 // --- Transport ---------------------------------------------------------------
 
-void EngineHost::transportPlay(int sceneIdx) {
-    sEngine.master.resetLoudness(); // integrated loudness covers this playback only
-    sEngine.transport.requestPlay(sceneIdx);
+void EngineHost::transportPlay(int sceneIdx, int deck) {
+    deckMaster(deck).resetLoudness(); // integrated loudness covers this playback only
+    deckTransport(deck).requestPlay(sceneIdx);
 }
-void EngineHost::transportStop() { sEngine.transport.requestStop(); }
-void EngineHost::transportRewind() { sEngine.transport.requestRewind(); }
-bool EngineHost::isPlaying() const { return sEngine.transport.isPlayingForUi(); }
-void EngineHost::setLoopScene(bool on) { sEngine.transport.setLoopScene(on); }
-void EngineHost::setLoopSong(bool on) { sEngine.transport.setLoopSong(on); }
+void EngineHost::setSongTuning(const float *ratios, int deck) {
+    if (deck >= 0 && deck < kDeckCount) sEngine.decks[deck].setSongTuning(ratios);
+}
+void EngineHost::setCrossfader(float x) { sEngine.crossfader.store(x, std::memory_order_relaxed); }
+void EngineHost::setSongFader(int deck, float gain, bool mute) {
+    if (deck < 0 || deck >= kDeckCount) return;
+    sEngine.decks[deck].faderGain.store(std::clamp(gain, 0.0f, 4.0f), std::memory_order_relaxed);
+    sEngine.decks[deck].faderMute.store(mute, std::memory_order_relaxed);
+}
+float EngineHost::songFaderPeak(int deck) const {
+    return deck >= 0 && deck < kDeckCount ? sEngine.decks[deck].faderPeak.exchange(0.0f, std::memory_order_relaxed) : 0.0f;
+}
+void EngineHost::setSetPerformDeck(int deck) {
+    sEngine.setPerformDeck.store(deck >= 0 && deck < kDeckCount ? deck : -1, std::memory_order_relaxed);
+}
+void EngineHost::setFollow(int deck, int leader, int64_t offset, int64_t glide, int jumpScene) {
+    sEngine.setFollow(deck, leader, offset, glide, jumpScene);
+}
+void EngineHost::cancelFollows() { sEngine.cancelFollows(); }
+void EngineHost::setLeadDeck(int deck, int64_t glide) {
+    if (deck >= 0 && deck < kDeckCount) sEngine.setLeadDeck(deck, glide);
+}
+void EngineHost::setOpenDeck(int deck) { sEngine.setOpenDeck(deck); }
+int EngineHost::followState(int deck) const {
+    return deck >= 0 && deck < kDeckCount ? sEngine.decks[deck].followState.load(std::memory_order_relaxed) : 0;
+}
+bool EngineHost::deckQuiet(int deck) const {
+    return deck >= 0 && deck < kDeckCount && sEngine.decks[deck].quiet.load(std::memory_order_relaxed);
+}
+void EngineHost::setDeckTempo(float bpm, int deck) { sEngine.setSongTempo(deck, bpm); }
+float EngineHost::crossfader() const { return sEngine.crossfader.load(std::memory_order_relaxed); }
+void EngineHost::transportStop(int deck) { deckTransport(deck).requestStop(); }
+void EngineHost::transportRewind(int deck) { deckTransport(deck).requestRewind(); }
+bool EngineHost::isPlaying(int deck) const { return deckTransport(deck).isPlayingForUi(); }
+void EngineHost::setLoopScene(bool on, int deck) { deckTransport(deck).setLoopScene(on); }
+void EngineHost::setLoopSong(bool on, int deck) { deckTransport(deck).setLoopSong(on); }
 void EngineHost::setRecordArmed(bool on) { sEngine.transport.setRecordArmed(on); }
-void EngineHost::setStopAtEnd(bool on) { sEngine.transport.setStopAtEnd(on); }
-bool EngineHost::isStopAtEndArmed() const { return sEngine.transport.stopAtEndArmed(); }
-void EngineHost::queueScene(int idx) { sEngine.transport.queueScene(idx); }
-int EngineHost::queuedScene() const { return sEngine.transport.queuedSceneIndex(); }
+void EngineHost::setStopAtEnd(bool on, int deck) { deckTransport(deck).setStopAtEnd(on); }
+bool EngineHost::isStopAtEndArmed(int deck) const { return deckTransport(deck).stopAtEndArmed(); }
+void EngineHost::queueScene(int idx, int deck) { deckTransport(deck).queueScene(idx); }
+int EngineHost::queuedScene(int deck) const { return deckTransport(deck).queuedSceneIndex(); }
 bool EngineHost::isRecordArmed() const { return sEngine.transport.isRecordArmed(); }
 void EngineHost::setTempo(float bpm) {
     sEngine.clock.requestSongTempo(bpm);
@@ -1579,14 +1654,18 @@ void EngineHost::setTempo(float bpm) {
     if (sEngine.transport.followingLink()) sLink.tempoFromApp(static_cast<double>(bpm));
 }
 float EngineHost::tempo() const { return sEngine.clock.bpm(); }
-int64_t EngineHost::positionPacked() const { return sEngine.transport.position(); }
+int64_t EngineHost::positionPacked(int deck) const { return deckTransport(deck).position(); }
 
-void EngineHost::setLauncher(bool on) { sEngine.transport.setLauncher(on); }
-void EngineHost::setFill(bool on) { sEngine.transport.setFill(on); }
-void EngineHost::setLaunchQuantise(int32_t ticks) { sEngine.transport.setLaunchQuantise(ticks); }
-void EngineHost::launchClip(int32_t rack, int64_t sceneId) { sEngine.transport.launchClip(rack, sceneId); }
-void EngineHost::launchScene(int64_t sceneId) { sEngine.transport.launchScene(sceneId); }
-void EngineHost::stopAllClips() { sEngine.transport.requestStopAll(); }
+void EngineHost::setLauncher(bool on, int deck) { deckTransport(deck).setLauncher(on); }
+void EngineHost::setFill(bool on, int deck) { deckTransport(deck).setFill(on); }
+void EngineHost::setLaunchQuantise(int32_t ticks, int deck) { deckTransport(deck).setLaunchQuantise(ticks); }
+void EngineHost::launchClip(int32_t rack, int64_t sceneId) {
+    if (rack < 0 || rack >= kEngineRacks) return;
+    sEngine.decks[rack / kRackCount].transport.launchClip(rack % kRackCount, sceneId);
+}
+void EngineHost::launchScene(int64_t sceneId, int deck) { deckTransport(deck).launchScene(sceneId); }
+void EngineHost::stopAllClips(int deck) { deckTransport(deck).requestStopAll(); }
+void EngineHost::dropClips(int deck, int32_t mode) { deckTransport(deck).requestDrop(mode); }
 void EngineHost::setClockOut(bool on) { sEngine.transport.setClockOut(on); }
 
 /**
@@ -1612,22 +1691,22 @@ bool EngineHost::audioAnchor(int64_t &frame, int64_t &nanos, int32_t &sampleRate
 
 void EngineHost::setExternalSync(bool on) { sEngine.transport.setExternalSync(on); }
 void EngineHost::setTuning(int rack, const float *ratios) {
-    // -1 is the song's tuning, for the group, master and input inserts.
+    // -1 is deck 0's song tuning, for the group, master and input inserts.
     if (rack == -1) {
         sEngine.setSongTuning(ratios);
         return;
     }
-    if (rack < 0 || rack >= kRackCount) return;
+    if (rack < 0 || rack >= kEngineRacks) return;
     sEngine.racks[rack].setTuning(ratios);
 }
 
 void EngineHost::setMacroNames(int rack, const std::string &names) {
-    if (rack < 0 || rack >= kRackCount) return;
+    if (rack < 0 || rack >= kEngineRacks) return;
     std::lock_guard<std::mutex> lock(macroNamesLock_);
     macroNames_[rack] = names;
 }
 std::string EngineHost::macroNames(int rack) const {
-    if (rack < 0 || rack >= kRackCount) return {};
+    if (rack < 0 || rack >= kEngineRacks) return {};
     std::lock_guard<std::mutex> lock(macroNamesLock_);
     return macroNames_[rack];
 }
@@ -1689,10 +1768,11 @@ void EngineHost::alignBeat(double beat, double bpm, int64_t frame) {
 void EngineHost::releaseBeat() { sEngine.transport.releaseHost(); }
 int64_t EngineHost::framesRendered() const { return sEngine.framesOut.load(std::memory_order_acquire); }
 
-void EngineHost::cancelLaunch(int32_t rack) { sEngine.transport.launchClip(rack, seq::Launcher::kCancelId); }
-void EngineHost::launchStates(int64_t *out, int32_t count) const {
+void EngineHost::cancelLaunch(int32_t rack) { launchClip(rack, seq::Launcher::kCancelId); }
+void EngineHost::launchStates(int64_t *out, int32_t count, int deck) const {
+    const seq::Transport &t = deckTransport(deck);
     for (int32_t r = 0; r < count && r < kRackCount; ++r) {
-        out[r] = sEngine.transport.launchState(r);
+        out[r] = t.launchState(r);
     }
 }
 
@@ -1742,10 +1822,14 @@ bool EngineHost::snapshotAddScene(int64_t handle, int64_t sceneId, int ticksPerB
 bool EngineHost::snapshotSetClipCached(int64_t handle, int rack, int scene, int64_t rev) {
     auto *snap = fromHandle(handle);
     if (snap == nullptr || scene < 0 || scene >= static_cast<int>(snap->scenes.size())) return false;
-    auto it = clipCache.find(rev);
-    if (it == clipCache.end()) return false;
-    if (it->second->ticksPerBar != snap->scenes[scene].ticksPerBar) return false; // signature changed
-    return snap->setClip(rack, scene, it->second);
+    // Either deck's last snapshot, since a rev is unique across songs.
+    for (const auto &cache : clipCache) {
+        auto it = cache.find(rev);
+        if (it == cache.end()) continue;
+        if (it->second->ticksPerBar != snap->scenes[scene].ticksPerBar) return false; // signature changed
+        return snap->setClip(rack, scene, it->second);
+    }
+    return false;
 }
 
 bool EngineHost::snapshotSetClip(int64_t handle, int rack, int scene, int64_t rev, int bars, int playMode, bool mute,
@@ -1863,17 +1947,22 @@ bool EngineHost::snapshotSetLane(int64_t handle, int rack, int scene, const std:
     return true;
 }
 
-bool EngineHost::snapshotCommit(int64_t handle) {
+bool EngineHost::snapshotCommit(int64_t handle, int deck) {
     auto *snap = fromHandle(handle);
     if (snap == nullptr) return false;
+    if (deck < 0 || deck >= kDeckCount) {
+        snapshotAbandon(handle);
+        return false;
+    }
     snap->finalize();
     Mount m;
     m.kind = Mount::Kind::Song;
+    m.deck = deck;
     m.object = snap;
     if (!mountWithRetry(m, deleteAs<seq::SongSnapshot>)) return false;
-    clipCache.clear();
+    clipCache[deck].clear();
     for (const auto &clip : snap->clips) {
-        if (clip) clipCache[clip->rev] = clip;
+        if (clip) clipCache[deck][clip->rev] = clip;
     }
     return true;
 }
@@ -2026,7 +2115,7 @@ std::shared_ptr<const audio::Reel::Source> EngineHost::sharedSource(const std::s
 }
 
 std::string EngineHost::loadReel(int rack, const std::string &spec) {
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
     // An empty spec arrives after an audio track is deleted, when the Bias is
     // already gone, so that's not an error.
     if (awaitMachine(sEngine, rack, "Bias") == nullptr) return spec.empty() ? "" : "that rack is not a Bias";
@@ -2061,7 +2150,7 @@ std::string EngineHost::loadReel(int rack, const std::string &spec) {
  * order they play. An empty spec stops listening.
  */
 std::string EngineHost::listenReel(int rack, const std::string &spec) {
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
     if (awaitMachine(sEngine, rack, "Bias") == nullptr) return spec.empty() ? "" : "that rack is not a Bias";
 
     std::unique_ptr<audio::Listen> listen;
@@ -2105,7 +2194,7 @@ std::string EngineHost::listenReel(int rack, const std::string &spec) {
 }
 
 int64_t EngineHost::listenPlayed(int rack) const {
-    if (rack < 0 || rack >= kRackCount) return -1;
+    if (rack < 0 || rack >= kEngineRacks) return -1;
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
     Machine *m = sEngine.racks[rack].currentMachine();
     if (m == nullptr || std::strcmp(m->typeName(), "Bias") != 0) return -1;
@@ -2248,7 +2337,7 @@ std::vector<float> EngineHost::lineUpTakes(const std::string &spec) {
 }
 
 void EngineHost::dropListening() {
-    for (int rack = 0; rack < kRackCount; ++rack) {
+    for (int rack = 0; rack < kEngineRacks; ++rack) {
         Machine *m = sEngine.racks[rack].currentMachine();
         if (m == nullptr || std::strcmp(m->typeName(), "Bias") != 0) continue;
         delete static_cast<audio::Listen *>(m->swapObject(1, nullptr));
@@ -2384,7 +2473,7 @@ std::unique_ptr<audio::Reel> EngineHost::parseReel(const std::string &spec, int6
 }
 
 std::string EngineHost::buildCloud(int rack, const float *spectrum01, int32_t count) {
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
     Machine *m = awaitMachine(sEngine, rack, "Cumulus");
     if (m == nullptr) return "that rack is not a Cumulus";
     machine::cumulus::CloudSpec built;
@@ -2413,7 +2502,7 @@ std::string EngineHost::buildCloud(int rack, const float *spectrum01, int32_t co
 }
 
 std::string EngineHost::loadTake(int rack, const std::string &path) {
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
     // Either of the machines that play a take with transients.
     const Machine *holder = awaitMachine(sEngine, rack, "Pollen");
     if (holder == nullptr) holder = awaitMachine(sEngine, rack, "Dice");
@@ -2484,7 +2573,7 @@ std::string mountUtterance(EngineHost &host, int rack, std::unique_ptr<audio::Ut
 } // namespace
 
 std::string EngineHost::loadUtterance(int rack, const std::string &path) {
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
     if (awaitMachine(sEngine, rack, "Molt") == nullptr) return "that rack is not a Molt";
     if (path.empty()) {
         Mount clear;
@@ -2516,7 +2605,7 @@ std::string EngineHost::loadUtterance(int rack, const std::string &path) {
 
 std::string EngineHost::loadBorrowFile(int rack, const std::string &path) {
     using machine::abacus::Spectra;
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
     if (awaitMachine(sEngine, rack, "Abacus") == nullptr) return "that rack is not an Abacus";
     Mount mount;
     mount.kind = Mount::Kind::Object;
@@ -2550,7 +2639,7 @@ std::string EngineHost::loadBorrowFile(int rack, const std::string &path) {
 }
 
 std::string EngineHost::loadVoice(int rack, int slot, const std::string &spec) {
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
     if (slot < 0 || slot > 1) return "no such voice slot";
     if (awaitMachine(sEngine, rack, "Diction") == nullptr) return "that rack is not a Diction";
     Mount mount;
@@ -2576,7 +2665,7 @@ std::string EngineHost::loadVoice(int rack, int slot, const std::string &spec) {
 
 std::string EngineHost::loadFormula(int rack, const std::string &formula, const std::string &arp,
                                     const std::string &duty, const std::string &vol) {
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
     if (awaitMachine(sEngine, rack, "Formulate") == nullptr) return "that rack is not a Formulate";
     std::string error;
     auto program = machine::formulate::compile(formula, arp, duty, vol, error);
@@ -2596,7 +2685,7 @@ std::string EngineHost::loadFormula(int rack, const std::string &formula, const 
 std::string EngineHost::loadEffectFormula(int rack, const std::string &unit, const std::string &formula) {
     const Unit u = unitFromName(unit);
     const bool track = trackInsertSlot(u) >= 0;
-    if (track && (rack < 0 || rack >= kRackCount)) return "no such rack";
+    if (track && (rack < 0 || rack >= kEngineRacks)) return "no such rack";
     auto expr = std::make_unique<machine::formulate::Expr>();
     std::string error;
     // Empty is allowed: the track passes untouched.
@@ -2606,6 +2695,7 @@ std::string EngineHost::loadEffectFormula(int rack, const std::string &unit, con
     Mount mount;
     mount.kind = Mount::Kind::EffectObject;
     mount.rack = track ? rack : 0;
+    mount.deck = deckOfRack(rack); // a send's, group's or master's is on the rack's deck
     mount.slot = static_cast<int32_t>(u);
     // Handed over before the mount: on failure the retry deletes it.
     mount.object = expr.release();
@@ -2620,11 +2710,13 @@ std::string EngineHost::loadImpulse(int rack, const std::string &unit, const std
                                     float decay01, float stretch01) {
     const Unit u = unitFromName(unit);
     const bool track = trackInsertSlot(u) >= 0;
-    if (track && (rack < 0 || rack >= kRackCount)) return "no such rack";
-    const auto key = std::make_pair(track ? rack : 0, static_cast<int>(u));
+    if (track && (rack < 0 || rack >= kEngineRacks)) return "no such rack";
+    // A song-level slot is keyed by its deck's first rack, which no track unit shares.
+    const auto key = std::make_pair(track ? rack : deckOfRack(rack) * kRackCount, static_cast<int>(u));
     Mount mount;
     mount.kind = Mount::Kind::EffectObject;
     mount.rack = key.first;
+    mount.deck = deckOfRack(rack);
     mount.slot = static_cast<int32_t>(u);
     mount.machineType = "Venue";
     mount.deleter = deleteAs<effect::VenueImpulse>;
@@ -2682,8 +2774,9 @@ std::string EngineHost::loadImpulse(int rack, const std::string &unit, const std
 std::string EngineHost::compCell(int rack, int64_t sceneId, int32_t frames, float bpm,
                                  const std::string &path, float &peakOut) {
     if (!running) return "engine not running";
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
-    if (sEngine.transport.isPlaying()) return "stop the transport first";
+    // Any deck's Bias: the comp plays the tape alone, without a scheduler.
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
+    for (int d = 0; d < kDeckCount; ++d) if (isPlaying(d)) return "stop the transport first";
     if (frames <= 0) return "that cell has no length";
     if (awaitMachine(sEngine, rack, "Bias") == nullptr) return "that rack is not a Bias";
     if (rendering.exchange(true)) return "already rendering";
@@ -2756,8 +2849,11 @@ std::string EngineHost::freezeClip(int rack, int64_t sceneId, const std::string 
     dsp::flushDenormals();
 
     if (!running) return "engine not running";
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
-    if (sEngine.transport.isPlaying()) return "stop the transport first";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
+    // Checked before the stream stops, so a song playing on another deck is never cut off.
+    for (int32_t d = 0; d < kDeckCount; ++d) {
+        if (deckTransport(d).isPlayingForUi() && d != rack / kRackCount) return "stop the other song first";
+    }
     if (rendering.exchange(true)) return "already rendering";
 
     struct Guard {
@@ -2777,135 +2873,19 @@ std::string EngineHost::freezeClip(int rack, int64_t sceneId, const std::string 
         ~Offline() { restart(); }
     } offline;
     sAudio.stop();
-    // A song or machine pushed just before this call can still be queued for
-    // the audio thread, so land it here, or the freeze would read the song
-    // before it.
-    sEngine.landMounts();
-
-    int32_t sceneIdx = -1;
-    int64_t ticks = 0;
-    float bpm = 0.0f;
-    {
-        const auto live = sEngine.readLive();
-        const seq::SongSnapshot *snap = sEngine.scheduler.snapshot();
-        if (snap == nullptr) return "no song";
-        sceneIdx = snap->indexOfScene(sceneId);
-        if (sceneIdx < 0) return "no such scene";
-        const seq::Clip *clip = snap->clipFor(rack, sceneIdx);
-        if (clip == nullptr) return "no clip there";
-        ticks = clip->lengthTicks();
-        if (ticks <= 0) return "that clip has no length";
-        if (sEngine.racks[rack].currentMachine() == nullptr) return "that track has no machine";
-        const seq::SceneInfo &scene = snap->scenes[static_cast<size_t>(sceneIdx)];
-        bpm = scene.bpmOverride > 0.0f ? scene.bpmOverride : sEngine.clock.songTempoRequested();
-    }
-    const double perTick = static_cast<double>(kSampleRate) * 60.0 / (static_cast<double>(bpm) * kPPQN);
-    const int64_t clipFrames = static_cast<int64_t>(std::llround(static_cast<double>(ticks) * perTick));
-    if (clipFrames <= 0) return "that clip is too short to render";
-    const int64_t tailFrames = static_cast<int64_t>(std::max(0.0f, tailSeconds) * kSampleRate);
-
-    const bool loopSongBefore = sEngine.transport.loopSong();
-    const bool loopSceneBefore = sEngine.transport.loopScene();
-    // This drives the scheduler through one scene by hand, so clip mode is
-    // turned off and restored afterwards.
-    const bool launcherBefore = sEngine.transport.launcherMode();
-    sEngine.transport.setLauncher(false);
-    sEngine.transport.setLoopSong(false);
-    sEngine.transport.setLoopScene(true); // stay in this scene for the whole render
-    sEngine.transport.requestStop();
-    float scratch[kBlockFrames * 2];
-    sEngine.renderBlock(nullptr, scratch);
     // Listening through a phrase plays instead of the song.
+    sEngine.landMounts();
     dropListening();
 
-    // Start clean, with nothing ringing from before.
-    //
-    // This resets by hand instead of through the panic flag, so everything a
-    // panic resets has to be done here too: the clip player's pass count and
-    // dice, the modifiers' step, and jumping every parameter to its value so
-    // nothing is still gliding. Without all of these a freeze isn't
-    // repeatable.
-    Rack &r = sEngine.racks[rack];
-    r.allNotesOff();
-    r.clipPlayer.reset();
-    if (Machine *m = r.currentMachine()) {
-        m->reset();
-        m->params().jumpAll();
-    }
-    for (int32_t sl = 0; sl < kEffectSlots; ++sl) {
-        if (Effect *e = r.currentEffect(sl)) {
-            e->reset();
-            e->params().jumpAll();
-            e->resetMod();
-        }
-    }
-    for (int32_t sl = 0; sl < kInputModSlots; ++sl) {
-        if (r.currentInputMod(sl) != nullptr) r.currentInputMod(sl)->reset();
-    }
-
-    std::vector<float> left, right;
-    left.reserve(static_cast<size_t>(clipFrames + tailFrames));
-    right.reserve(static_cast<size_t>(clipFrames + tailFrames));
-
-    // No MIDI to hardware while rendering (see MidiOutQueue). After the clean
-    // start, so held notes get their note-offs first.
-    sEngine.midiOut.hold(true);
-    r.tapDry = true;
-    sEngine.transport.requestPlay(sceneIdx);
-    for (int64_t done = 0; done < clipFrames;) {
-        sEngine.renderBlock(nullptr, scratch);
-        const int64_t n = std::min<int64_t>(kBlockFrames, clipFrames - done);
-        left.insert(left.end(), r.dryL, r.dryL + n);
-        right.insert(right.end(), r.dryR, r.dryR + n);
-        done += n;
-    }
-
-    // Then the ring-out. Stop the transport first, since the scene is looping
-    // and would otherwise just play the clip again. Stopping sends note-offs,
-    // so voices release and effects ring on.
-    //
-    // It runs until the sound is below -80 dB for three blocks in a row (so a
-    // gap between echoes doesn't end it early), up to the requested length.
-    sEngine.transport.requestStop();
-    constexpr float kSilence = 1.0e-4f; // -80 dB
-    constexpr int32_t kQuietBlocks = 3;
-    int32_t quiet = 0;
-    for (int64_t done = 0; done < tailFrames && quiet < kQuietBlocks;) {
-        sEngine.renderBlock(nullptr, scratch);
-        const int64_t n = std::min<int64_t>(kBlockFrames, tailFrames - done);
-        float loudest = 0.0f;
-        for (int64_t i = 0; i < n; ++i) {
-            loudest = std::max(loudest, std::max(std::fabs(r.dryL[i]), std::fabs(r.dryR[i])));
-        }
-        quiet = loudest < kSilence ? quiet + 1 : 0;
-        left.insert(left.end(), r.dryL, r.dryL + n);
-        right.insert(right.end(), r.dryR, r.dryR + n);
-        done += n;
-    }
-    // Drop the final quiet blocks, but always keep one, since a tail of 0
-    // frames marks an old-style freeze.
-    if (quiet >= kQuietBlocks) {
-        const size_t drop = static_cast<size_t>(kQuietBlocks - 1) * kBlockFrames;
-        if (left.size() >= drop + static_cast<size_t>(clipFrames) + kBlockFrames) {
-            left.resize(left.size() - drop);
-            right.resize(right.size() - drop);
-        }
-    }
-    const int64_t tailOutFrames = static_cast<int64_t>(left.size()) - clipFrames;
-    r.tapDry = false;
-
-    // Finish clean too, or reopening the stream plays a blip of whatever is
-    // still ringing. The render plays the whole scene (a sidechain can depend
-    // on another track), so every rack needs resetting, which the engine's
-    // panic does.
-    sEngine.panicFlag.store(true, std::memory_order_release);
-    sEngine.renderBlock(nullptr, scratch);
-    sEngine.midiOut.hold(false);
-
-    sEngine.transport.setLoopSong(loopSongBefore);
-    sEngine.transport.setLoopScene(loopSceneBefore);
-    sEngine.transport.setLauncher(launcherBefore);
+    Engine::FreezeRender render;
+    const std::string failed = sEngine.freezeRender(rack, sceneId, tailSeconds, render);
+    if (!failed.empty()) return failed;
     offline.restart();
+    const std::vector<float> &left = render.left, &right = render.right;
+    const int64_t clipFrames = render.clipFrames;
+    const int64_t ticks = render.ticks;
+    const float bpm = render.bpm;
+    const int64_t tailOutFrames = static_cast<int64_t>(left.size()) - clipFrames;
 
     // The tail is stored after the clip instead of mixed into its start. The
     // rack plays it with a second cursor, so the first pass has no tail, the
@@ -2945,7 +2925,7 @@ namespace {
 // clip to it. The clips are shared with the mounted sets, never copied.
 struct FrozenMirror {
     std::mutex lock;
-    std::vector<FrozenSet::Entry> racks[kRackCount];
+    std::vector<FrozenSet::Entry> racks[kEngineRacks];
 } sFrozenMirror;
 
 /** Reads one freeze as loadFrozenSet always has. Null with [error] set if it can't. */
@@ -2984,7 +2964,7 @@ std::string EngineHost::mountFrozenEntries(int rack, std::vector<FrozenSet::Entr
 std::string EngineHost::loadFrozenSet(int rack, const std::vector<std::pair<int64_t, std::string>> &clips,
                                       const std::vector<float> &bpms, const std::vector<int32_t> &ticks,
                                       const std::vector<int32_t> &tails) {
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
     std::vector<FrozenSet::Entry> entries;
     for (size_t i = 0; i < clips.size(); ++i) {
         std::string error;
@@ -2999,14 +2979,14 @@ std::string EngineHost::loadFrozenSet(int rack, const std::vector<std::pair<int6
 
 void EngineHost::clearFrozen() {
     std::lock_guard<std::mutex> hold(sFrozenMirror.lock);
-    for (int rack = 0; rack < kRackCount; ++rack) {
+    for (int rack = 0; rack < kEngineRacks; ++rack) {
         if (!sFrozenMirror.racks[rack].empty()) mountFrozenEntries(rack, {});
     }
 }
 
 std::string EngineHost::mountFrozen(int rack, int64_t sceneId, const std::string &path, float bpm, int32_t ticks,
                                     int32_t tail) {
-    if (rack < 0 || rack >= kRackCount) return "no such rack";
+    if (rack < 0 || rack >= kEngineRacks) return "no such rack";
     std::string error;
     auto fc = readFrozen(path, bpm, ticks, tail, error);
     if (!fc) return path + ": " + error;
@@ -3062,14 +3042,14 @@ int32_t EngineHost::rackCostUs(int32_t rack) const { return sEngine.rackCostUs(r
 int64_t EngineHost::lateCallbacks() const { return sAudio.getLateCallbacks(); }
 int64_t EngineHost::stalledCallbacks() const { return sAudio.getStalledCallbacks(); }
 int32_t EngineHost::callbackBudgetUs() const { return sAudio.callbackBudgetUs(); }
-float EngineHost::peakLevel() const { return sEngine.master.readPeak(); }
-void EngineHost::loudness(float *out4) { sEngine.master.readLoudness(out4); }
-float EngineHost::groupPeak(int group) { return sEngine.master.readGroupPeak(group); }
-void EngineHost::resetLoudness() { sEngine.master.resetLoudness(); }
+float EngineHost::peakLevel(int deck) const { return deck < 0 ? sEngine.readSetPeak() : deckMaster(deck).readPeak(); }
+void EngineHost::loudness(float *out4, int deck) { deckMaster(deck).readLoudness(out4); }
+float EngineHost::groupPeak(int group, int deck) { return deckMaster(deck).readGroupPeak(group); }
+void EngineHost::resetLoudness(int deck) { deckMaster(deck).resetLoudness(); }
 float EngineHost::rackPeak(int rack) const {
-    return (rack >= 0 && rack < kRackCount) ? sEngine.racks[rack].readPeak() : 0.0f;
+    return (rack >= 0 && rack < kEngineRacks) ? sEngine.racks[rack].readPeak() : 0.0f;
 }
-float EngineHost::masterFade() const { return sEngine.master.currentFade(); }
+float EngineHost::masterFade(int deck) const { return deckMaster(deck).currentFade(); }
 bool EngineHost::startInput(int32_t deviceId) { return sAudio.startInput(deviceId); }
 bool EngineHost::stopInput() {
     sAudio.stopInput();
@@ -3090,8 +3070,10 @@ bool EngineHost::captureDeaf() const { return sEngine.capture.deaf(); }
 float EngineHost::inputPeak() { return sAudio.readInputPeak(); }
 void EngineHost::setInputGain(float gain) { sEngine.inputGain.store(gain, std::memory_order_relaxed); }
 void EngineHost::setMonitorLevel(float level) { sEngine.monitorLevel.store(level, std::memory_order_relaxed); }
-void EngineHost::setSwingUnit(int32_t unit) {
-    sEngine.swingPair.store(unit == 1 ? seq::Swing::kEighths : seq::Swing::kSixteenths, std::memory_order_relaxed);
+void EngineHost::setSwingUnit(int32_t unit, int deck) {
+    if (deck < 0 || deck >= kDeckCount) return;
+    sEngine.decks[deck].swingPair.store(unit == 1 ? seq::Swing::kEighths : seq::Swing::kSixteenths,
+                                        std::memory_order_relaxed);
 }
 void EngineHost::setTunerOn(bool on) { sEngine.tuner.setEnabled(on); }
 float EngineHost::tunerHz() {
@@ -3115,7 +3097,8 @@ void EngineHost::stopCapture() { sEngine.capture.stop(); }
 
 void EngineHost::armCapture(int rack) {
     sEngine.marks.reset();
-    sEngine.armedRack.store(rack >= 0 && rack < kRackCount ? rack : Engine::kNoRack,
+    // A track of either song, as an engine rack.
+    sEngine.armedRack.store(rack >= 0 && rack < kEngineRacks ? rack : Engine::kNoRack,
                             std::memory_order_relaxed);
 }
 
@@ -3139,6 +3122,18 @@ float EngineHost::capturedSeconds() const {
 int64_t EngineHost::capturedFrames() const { return sEngine.capture.frames(); }
 float EngineHost::capturedPeak() const { return sEngine.capture.peak(); }
 bool EngineHost::captureOverflowed() const { return sEngine.capture.overflowed(); }
+
+std::string EngineHost::startSetRecording(const std::string &path) {
+    if (sEngine.setRecorder.armed()) return "already recording";
+    std::string error;
+    if (!sEngine.setRecorder.start(path, kSampleRate, Capture::FromMaster, error)) return error;
+    return "";
+}
+void EngineHost::stopSetRecording() { sEngine.setRecorder.stop(); }
+bool EngineHost::setRecording() const { return sEngine.setRecorder.armed(); }
+int64_t EngineHost::setRecordedFrames() const { return sEngine.setRecorder.pushed(); }
+float EngineHost::setRecordedPeak() const { return sEngine.setRecorder.peak(); }
+bool EngineHost::setRecordingGap() const { return sEngine.setRecorder.overflowed(); }
 
 namespace {
 // How long each pass is left to ring out after its sweep, seconds.
@@ -3285,10 +3280,10 @@ int64_t EngineHost::countInRemaining() const { return sEngine.transport.countInR
 int64_t EngineHost::elapsedMs() const { return sEngine.transport.elapsedMs(); }
 
 uint32_t EngineHost::notesOn(int rack) const {
-    return (rack >= 0 && rack < kRackCount) ? sEngine.racks[rack].clipPlayer.notesOn() : 0;
+    return (rack >= 0 && rack < kEngineRacks) ? sEngine.racks[rack].clipPlayer.notesOn() : 0;
 }
 float EngineHost::debugParam(int rack, const std::string &name) const {
-    if (rack < 0 || rack >= kRackCount) return -1.0f;
+    if (rack < 0 || rack >= kEngineRacks) return -1.0f;
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
     Machine *m = sEngine.racks[rack].currentMachine();
     if (m == nullptr) return -2.0f;
@@ -3297,7 +3292,7 @@ float EngineHost::debugParam(int rack, const std::string &name) const {
 }
 
 float EngineHost::paramNormalized(int rack, const std::string &unit, const std::string &name) const {
-    if (rack < 0 || rack >= kRackCount) return -1.0f;
+    if (rack < 0 || rack >= kEngineRacks) return -1.0f;
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
     const Unit u = unitFromName(unit);
     const bool isFx = trackInsertSlot(u) >= 0;
@@ -3323,65 +3318,71 @@ float EngineHost::paramNormalized(int rack, const std::string &unit, const std::
     if (u == Unit::Channel) return sEngine.racks[rack].channelNormalized(index);
     // The slots that aren't a track's: sends, the master's and groups' inserts, the input's.
     Effect *fx = nullptr;
-    if (u == Unit::Send1 || u == Unit::Send2) fx = sEngine.master.send(u == Unit::Send1 ? 0 : 1);
-    else if (u == Unit::MasterFx1 || u == Unit::MasterFx2) fx = sEngine.master.insert(u == Unit::MasterFx1 ? 0 : 1);
+    MasterBus &master = sEngine.decks[deckOfRack(rack)].master;
+    if (u == Unit::Send1 || u == Unit::Send2) fx = master.send(u == Unit::Send1 ? 0 : 1);
+    else if (u == Unit::MasterFx1 || u == Unit::MasterFx2) fx = master.insert(u == Unit::MasterFx1 ? 0 : 1);
     else if (u == Unit::Input1 || u == Unit::Input2) fx = sEngine.inputFx[u == Unit::Input1 ? 0 : 1];
     else if (u >= Unit::Group1Fx1 && u <= Unit::Group4Fx2) {
         const int k = static_cast<int>(u) - static_cast<int>(Unit::Group1Fx1);
-        fx = sEngine.master.groupInsert(k / kGroupInsertSlots, k % kGroupInsertSlots);
+        fx = master.groupInsert(k / kGroupInsertSlots, k % kGroupInsertSlots);
     }
     return fx != nullptr ? fx->normalizedAt(index) : -1.0f;
 }
 
 const char *EngineHost::mountedModifier(int rack, int slot) const {
-    return (rack >= 0 && rack < kRackCount && slot >= 0 && slot < kInputModSlots) ? mountedModifierType[rack][slot].c_str() : "";
+    return (rack >= 0 && rack < kEngineRacks && slot >= 0 && slot < kInputModSlots) ? mountedModifierType[rack][slot].c_str() : "";
 }
-const char *EngineHost::mountedSend(int slot) const {
-    return (slot >= 0 && slot < kSendSlots) ? mountedSendType[slot].c_str() : "";
+const char *EngineHost::mountedSend(int slot, int deck) const {
+    return (slot >= 0 && slot < kSendSlots && deck >= 0 && deck < kDeckCount) ? mountedSendType[deck][slot].c_str() : "";
 }
-const char *EngineHost::mountedMasterInsert(int slot) const {
-    return (slot >= 0 && slot < kMasterInsertSlots) ? mountedMasterInsertType[slot].c_str() : "";
+const char *EngineHost::mountedMasterInsert(int slot, int deck) const {
+    return (slot >= 0 && slot < kMasterInsertSlots && deck >= 0 && deck < kDeckCount)
+               ? mountedMasterInsertType[deck][slot].c_str()
+               : "";
 }
-const char *EngineHost::mountedGroupInsert(int group, int slot) const {
-    return (group >= 0 && group < kGroupSlots && slot >= 0 && slot < kGroupInsertSlots)
-               ? mountedGroupInsertType[group][slot].c_str()
+const char *EngineHost::mountedGroupInsert(int group, int slot, int deck) const {
+    return (group >= 0 && group < kGroupSlots && slot >= 0 && slot < kGroupInsertSlots && deck >= 0 && deck < kDeckCount)
+               ? mountedGroupInsertType[deck][group][slot].c_str()
                : "";
 }
 
-float EngineHost::sendParamNormalized(int slot, const std::string &name) const {
-    if (slot < 0 || slot >= kSendSlots) return -1.0f;
+float EngineHost::sendParamNormalized(int slot, const std::string &name, int deck) const {
+    if (slot < 0 || slot >= kSendSlots || deck < 0 || deck >= kDeckCount) return -1.0f;
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
-    const int index = paramIndex(mountedSendType[slot], slot == 0 ? "send1" : "send2", name);
+    const int index = paramIndex(mountedSendType[deck][slot], slot == 0 ? "send1" : "send2", name, deck);
     if (index == -1) return -1.0f;
-    Effect *fx = sEngine.master.send(slot);
+    Effect *fx = sEngine.decks[deck].master.send(slot);
     if (fx == nullptr) return -1.0f;
     return fx->normalizedAt(index);
 }
 
-float EngineHost::masterParamNormalized(const std::string &name) const {
+float EngineHost::masterParamNormalized(const std::string &name, int deck) const {
+    if (deck < 0 || deck >= kDeckCount) return -1.0f;
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
-    const int index = sEngine.master.params().indexOf(name.c_str());
-    return index < 0 ? -1.0f : sEngine.master.params().normalized(index);
+    MasterBus &master = sEngine.decks[deck].master;
+    const int index = master.params().indexOf(name.c_str());
+    return index < 0 ? -1.0f : master.params().normalized(index);
 }
 
-float EngineHost::masterInsertParamNormalized(int slot, const std::string &name) const {
-    if (slot < 0 || slot >= kMasterInsertSlots) return -1.0f;
+float EngineHost::masterInsertParamNormalized(int slot, const std::string &name, int deck) const {
+    if (slot < 0 || slot >= kMasterInsertSlots || deck < 0 || deck >= kDeckCount) return -1.0f;
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
-    const int index = paramIndex(mountedMasterInsertType[slot], slot == 0 ? "master1" : "master2", name);
+    const int index = paramIndex(mountedMasterInsertType[deck][slot], slot == 0 ? "master1" : "master2", name, deck);
     if (index == -1) return -1.0f;
-    Effect *fx = sEngine.master.insert(slot);
+    Effect *fx = sEngine.decks[deck].master.insert(slot);
     if (fx == nullptr) return -1.0f;
     return fx->normalizedAt(index);
 }
 
-bool EngineHost::loopSong() const { return sEngine.transport.loopSong(); }
+bool EngineHost::loopSong(int deck) const { return deckTransport(deck).loopSong(); }
 
-int32_t EngineHost::swingUnit() const {
-    return sEngine.swingPair.load(std::memory_order_relaxed) == seq::Swing::kEighths ? 1 : 0;
+int32_t EngineHost::swingUnit(int deck) const {
+    if (deck < 0 || deck >= kDeckCount) return 0;
+    return sEngine.decks[deck].swingPair.load(std::memory_order_relaxed) == seq::Swing::kEighths ? 1 : 0;
 }
 
 int64_t EngineHost::bytesHeld(int rack) const {
-    if (rack < 0 || rack >= kRackCount) return 0;
+    if (rack < 0 || rack >= kEngineRacks) return 0;
     const auto live = sEngine.readLive(); // it may be being replaced (see Retirer::ReadGuard)
     const Rack &r = sEngine.racks[rack];
     const Machine *m = r.currentMachine();
@@ -3389,7 +3390,7 @@ int64_t EngineHost::bytesHeld(int rack) const {
 }
 
 uint32_t EngineHost::notesOff(int rack) const {
-    return (rack >= 0 && rack < kRackCount) ? sEngine.racks[rack].clipPlayer.notesOff() : 0;
+    return (rack >= 0 && rack < kEngineRacks) ? sEngine.racks[rack].clipPlayer.notesOff() : 0;
 }
 
 } // namespace acidulous

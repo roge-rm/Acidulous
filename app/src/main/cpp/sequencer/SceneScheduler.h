@@ -29,7 +29,91 @@ namespace acidulous::seq {
 class SceneScheduler {
   public:
     /** Sixteenths or eighths: which notes the swing moves. Song-wide. */
+    /**
+     * Whether this scheduler sets the shared clock's tempo. With two decks
+     * only one leads; the other plays at whatever tempo the clock has. The
+     * engine sets it on the audio thread.
+     */
+    void setTempoLead(bool lead) { tempoLead = lead; }
+    bool leadsTempo() const { return tempoLead && !(transport != nullptr && transport->externalSync()); }
     void setSwingPair(int64_t pair) { swingPair = pair >= 2 ? pair : Swing::kSixteenths; }
+    /** Where this deck's song tempo comes from, or null for the clock's own request. Any thread writes it. */
+    void setTempoSource(const std::atomic<float> *source) { tempoSource = source; }
+    /** The song tempo the UI asked for, before a scene overrides it. */
+    float songTempo() const {
+        return tempoSource != nullptr ? tempoSource->load(std::memory_order_relaxed) : clock->songTempoRequested();
+    }
+    /** The tempo the playing scene asks for: its own, or the song's. */
+    float sceneTempo() const {
+        if (snap == nullptr || snap->scenes.empty()) return songTempo();
+        const SceneInfo &sc = snap->scenes[std::min<int32_t>(sceneIdx, static_cast<int32_t>(snap->scenes.size()) - 1)];
+        return sc.bpmOverride > 0.0f ? sc.bpmOverride : songTempo();
+    }
+    /**
+     * Another deck starts when this song ends, so the song ends there even
+     * with loop song on. The engine sets it each block.
+     */
+    void setEndForFollow(bool on) { endForFollow = on; }
+    /**
+     * Another deck jumps in when this song's playing scene ends, so the song
+     * ends there, whatever is looped or queued. The engine sets it each block.
+     */
+    void setEndAtScene(bool on) { endAtScene = on; }
+
+    /**
+     * The clock tick the song will end at if it plays on from here, or -1 if
+     * that isn't known: clip mode, a looped scene or a queued scene. A stop
+     * at the end of the scene ends it there. Before process() runs the block.
+     */
+    int64_t songEndTick() const {
+        if (snap == nullptr || snap->scenes.empty() || launcherActive() || returnPending || transport == nullptr) return -1;
+        if (transport->loopScene() || transport->queuedSceneIndex() >= 0) return -1;
+        const auto count = static_cast<int32_t>(snap->scenes.size());
+        if (sceneIdx < 0 || sceneIdx >= count) return -1;
+        const SceneInfo &sc = snap->scenes[sceneIdx];
+        int64_t end = iterationOrigin + std::max<int64_t>(1, sc.iterationTicks()) * std::max(1, sc.repeat - repeatIdx);
+        if (transport->stopAtEndArmed()) return end;
+        for (int32_t i = sceneIdx + 1; i < count; ++i) {
+            end += std::max<int64_t>(1, snap->scenes[i].iterationTicks()) * std::max(1, snap->scenes[i].repeat);
+        }
+        return end;
+    }
+
+    /** The clock tick the playing scene's last repeat ends at, or -1 if that isn't known: clip mode or nothing playing. */
+    int64_t sceneEndTick() const {
+        if (snap == nullptr || snap->scenes.empty() || launcherActive() || returnPending) return -1;
+        if (sceneIdx < 0 || sceneIdx >= static_cast<int32_t>(snap->scenes.size())) return -1;
+        const SceneInfo &sc = snap->scenes[sceneIdx];
+        return iterationOrigin + std::max<int64_t>(1, sc.iterationTicks()) * std::max(1, sc.repeat - repeatIdx);
+    }
+
+    /** The playing scene's bar length. */
+    int64_t sceneBarTicks() const {
+        if (snap == nullptr || sceneIdx < 0 || sceneIdx >= static_cast<int32_t>(snap->scenes.size())) return songTicksPerBar();
+        return snap->scenes[sceneIdx].ticksPerBar;
+    }
+
+    /** The length of the bar [songEndTick] ends: the playing scene's with a stop at its end, else the last scene's. */
+    int64_t endBarTicks() const {
+        if (snap == nullptr || snap->scenes.empty()) return songTicksPerBar();
+        if (transport != nullptr && transport->stopAtEndArmed() && sceneIdx >= 0 &&
+            sceneIdx < static_cast<int32_t>(snap->scenes.size())) {
+            return snap->scenes[sceneIdx].ticksPerBar;
+        }
+        return snap->scenes.back().ticksPerBar;
+    }
+
+    /**
+     * Starts scene [scene] with its origin at clock tick [origin], which
+     * may be inside the block about to run or before it. process() from the
+     * later of the two then plays from exactly there.
+     */
+    void startAt(int64_t origin, int32_t scene = 0) {
+        start(scene);
+        if (snap == nullptr || snap->scenes.empty() || launcherActive()) return;
+        iterationOrigin = origin;
+        lastTickInIteration = 0;
+    }
 
     void bind(Rack *racks, int32_t rackCount, TickClock *clock, Transport *transport) {
         this->racks = racks;
@@ -180,8 +264,8 @@ class SceneScheduler {
         const SceneInfo &sc = snap->scenes[sceneIdx];
         // Keep the tempo. Use the scene's own override rather than clock->bpm(),
         // which may be part way through a ramp.
-        launcherTempo = sc.bpmOverride > 0.0f ? sc.bpmOverride : clock->songTempoRequested();
-        launcherTempoFrom = clock->songTempoRequested();
+        launcherTempo = sc.bpmOverride > 0.0f ? sc.bpmOverride : songTempo();
+        launcherTempoFrom = songTempo();
         const int64_t id = sc.id;
         for (int32_t r = 0; r < rackCount; ++r) {
             if (snap->clipFor(r, sceneIdx) == nullptr) {
@@ -299,10 +383,10 @@ class SceneScheduler {
 
     // While stopped the song tempo from the UI applies directly.
     void applyIdleTempo() {
-        if (transport != nullptr && transport->externalSync()) {
+        if (!leadsTempo()) {
             return; // something else controls the tempo
         }
-        const float want = clock->songTempoRequested();
+        const float want = songTempo();
         if (!clock->isRamping() && want != clock->bpm()) {
             clock->setTempo(want);
         }
@@ -378,6 +462,10 @@ class SceneScheduler {
                     // A scene that plays again (looped, or the only one) starts at its
                     // own tempo, not where its ramp ended.
                     rampHeld = false;
+                    if (endAtScene) {
+                        lastTickInIteration = 0;
+                        return false;
+                    }
                     // Anything queued from the UI lands at this boundary: a waiting
                     // scene or an armed finish.
                     const int32_t queued = transport->takeQueuedScene();
@@ -392,7 +480,7 @@ class SceneScheduler {
                     if (!transport->loopScene()) {
                         int32_t next = sceneIdx + 1;
                         if (next >= static_cast<int32_t>(snap->scenes.size())) {
-                            if (!transport->loopSong()) {
+                            if (!transport->loopSong() || endForFollow) {
                                 sceneIdx = 0; // next Play starts from the top
                                 lastTickInIteration = 0;
                                 return false;
@@ -563,8 +651,8 @@ class SceneScheduler {
         // tempo. That tempo is latched when the launcher adopts the scene, so
         // the tempo doesn't jump in the middle of a bar, and held until the
         // player changes it.
-        if (!clock->isRamping() && !(transport != nullptr && transport->externalSync())) {
-            const float song = clock->songTempoRequested();
+        if (!clock->isRamping() && leadsTempo()) {
+            const float song = songTempo();
             // Once the song tempo differs from when the latch was taken, the
             // player has changed it, so drop the latch.
             if (launcherTempo > 0.0f && song != launcherTempoFrom) {
@@ -579,6 +667,10 @@ class SceneScheduler {
 
         if (transport->takeStopAll()) {
             launcher.requestStopAll(blockStart);
+        }
+        if (const int32_t drop = transport->takeDrop(); drop != 0) {
+            if (drop == Transport::kDropLoop) launcher.requestStopAtCycleEnds(blockStart);
+            else launcher.requestStopAt(launcher.nextLine(blockStart, songTicksPerBar()));
         }
         // A scene launch before single taps, so a tap after it still wins.
         if (const int64_t scene = transport->takeLaunchedScene(); scene != 0) {
@@ -688,7 +780,7 @@ class SceneScheduler {
      */
     void startRamp(const SceneInfo &sc, int64_t iterEnd, int64_t segEnd) {
         if (rampHeld || sc.rampToBpm <= 0.0f || sc.rampBars <= 0 || repeatIdx != sc.repeat - 1) return;
-        if (transport != nullptr && transport->externalSync()) return;
+        if (!leadsTempo()) return;
         const int64_t length = std::min<int64_t>(sc.iterationTicks(), static_cast<int64_t>(sc.rampBars) * sc.ticksPerBar);
         if (segEnd <= iterEnd - length) return;
         rampHeld = true;
@@ -701,10 +793,10 @@ class SceneScheduler {
         repeatIdx = 0;
         pointClipPlayers();
         const SceneInfo &sc = snap->scenes[idx];
-        if (transport != nullptr && transport->externalSync()) {
+        if (!leadsTempo()) {
             return; // something else controls the tempo
         }
-        const float want = sc.bpmOverride > 0.0f ? sc.bpmOverride : clock->songTempoRequested();
+        const float want = sc.bpmOverride > 0.0f ? sc.bpmOverride : songTempo();
         if (allowSmooth && sc.smooth && want != clock->bpm()) {
             clock->rampTempo(want, sc.ticksPerBar); // over the first bar of the new scene
         } else {
@@ -717,7 +809,7 @@ class SceneScheduler {
         // Four places set the tempo every block: here, applyIdleTempo, the
         // launcher and enterScene. Each must skip when synced to an external
         // clock, or it overwrites the follower every block.
-        if (transport != nullptr && transport->externalSync()) {
+        if (!leadsTempo()) {
             return;
         }
         if (clock->isRamping()) {
@@ -725,7 +817,7 @@ class SceneScheduler {
         }
         const SceneInfo &sc = snap->scenes[sceneIdx];
         const float want = rampHeld ? sc.rampToBpm
-            : sc.bpmOverride > 0.0f ? sc.bpmOverride : clock->songTempoRequested();
+            : sc.bpmOverride > 0.0f ? sc.bpmOverride : songTempo();
         if (want != clock->bpm()) {
             clock->setTempo(want);
         }
@@ -805,6 +897,10 @@ class SceneScheduler {
     bool rampHeld = false;
     int64_t swingPair = Swing::kSixteenths;
     int64_t lastTickInIteration = 0;
+    bool tempoLead = true;
+    bool endForFollow = false;
+    bool endAtScene = false;
+    const std::atomic<float> *tempoSource = nullptr;
 };
 
 } // namespace acidulous::seq

@@ -11,6 +11,8 @@
     <!-- A bundle switch: the frozen clips' audio goes in the zip. -->
     <string name="export_frozen">audio figé</string>
     <string name="export_what">quoi</string>
+    <string name="export_song_file">fichier du morceau</string>
+    <string name="export_share_song">partager</string>
     <string name="export_what_song">morceau</string>
     <string name="export_what_scene">cette scène</string>
     <string name="export_what_stems">par piste</string>

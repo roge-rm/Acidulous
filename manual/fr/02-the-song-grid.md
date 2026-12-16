@@ -23,7 +23,7 @@ en-tête, puis la scène suivante commence.
   Touchez-le pour voir plutôt le temps qui reste, ou le temps depuis que vous
   avez appuyé sur jouer, et touchez encore pour revenir.
 - Si quelque chose continue de sonner, maintenez jouer pour couper chaque note,
-  écho et queue. **Couper tout le son** dans **fichier** et **Panique** dans À propos… font la même chose.
+  écho et queue. **Ctrl+.** ou **Alt+P** au clavier et **Panique** dans À propos, à la fin de l’aide, font la même chose.
 - La lecture s’arrête d’elle-même quand un appel entre, qu’une autre appli se
   met à jouer ou qu’on débranche les écouteurs.
 - Si Acidulous se ferme sans prévenir, il le dit à la prochaine ouverture et
@@ -99,6 +99,93 @@ Dans le lanceur, une case vide est un looper.
 
 Le résultat est un clip normal. Touchez-le deux fois pour le modifier.
 
+### Deux morceaux
+
+Mettez un morceau en suivant avec **Morceau suivant…** dans **fichier**, ou
+**+ suivant** après la dernière scène, et la grille le montre avec un
+séparateur entre les deux morceaux, en arrangeur comme en lanceur. Écran en
+hauteur, les deux morceaux sont l’un au-dessus de l’autre et chacun défile
+seul; en largeur, ils sont côte à côte. **deux morceaux** dans les réglages
+choisit une seule façon.
+
+Comme les platines d’une table de mixage DJ, il y a deux places, A (en haut ou
+à gauche) et B (en bas ou à droite), et un morceau garde sa place jusqu’à ce
+qu’il soit retiré. Quand un morceau passe au suivant, rien ne bouge : le
+titre, le tempo et la ligne allumée passent au nouveau morceau là où il est.
+Le morceau suivant va dans la place libre, alors les morceaux alternent.
+Quand un morceau est retiré, sa place reste en bande fine
+**+ morceau suivant** pendant 4 mesures, puis se ferme et l’autre morceau
+remplit l’écran. Dès lors il est A, alors le prochain morceau mis en suivant
+arrive en dessous ou à sa droite. Dans une liste, le morceau suivant se charge
+directement à la place libérée.
+
+- Chaque morceau a ses noms de pistes, ses en-têtes de scènes et ses clips.
+  En lanceur, ils se lancent sur leur propre morceau, et un en-tête de scène
+  n’arrête que les autres pistes de son morceau.
+- En arrangeur, touchez un en-tête de scène du deuxième morceau pour passer à
+  lui à partir de là. Le morceau ouvert finit la scène qu’il joue et le
+  deuxième arrive à la scène touchée, direct, après un blanc ou en
+  chevauchement selon **Enchaînement…**, à son propre tempo tout de suite.
+  Avec un glissement choisi là, **tempo depuis une scène touchée** peut
+  glisser jusqu’à lui à la place. Touchez la scène encore avant la fin du
+  morceau ouvert pour annuler, ou une autre de ses scènes pour partir de là.
+- Lancer quoi que ce soit sur le deuxième morceau le démarre en mesure avec
+  le premier, sans arrêter le morceau ouvert.
+- **q :** est le même pour les deux, alors leurs lancements tombent sur la
+  même ligne. Stop arrête les deux.
+- Le séparateur montre le nom, le tempo et la tonalité du deuxième morceau.
+  Touchez-le pour **Passer le tempo**, qui donne le tempo au deuxième
+  morceau, **Sauver les changements**, **Retirer** et **Enregistrer le set**.
+  À la verticale, la bande entre les morceaux nomme le morceau en dessous,
+  qui peut être le morceau ouvert.
+- Le morceau touché en dernier a une ligne de son côté du séparateur.
+  Annuler, sauver, renommer, les fenêtres de piste, de scène et de clip,
+  figer, boucler, armer une bande, enregistrer, exporter et le MIDI par canal
+  agissent sur ce morceau. L’éditeur de clip est celui du morceau ouvert.
+- Pour figer ou exporter un morceau, l’autre doit être arrêté.
+- Quand les deux jouent, le vumètre principal montre la sortie des deux, après
+  le crossfader.
+- Le crossfader au-dessus de la barre du bas mélange les deux, A à gauche et
+  B à droite, chaque bout portant le nom du morceau à cette place. Un
+  enchaînement ne le bouge pas. Glissez sa poignée, et touchez-la deux fois pour la
+  centrer. Au milieu, les deux sont à plein niveau. Il est aussi dans le
+  mixage, avec un fader par morceau, et sur **direct**, et on peut l’affecter
+  à un contrôleur MIDI. Quand un morceau est retiré et que l’autre prend la
+  place A, un fader affecté ne fait rien tant que vous ne l’avez pas passé
+  là où est le crossfader, pour que le niveau ne saute pas.
+- **Lâcher** dans le menu du séparateur termine l’un ou l’autre morceau :
+  choisissez **À la prochaine ligne** ou **À la fin de la boucle**. Ses clips
+  s’arrêtent là, leurs queues résonnent et il est retiré, avec la question de
+  sauver s’il a changé. Si vous lâchez le morceau ouvert, l’autre devient le
+  morceau ouvert, avec le tempo et le métronome, et le son ne saute pas. Un
+  morceau mis en suivant entre-temps se charge à sa place une fois l’autre parti.
+
+### Les listes
+
+Une liste est une suite de morceaux à jouer l’un dans l’autre. Ouvrez
+**Listes…** dans **fichier**, puis **Nouvelle**, et ajoutez des morceaux avec
+**+ morceau**.
+
+- Chaque morceau après le premier dit comment il arrive : direct, après un
+  blanc ou en chevauchement, comment le tempo passe au sien, et une
+  transposition pour ses pistes (les batteries restent comme elles sont).
+  Touchez cette ligne pour la changer.
+- **↑** et **↓** déplacent un morceau, **✕** le retire de la liste. Les
+  morceaux ne sont pas copiés : un morceau renommé l’est aussi dans vos
+  listes, et un morceau supprimé est marqué introuvable et sauté quand vient
+  son tour.
+- **Jouer la liste** ouvre le premier morceau et met le deuxième en suivant.
+  Chaque fois qu’un morceau prend le relais, le suivant se met en suivant.
+  L’étiquette en haut affiche **3/9 suivant :** et le nom du morceau suivant.
+- Pendant qu’elle joue, vous pouvez changer tout ce qui vient après le
+  morceau ouvert. Le morceau ouvert est en surbrillance et ceux déjà joués
+  sont estompés.
+- Si vous mettez un autre morceau en suivant à la main, on vous demande s’il
+  prend la place du prochain morceau de la liste (**Sauter**) ou s’il passe
+  avant lui (**Jouer … après**).
+- **Arrêter la liste**, dans la liste ou dans le menu de l’étiquette, quitte
+  la liste. Ouvrir un autre morceau aussi. Ce qui est en suivant y reste.
+
 ## Le zoom
 
 Glissez à deux doigts pour vous déplacer dans la grille et pincez pour
@@ -145,6 +232,10 @@ comme le ferait la machine en direct.
 
 Si une scène fait une rampe vers un nouveau tempo, ses clips figés sont étirés
 dans le temps le long de la rampe sans changer de hauteur.
+
+La transposition d’une liste déplace aussi les clips figés, jusqu’à une octave
+vers le haut ou le bas, sans changer leur rythme. Au-delà d’une octave, le clip
+joue sa machine.
 
 Changer la machine, un des effets, le tempo ou les notes et couloirs du clip
 rend un figé périmé : le clip reçoit une marque et joue sa machine. Défigez-le

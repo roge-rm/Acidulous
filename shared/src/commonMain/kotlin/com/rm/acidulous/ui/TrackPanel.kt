@@ -12,7 +12,8 @@ import com.rm.acidulous.model.withSetting
 import com.rm.acidulous.util.format
 
 /**
- * What a machine panel asks of the app around it, by track index: patches,
+ * What a machine panel asks of the app around it, by app rack (a track of
+ * the song in [LocalSongDeck], see SongDeck.rack): patches,
  * imports and the windows and screens it opens. Built once by App and used by
  * the editor and the second screen alike.
  */
@@ -82,33 +83,35 @@ fun TrackMachinePanel(
     modifier: Modifier = Modifier,
 ) {
     var octave by AppState.octave(track.id)
+    // The actions name the app rack, so the app finds the song the track is in.
+    val rack = songDeck().rack(trackIndex)
     MachinePanel(
-        track, trackIndex, editor, { actions.patchNames(trackIndex) },
+        track, trackIndex, editor, { actions.patchNames(rack) },
         // A patch knows the notes it's for. Loading one moves the
         // keyboard's bottom C to the bottom of its range so the first key
         // pressed is a note the instrument has. Saving one keeps where the
         // keyboard was.
-        onSavePatch = { name, effects -> actions.savePatch(trackIndex, name, 12 * (octave + 1), 12 * (octave + 3), effects) },
+        onSavePatch = { name, effects -> actions.savePatch(rack, name, 12 * (octave + 1), 12 * (octave + 3), effects) },
         onLoadPatch = { name ->
-            actions.loadPatch(trackIndex, name)?.also { p ->
+            actions.loadPatch(rack, name)?.also { p ->
                 // The keyboard follows the patch, the roll doesn't. The
                 // roll is where you were looking at your own music, and
                 // auditioning patches shouldn't scroll it.
                 if (p.low >= 0) octave = (p.low / 12 - 1).coerceIn(0, 8)
             }
         },
-        factoryPatchNames = { actions.factoryPatches(trackIndex) },
-        userPatchNames = { actions.userPatchNames(trackIndex) },
-        onDeletePatch = { actions.deletePatch(trackIndex, it) },
-        onImportSoundFont = { actions.importSoundFont(trackIndex) },
-        onPickPreset = { actions.pickPreset(trackIndex) },
-        onImportZoneSamples = { actions.importZoneSamples(trackIndex) },
+        factoryPatchNames = { actions.factoryPatches(rack) },
+        userPatchNames = { actions.userPatchNames(rack) },
+        onDeletePatch = { actions.deletePatch(rack, it) },
+        onImportSoundFont = { actions.importSoundFont(rack) },
+        onPickPreset = { actions.pickPreset(rack) },
+        onImportZoneSamples = { actions.importZoneSamples(rack) },
         selectedPad = selectedPad,
-        onImportSample = { pad -> actions.importSample(trackIndex, pad) },
-        onImportKit = { pad -> actions.importKit(trackIndex, pad) },
-        onImportSlice = { actions.importSlice(trackIndex) },
-        onOpenSample = { pad -> actions.openSample(trackIndex, pad) },
-        onImportOneSample = { actions.importOneSample(trackIndex) },
+        onImportSample = { pad -> actions.importSample(rack, pad) },
+        onImportKit = { pad -> actions.importKit(rack, pad) },
+        onImportSlice = { actions.importSlice(rack) },
+        onOpenSample = { pad -> actions.openSample(rack, pad) },
+        onImportOneSample = { actions.importOneSample(rack) },
         onClearSample = { pad -> editor.edit(trackIndex) { t -> t.withSetting("p%02d_sample".format(pad), null) } },
         // The whole kit in one edit, so clearing it is one undo and a
         // half-cleared kit can't be autosaved. Only the settings here, the
@@ -123,7 +126,7 @@ fun TrackMachinePanel(
         onAssignSample = { pad, rel ->
             editor.edit(trackIndex) { t -> t.withSetting("p%02d_sample".format(pad), rel) }
         },
-        onOpenPatch = { actions.openPatch(trackIndex, sceneId) },
+        onOpenPatch = { actions.openPatch(rack, sceneId) },
         sceneId = sceneId,
         bar = bar, body = body, vertical = vertical,
         barInRow = barInRow,

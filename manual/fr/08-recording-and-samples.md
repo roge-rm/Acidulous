@@ -3,7 +3,8 @@
 
 Une seule fenêtre s’occupe de l’enregistrement, et elle s’ouvre partout où une
 machine a besoin d’audio : un pad de Forage, une boucle pour Dice, un tampon
-pour Pollen ou une prise pour Molt.
+pour Pollen ou une prise pour Molt. **son** dans la page enregistrer des
+réglages l’ouvre aussi, sur enregistrer ou bibliothèque.
 
 - **enregistrer** - choisissez l’entrée, surveillez le niveau et enregistrez.
   - **source** est **entrée** pour le microphone ou ce qui est branché, ou

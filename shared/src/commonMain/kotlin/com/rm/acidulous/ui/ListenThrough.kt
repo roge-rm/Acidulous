@@ -75,7 +75,7 @@ object Listening {
         calls.trySend(s.track to "")
     }
 
-    /** Frames played so far on [track], -1 before the engine has started it. */
+    /** Frames played so far on app rack [track], -1 before the engine has started it. */
     fun played(track: Int): Long = runCatching { NativeEngine.listenPlayed(track) }.getOrDefault(-1L)
 }
 

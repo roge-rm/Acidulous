@@ -54,6 +54,8 @@ Le bend, la pression et le glissé de chaque note sont enregistrés avec les not
 
 L’Exquis et le Launchpad Pro ont leurs propres pages :
 [Exquis](07-midi-and-sync/exquis.md) et [Launchpad Pro](07-midi-and-sync/launchpad.md).
+Avec deux morceaux chargés, les deux montrent les morceaux côte à côte et ont un
+bouton pour sauter de l’un à l’autre, et l’Exquis a le crossfader sur le bouton 4.
 
 ### Pédales
 
@@ -82,11 +84,11 @@ c’est relevée ou enfoncée. Les boîtes à rythmes n’en tiennent pas compte
 
 ## Affecter un contrôleur
 
-Maintenez rétablir pour entrer en mode affectation. **Affectation MIDI** dans **fichier** fait la même chose. Une ligne en bas dit que le mode est actif, et la toucher le quitte. Les commandes qu’on peut
+Maintenez rétablir pour entrer en mode affectation. **mode** sous **affectation**, en haut de **MIDI…** dans **fichier**, fait la même chose. Une ligne en bas dit que le mode est actif, et la toucher le quitte. Les commandes qu’on peut
 affecter sont mises en surbrillance. Touchez-en une, puis tournez un bouton ou
 appuyez sur une touche de votre contrôleur pour les relier. Les boutons, les
-curseurs, les commandes de mixage et les boutons de transport peuvent tous être
-affectés à un CC ou à une note.
+curseurs, les commandes de mixage, les boutons de transport et le crossfader
+de l’ensemble peuvent tous être affectés à un CC ou à une note.
 
 Un bouton affecté s’enregistre dans l’automatisation comme si vous le tourniez
 à la main. Les boutons affectés comme jouer, arrêter et fill ne s’enregistrent

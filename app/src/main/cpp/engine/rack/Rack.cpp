@@ -37,6 +37,9 @@ const ParamDef kChannelDefs[Rack::ChannelCount] = {
     {"transpose", -48.0f, 48.0f, 0.0f, Curve::Stepped, 97, "st"},
     // Every note at this velocity, or 0 for as played.
     {"velocity", 0.0f, 127.0f, 0.0f, Curve::Stepped, 128, ""},
+    // A set's transpose, which frozen audio is pitch-shifted by. Also in
+    // transpose, so a freeze renders without it (see noteShift).
+    {"frozenshift", -48.0f, 48.0f, 0.0f, Curve::Stepped, 97, "st"},
 };
 } // namespace
 
@@ -95,7 +98,8 @@ void Rack::sendOut(const Outgoing &o) {
 void Rack::emit(const Outgoing &o) {
     switch (o.kind) {
     case Outgoing::Midi:
-        outQueue->push({o.frame, o.status, o.d1, o.d2, static_cast<uint8_t>(rackIndex)});
+        // Tagged with the track, whichever deck: the status already carries its channel.
+        outQueue->push({o.frame, o.status, o.d1, o.d2, static_cast<uint8_t>(rackIndex % kRackCount)});
         break;
     case Outgoing::Recorded: modifiedSink->onModifiedNote(rackIndex, o.status, o.d1, o.d2); break;
     case Outgoing::Perform: performSink->set(o.index, o.v); break;
@@ -122,7 +126,7 @@ void Rack::toMachine(uint8_t status, uint8_t d1, uint8_t d2, bool live) {
     {
         const uint8_t k = status & 0xf0;
         if (k == 0x90 && d2 > 0) {
-            const int32_t shift = static_cast<int32_t>(std::lround(channel.target(Transpose)));
+            const int32_t shift = noteShift();
             const int32_t to = std::clamp(static_cast<int32_t>(d1) + shift, 0, 127);
             sentTo[d1 & 0x7f] = static_cast<uint8_t>(to);
             d1 = static_cast<uint8_t>(to);
@@ -322,7 +326,7 @@ void Rack::wordsAhead(const uint8_t *phones, int32_t count, uint8_t note, uint8_
     if (keep({Queued::Words, note, velocity, 0, inFrames, 0.0f, 0, 0}, phones, count)) return;
     if (machine == nullptr || lastOutMode == OutMidi) return;
     // As toMachine will send its note-on.
-    const int32_t shift = static_cast<int32_t>(std::lround(channel.target(Transpose)));
+    const int32_t shift = noteShift();
     const auto to = static_cast<uint8_t>(std::clamp(static_cast<int32_t>(note) + shift, 0, 127));
     const int32_t fixed = static_cast<int32_t>(std::lround(channel.target(Velocity)));
     const auto vel = fixed > 0 ? static_cast<uint8_t>(std::min(fixed, 127)) : velocity;
@@ -385,14 +389,24 @@ void Rack::onBlock(int64_t tickStart, int64_t tickEnd, float bpm) {
  * to the fade cursor and fades out over kTailFadeFrames instead of stopping
  * dead, which would click.
  */
+bool Rack::tailRinging() const {
+    if (tailClip == nullptr) return false;
+    const int64_t end = static_cast<int64_t>(tailClip->frames) + tailClip->tail;
+    return tailStep == 1.0f ? tailCursor < end : tailPos < static_cast<double>(end - 1);
+}
+
 void Rack::armTail(const FrozenClip *f) {
-    if (tailClip != nullptr && tailCursor < static_cast<int64_t>(tailClip->frames) + tailClip->tail) {
+    if (tailRinging()) {
         fadeClip = tailClip;
         fadeCursor = tailCursor;
+        fadePos = tailPos;
+        fadeStep = tailStep;
         fadeLeft = kTailFadeFrames;
     }
     tailClip = f;
     tailCursor = f->frames;
+    tailPos = static_cast<double>(f->frames);
+    tailStep = frozenPitch;
 }
 
 /**
@@ -405,6 +419,7 @@ void Rack::armTail(const FrozenClip *f) {
  */
 void Rack::updateFrozen(int64_t sceneId, float bpm, bool playing, bool ramping) {
     const FrozenClip *want = nullptr;
+    float pitch = 1.0f;
     // A muted clip is muted whether or not it's frozen. ClipPlayer skips a
     // muted clip's notes, but frozen audio needs its own check.
     //
@@ -420,6 +435,13 @@ void Rack::updateFrozen(int64_t sceneId, float bpm, bool playing, bool ramping) 
         // Unless the clock is ramping, in which case the ratio goes to the
         // stretcher. It's bounded, because a rate far from 1 sounds like a
         // warble and the machine does a better job.
+        // A set's transpose pitches it, up to an octave, if it's long enough
+        // for the stretcher to loop (two windows).
+        const int32_t shift = static_cast<int32_t>(std::lround(channel.target(FrozenShift)));
+        if (shift != 0) {
+            if (c != nullptr && (std::abs(shift) > kMaxFrozenShift || c->frames < 4 * dsp::StereoStretch::kWindow)) c = nullptr;
+            pitch = std::exp2(static_cast<float>(shift) / 12.0f);
+        }
         if (c != nullptr && c->frames > 0 && c->bpm > 0.0f) {
             const float rate = bpm / c->bpm;
             if (std::fabs(c->bpm - bpm) < 0.01f) {
@@ -431,8 +453,19 @@ void Rack::updateFrozen(int64_t sceneId, float bpm, bool playing, bool ramping) 
             }
         }
     }
-    if (want == nullptr) frozenRate = 1.0f;
-    if (want == frozenNow) return;
+    if (want == nullptr) {
+        frozenRate = 1.0f;
+        pitch = 1.0f;
+    }
+    if (want == frozenNow && pitch == frozenPitch) return;
+    if (want == frozenNow) {
+        // The transpose changed under a playing clip: read it again from where the tick is.
+        frozenPitch = pitch;
+        frozenCursor = -1;
+        frozenBlend = 0.0f;
+        stretching = nullptr;
+        return;
+    }
     // A frozen clip is exactly its own length, but the machine would keep
     // ringing after it. The tail handles that: hand it to the second cursor
     // so a scene change sounds like the live track, reverb and releases
@@ -450,6 +483,7 @@ void Rack::updateFrozen(int64_t sceneId, float bpm, bool playing, bool ramping) 
     if (machine != nullptr) machine->allNotesOff();
     for (Effect *e : effects) if (e != nullptr) e->onAllNotesOff();
     frozenNow = want;
+    frozenPitch = pitch;
     frozenCursor = -1;
     stretching = nullptr; // a new clip starts a new cycle, so the stretcher re-seeks
 }
@@ -475,6 +509,19 @@ void Rack::syncFrozen(int64_t tickInIteration, float bpm) {
     const double perTick = static_cast<double>(kSampleRate) * 60.0 / (static_cast<double>(at) * kPPQN);
     const int64_t ticks = frozenNow->ticks > 0 ? frozenNow->ticks : 1;
     const int64_t target = static_cast<int64_t>((tickInIteration % ticks) * perTick) % frozenNow->frames;
+    if (frozenPitch != 1.0f) {
+        // The pitched read runs free round the loop. It starts again with a
+        // new clip, or when it's far from the tick (a relaunch or a locate).
+        const int64_t len = frozenNow->frames;
+        int64_t off = std::llabs(target - static_cast<int64_t>(pitchSrc));
+        off = std::min(off, len - off);
+        if (stretching != frozenNow || off > kPitchResync) {
+            seekPitched(target);
+            stretching = frozenNow;
+        }
+        frozenSyncTarget = target;
+        return;
+    }
     if (frozenRate == 1.0f) {
         // stretching isn't cleared here. The stretcher has to stay alive until
         // the crossfade out of it finishes, and render() knows when that is.
@@ -491,6 +538,7 @@ void Rack::syncFrozen(int64_t tickInIteration, float bpm) {
     // clip arrives and again when a new cycle starts (the tick going
     // backwards).
     if (stretching != frozenNow || target < frozenSyncTarget) {
+        frozenStretch.setLoop(false);
         frozenStretch.seek(target);
         stretching = frozenNow;
     }
@@ -523,11 +571,92 @@ void Rack::readFrozenPlain(int32_t frames) {
     frozenCursor = at;
 }
 
+/**
+ * Starts the pitched read at [target] frames into the clip. The stretcher
+ * starts a hop early and that hop is thrown away, since a first hop has
+ * nothing to overlap and would fade in.
+ */
+void Rack::seekPitched(int64_t target) {
+    const FrozenClip *f = frozenNow;
+    if (f == nullptr) return;
+    const int64_t len = f->frames;
+    const float inner = frozenRate / frozenPitch;
+    constexpr int32_t kHop = dsp::StereoStretch::kHop;
+    int64_t from = (target - static_cast<int64_t>(std::lround(kHop * inner))) % len;
+    if (from < 0) from += len;
+    frozenStretch.setLoop(true);
+    frozenStretch.seek(from);
+    const float *src[2] = {f->left.data(), f->right.data()};
+    float *dst[2] = {pitchL, pitchR};
+    int32_t got = 0;
+    for (int32_t done = 0; done < kHop; done += got) {
+        got = frozenStretch.fill(dst, src, 0, len, std::min(kPitchCap, kHop - done), inner);
+        if (got <= 0) break;
+    }
+    // The last thrown-away sample is the history the interpolation starts from.
+    pitchL[0] = got > 0 ? pitchL[got - 1] : 0.0f;
+    pitchR[0] = got > 0 ? pitchR[got - 1] : 0.0f;
+    pitchHave = 1;
+    pitchPos = 1.0;
+    pitchSrc = static_cast<double>(target);
+}
+
+/**
+ * The frozen clip at a set's transpose: the stretcher in loop mode keeps the
+ * tempo at frozenRate / frozenPitch, and a four-point Hermite resample by
+ * frozenPitch moves the pitch. A loop coming round arms the tail, pitched too.
+ */
+void Rack::readFrozenPitched(int32_t frames) {
+    const FrozenClip *f = frozenNow;
+    if (f == nullptr) return;
+    const double p = frozenPitch;
+    const float inner = frozenRate / frozenPitch;
+    // Samples the resample reads this block: up to two past the last position.
+    const int32_t need = std::min(kPitchCap, static_cast<int32_t>(pitchPos + (frames - 1) * p) + 3);
+    if (need > pitchHave) {
+        float *dst[2] = {pitchL + pitchHave, pitchR + pitchHave};
+        const float *src[2] = {f->left.data(), f->right.data()};
+        const int32_t got = std::max(0, frozenStretch.fill(dst, src, 0, f->frames, need - pitchHave, inner));
+        for (int32_t i = pitchHave + got; i < need; ++i) pitchL[i] = pitchR[i] = 0.0f;
+        pitchHave = need;
+    }
+    double at = pitchPos;
+    for (int32_t i = 0; i < frames; ++i, at += p) {
+        const auto n = static_cast<int32_t>(at);
+        const float u = static_cast<float>(at - n);
+        auto hermite = [u](const float *x) {
+            const float c1 = 0.5f * (x[2] - x[0]);
+            const float c2 = x[0] - 2.5f * x[1] + 2.0f * x[2] - 0.5f * x[3];
+            const float c3 = 0.5f * (x[3] - x[0]) + 1.5f * (x[1] - x[2]);
+            return ((c3 * u + c2) * u + c1) * u + x[1];
+        };
+        bufL[i] = hermite(pitchL + n - 1);
+        bufR[i] = hermite(pitchR + n - 1);
+    }
+    // Keep one sample before the next position.
+    const int32_t drop = std::min(pitchHave - 1, static_cast<int32_t>(at) - 1);
+    if (drop > 0) {
+        std::memmove(pitchL, pitchL + drop, static_cast<size_t>(pitchHave - drop) * sizeof(float));
+        std::memmove(pitchR, pitchR + drop, static_cast<size_t>(pitchHave - drop) * sizeof(float));
+        pitchHave -= drop;
+        at -= drop;
+    }
+    pitchPos = at;
+    pitchSrc += static_cast<double>(frames) * frozenRate;
+    if (pitchSrc >= static_cast<double>(f->frames)) {
+        pitchSrc -= static_cast<double>(f->frames);
+        if (f->tail > 0) armTail(f);
+    }
+}
+
 void Rack::render(int32_t frames) {
     // Frozen audio is read plainly, through the stretcher, or crossfading
     // between the two (see frozenBlend). The blend steps once per block, not
     // per sample. That's inaudible and saves a multiply per sample.
-    if (frozenNow != nullptr) {
+    const bool pitched = frozenNow != nullptr && frozenPitch != 1.0f;
+    if (pitched) {
+        frozenBlend = 0.0f;
+    } else if (frozenNow != nullptr) {
         const bool wantStretch = frozenRate != 1.0f && stretching == frozenNow;
         const float target = wantStretch ? 1.0f : 0.0f;
         const float step = static_cast<float>(frames) / static_cast<float>(kBlendFrames);
@@ -539,7 +668,10 @@ void Rack::render(int32_t frames) {
         stretching = nullptr;
     }
 
-    if (frozenNow != nullptr && frozenBlend > 0.0f && stretching == frozenNow) {
+    if (pitched) {
+        readFrozenPitched(frames);
+        stereo = true;
+    } else if (frozenNow != nullptr && frozenBlend > 0.0f && stretching == frozenNow) {
         // Following a tempo the audio wasn't rendered at, by stretching it.
         //
         // The source runs to the end of the tail, not the clip, on purpose.
@@ -627,13 +759,27 @@ void Rack::render(int32_t frames) {
             for (int32_t i = 0; i < frames; ++i) bufR[i] = bufL[i];
             stereo = true;
         }
-        int64_t at = tailCursor;
-        for (int32_t i = 0; i < frames && at < end; ++i, ++at) {
-            bufL[i] += t->left[static_cast<size_t>(at)];
-            bufR[i] += t->right[static_cast<size_t>(at)];
+        if (tailStep == 1.0f) {
+            int64_t at = tailCursor;
+            for (int32_t i = 0; i < frames && at < end; ++i, ++at) {
+                bufL[i] += t->left[static_cast<size_t>(at)];
+                bufR[i] += t->right[static_cast<size_t>(at)];
+            }
+            tailCursor = at;
+            if (at >= end) tailClip = nullptr; // finished
+        } else {
+            // A pitched ring-out, read faster or slower.
+            double at = tailPos;
+            const double last = static_cast<double>(end - 1);
+            for (int32_t i = 0; i < frames && at < last; ++i, at += tailStep) {
+                const auto n = static_cast<size_t>(at);
+                const float u = static_cast<float>(at - static_cast<double>(n));
+                bufL[i] += t->left[n] + (t->left[n + 1] - t->left[n]) * u;
+                bufR[i] += t->right[n] + (t->right[n + 1] - t->right[n]) * u;
+            }
+            tailPos = at;
+            if (at >= last) tailClip = nullptr;
         }
-        tailCursor = at;
-        if (at >= end) tailClip = nullptr; // finished
     }
     // A replaced ring-out, fading to nothing. Linear over a few ms.
     if (fadeClip != nullptr) {
@@ -643,17 +789,32 @@ void Rack::render(int32_t frames) {
             for (int32_t i = 0; i < frames; ++i) bufR[i] = bufL[i];
             stereo = true;
         }
-        int64_t at = fadeCursor;
         int32_t left = fadeLeft;
         const float step = 1.0f / static_cast<float>(kTailFadeFrames);
-        for (int32_t i = 0; i < frames && at < end && left > 0; ++i, ++at, --left) {
-            const float g = static_cast<float>(left) * step;
-            bufL[i] += t->left[static_cast<size_t>(at)] * g;
-            bufR[i] += t->right[static_cast<size_t>(at)] * g;
+        if (fadeStep == 1.0f) {
+            int64_t at = fadeCursor;
+            for (int32_t i = 0; i < frames && at < end && left > 0; ++i, ++at, --left) {
+                const float g = static_cast<float>(left) * step;
+                bufL[i] += t->left[static_cast<size_t>(at)] * g;
+                bufR[i] += t->right[static_cast<size_t>(at)] * g;
+            }
+            fadeCursor = at;
+            fadeLeft = left;
+            if (at >= end || left <= 0) fadeClip = nullptr; // finished
+        } else {
+            double at = fadePos;
+            const double last = static_cast<double>(end - 1);
+            for (int32_t i = 0; i < frames && at < last && left > 0; ++i, at += fadeStep, --left) {
+                const float g = static_cast<float>(left) * step;
+                const auto n = static_cast<size_t>(at);
+                const float u = static_cast<float>(at - static_cast<double>(n));
+                bufL[i] += (t->left[n] + (t->left[n + 1] - t->left[n]) * u) * g;
+                bufR[i] += (t->right[n] + (t->right[n + 1] - t->right[n]) * u) * g;
+            }
+            fadePos = at;
+            fadeLeft = left;
+            if (at >= last || left <= 0) fadeClip = nullptr;
         }
-        fadeCursor = at;
-        fadeLeft = left;
-        if (at >= end || left <= 0) fadeClip = nullptr; // finished
     }
     // The sidechain tap: after the inserts, before the fader and mute.
     // Pre-fader so turning the kick down doesn't remove the ducking, and

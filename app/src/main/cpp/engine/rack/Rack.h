@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <engine/dsp/Wsola.h>
 #include <atomic>
@@ -20,7 +21,7 @@ namespace acidulous {
 class Rack {
   public:
     enum ChannelParam : int32_t { Gain, Pan, Mute, Solo, SendReverb, SendDelay, MidiMode, MidiChannel, Swing, Output,
-                                  Transpose, Velocity, ChannelCount };
+                                  Transpose, Velocity, FrozenShift, ChannelCount };
 
     /**
      * A channel parameter's target, not its smoothed value. Used for swing,
@@ -28,6 +29,15 @@ class Rack {
      * offbeats across a bar and make exports unrepeatable.
      */
     float channelTarget(ChannelParam p) const { return channel.target(p); }
+
+    /**
+     * Semitones added to a note on its way to the machine. A freeze renders
+     * without the set's transpose, which pitches the frozen audio instead.
+     */
+    int32_t noteShift() const {
+        const auto shift = static_cast<int32_t>(std::lround(channel.target(Transpose)));
+        return tapDry ? shift - static_cast<int32_t>(std::lround(channel.target(FrozenShift))) : shift;
+    }
 
     /** Internal: the machine only. Both: machine and hardware. MIDI: the
      *  hardware only, and the machine isn't run, so it uses no CPU. */
@@ -389,6 +399,14 @@ class Rack {
     int32_t fadeLeft = 0;
     void armTail(const FrozenClip *f);
     /**
+     * How fast the tails are read: 1, or the frozen pitch they were armed
+     * at, read with a fractional position (tailPos, fadePos) since a
+     * ring-out only needs its pitch, not its length.
+     */
+    float tailStep = 1.0f, fadeStep = 1.0f;
+    double tailPos = 0.0, fadePos = 0.0;
+    bool tailRinging() const;
+    /**
      * How fast the frozen audio is read, as a multiple of the rendered rate.
      * Exactly 1 except during a tempo ramp, and 1 uses the plain buffer read
      * instead of the stretcher, which is much cheaper and doesn't smear
@@ -415,6 +433,27 @@ class Rack {
      */
     float frozenBlend = 0.0f;
     static constexpr int32_t kBlendFrames = 480; // 10 ms at 48k
+
+    /**
+     * A set's transpose on frozen audio, as a playback rate: 1, or
+     * 2^(semitones/12) from the FrozenShift channel parameter. Pitched audio
+     * goes through the stretcher in loop mode at frozenRate / frozenPitch
+     * and is then resampled by frozenPitch, so it keeps the tempo and moves
+     * the pitch. Up to an octave either way; past that the machine plays.
+     */
+    float frozenPitch = 1.0f;
+    static constexpr int32_t kMaxFrozenShift = 12;
+    /** The stretcher's output waiting to be resampled, with one sample of history at [0]. */
+    static constexpr int32_t kPitchCap = 2 * kBlockFrames + 8;
+    float pitchL[kPitchCap]{}, pitchR[kPitchCap]{};
+    int32_t pitchHave = 0;
+    double pitchPos = 1.0;
+    /** Where in the clip the pitched read is heard, to see a loop come round and drift. */
+    double pitchSrc = 0.0;
+    /** How far the pitched read may wander from the tick before it starts again, in frames. */
+    static constexpr int64_t kPitchResync = 2048;
+    void seekPitched(int64_t target);
+    void readFrozenPitched(int32_t frames);
 
     Machine *machine = nullptr;
     Effect *effects[kEffectSlots]{};

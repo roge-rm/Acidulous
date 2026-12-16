@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -128,7 +129,10 @@ fun MixerPanel(
     fill: Boolean = false,
     /** The strips fill the height given and their faders take the extra, for a panel with the screen to itself. */
     tall: Boolean = false,
+    /** The song strips, crossfader and set record button first while two songs are loaded (see [showsSetStrips]). */
+    setStrips: Boolean = false,
 ) {
+    val deck = songDeck()
     val c = Acid.colors
     // The fader height comes from the room available, floored at a height you
     // can still drag and capped at FADER_H. In the editor's panel column turned
@@ -153,10 +157,10 @@ fun MixerPanel(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * 1f, base.fontScale),
                 LocalUiScale provides 1f,
             ) {
-                FillMixer(song, editor, rackPeaks, masterPeak, clickOn, onClick, groups, maxWidth * scale, high * scale)
+                FillMixer(song, editor, rackPeaks, masterPeak, clickOn, onClick, groups, maxWidth * scale, high * scale, setStrips)
             }
         } else {
-            FillMixer(song, editor, rackPeaks, masterPeak, clickOn, onClick, groups, maxWidth, high)
+            FillMixer(song, editor, rackPeaks, masterPeak, clickOn, onClick, groups, maxWidth, high, setStrips)
         }
         return@BoxWithConstraints
     }
@@ -166,50 +170,76 @@ fun MixerPanel(
     // wrap (right-aligned), the height is shared between two rows and the
     // column scrolls for the rest. Strips that fit in one line lay out as
     // usual.
-    val count = song.tracks.size + song.master.groups.size + (if (song.master.groups.size < MAX_GROUPS) 1 else 0) + 1
+    val queue = com.rm.acidulous.AppState.queue
+    val songStrips = setStrips && showsSetStrips(queue)
+    val count = song.tracks.size + song.master.groups.size + (if (song.master.groups.size < MAX_GROUPS) 1 else 0) + 1 +
+        (if (songStrips) 2 else 0)
     val across = (STRIP_W + 6.dp) * count + 6.dp
     val wrap = rows && room != Dp.Infinity && across > maxWidth && room >= (chrome + FADER_MIN) * 2 + 6.dp
-    val faderH = if (room == Dp.Infinity) {
+    // Beside the song strips, the focused song's strips have its name over them.
+    val named = songStrips && !wrap
+    val trackRoom = if (room == Dp.Infinity || !named) room else room - SET_HEAD_H
+    val faderH = if (trackRoom == Dp.Infinity) {
         FADER_H
     } else if (wrap) {
-        ((room - 6.dp) / 2 - chrome).coerceIn(FADER_MIN, FADER_H)
+        ((trackRoom - 6.dp) / 2 - chrome).coerceIn(FADER_MIN, FADER_H)
     } else {
-        (room - chrome).coerceIn(FADER_MIN, FADER_H)
+        (trackRoom - chrome).coerceIn(FADER_MIN, FADER_H)
     }
-    // Only scroll once even the floor won't fit.
-    val tight = room != Dp.Infinity && room < chrome + FADER_MIN
+    // Too short for a full strip at the shortest fader, like a phone sideways:
+    // compact strips with their knobs beside the fader, if they fit, or else
+    // full strips that scroll.
+    val short = trackRoom != Dp.Infinity && trackRoom < chrome + FADER_MIN
+    val dial = if (short && !wrap) compactKnobDial(trackRoom - 12.dp) else null
+    val compact = dial != null
+    val tight = short && !compact
     // Aligned to the right edge, since the master is the last strip and the one
     // you reach for. The row gets a minimum width of the viewport so
     // Alignment.End has room to push. Once the strips are wider it scrolls as
     // usual.
-    val strips: @Composable () -> Unit = {
+    val strips: @Composable (songs: Boolean, tracks: Boolean) -> Unit = { songs, tracks ->
         // The send sliders are labelled with whatever effect is on each send.
         val density = androidx.compose.ui.platform.LocalDensity.current
         var stripH by remember { mutableStateOf(Dp.Unspecified) }
         val sendNames = List(SEND_SLOTS) { slot ->
             song.master.sendAt(slot).type.lowercase().ifEmpty { stringResource(Res.string.mixer_send, slot + 1) }
         }
-        song.tracks.forEachIndexed { index, track ->
+        // Tall or compact, every strip is the room less the row's padding, known before anything is measured.
+        val fullH = if ((tall || compact) && trackRoom != Dp.Infinity) trackRoom - 12.dp
+            else if (song.tracks.isEmpty() || tight) Dp.Unspecified else stripH
+        if (songs) SongStrips(queue, faderH, room, tight, if (fullH == Dp.Unspecified || !named) fullH else fullH + SET_HEAD_H)
+        if (tracks) song.tracks.forEachIndexed { index, track ->
             val automated = remember(track) { automatedOf(track) }
             // The first strip is measured and the groups and master are given
             // its height, so the whole row ends level.
             Box(if (index == 0) Modifier.onSizeChanged { stripH = with(density) { it.height.toDp() } } else Modifier) {
-                ChannelStrip(track, index, { rackPeaks().getOrElse(index) { 0f } }, editor, trackColour(index, track.colour), automated, faderH, room, tight, sendNames, groups, grow = tall)
+                if (compact) {
+                    ChannelStrip(track, index, { rackPeaks().getOrElse(deck.rack(index)) { 0f } }, editor, trackColour(index, track.colour), automated,
+                        sendNames = sendNames, groups = groups, stripW = COMPACT_STRIP_W, knobDial = dial ?: Dp.Unspecified, compact = true)
+                } else {
+                    ChannelStrip(track, index, { rackPeaks().getOrElse(deck.rack(index)) { 0f } }, editor, trackColour(index, track.colour), automated, faderH, trackRoom, tight, sendNames, groups, grow = tall)
+                }
             }
         }
-        // Tall, every strip is the room less the row's padding, known before anything is measured.
-        val fullH = if (tall && room != Dp.Infinity) room - 12.dp else if (song.tracks.isEmpty() || tight) Dp.Unspecified else stripH
         // The groups get their own strips between the tracks and the master,
         // plus a button to add one while there's room.
-        song.master.groups.forEachIndexed { g, group -> GroupStrip(g, group, song, editor, faderH, room, tight, fullH) }
-        if (song.master.groups.size < MAX_GROUPS) AddGroupStrip(editor, room, fullH)
-        MasterStrip(song, editor, masterPeak, clickOn, onClick, faderH, room, tight, fullH)
+        if (tracks) {
+            if (compact) {
+                song.master.groups.forEachIndexed { g, group -> GroupStrip(g, group, song, editor, FADER_H, Dp.Infinity, false, fullH, stripW = COMPACT_STRIP_W + GROUP_EXTRA, knobDial = dial ?: Dp.Unspecified, compact = true) }
+                if (song.master.groups.size < MAX_GROUPS) AddGroupStrip(editor, Dp.Infinity, fullH, thin = true)
+                MasterStrip(song, editor, masterPeak, clickOn, onClick, fullH = fullH, stripW = COMPACT_MASTER_W, knobDial = dial ?: Dp.Unspecified, compact = true)
+            } else {
+                song.master.groups.forEachIndexed { g, group -> GroupStrip(g, group, song, editor, faderH, trackRoom, tight, fullH) }
+                if (song.master.groups.size < MAX_GROUPS) AddGroupStrip(editor, trackRoom, fullH)
+                MasterStrip(song, editor, masterPeak, clickOn, onClick, faderH, trackRoom, tight, fullH)
+            }
+        }
     }
     // A side column taller than it's wide with room for fewer than three
     // strips, like the editor's panel sideways on a phone or a Steam Deck: a
     // row per track instead, scrolling down.
     if (rows && room != Dp.Infinity && maxHeight > maxWidth && maxWidth < (STRIP_W + 6.dp) * 3) {
-        MixerRows(song, editor, rackPeaks, masterPeak, clickOn, onClick, openStrip, onOpenStrip)
+        MixerRows(song, editor, rackPeaks, masterPeak, clickOn, onClick, openStrip, onOpenStrip, songStrips)
         return@BoxWithConstraints
     }
     if (wrap) {
@@ -217,16 +247,69 @@ fun MixerPanel(
             Modifier.fillMaxWidth().background(c.panelAlt).verticalScrollWithBar(rememberScrollState()).padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) { strips() }
+        ) { strips(songStrips, true) }
     } else {
+        // With the song strips they come first, then the focused song's own
+        // strips under its name, master included, and any spare width after.
+        // On its own the song's strips keep to the right edge.
         Row(
             Modifier.then(if (tall) Modifier.fillMaxHeight() else Modifier)
                 .background(c.panelAlt).horizontalScrollWithBar(rememberScrollState()).padding(6.dp)
                 .then(if (room == Dp.Infinity) Modifier else Modifier.widthIn(min = maxWidth - 12.dp)),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-        ) { strips() }
+            horizontalArrangement = if (songStrips) Arrangement.spacedBy(6.dp) else Arrangement.spacedBy(6.dp, Alignment.End),
+        ) {
+            if (songStrips) {
+                strips(true, false)
+                SongNamed(song.name.ifEmpty { stringResource(Res.string.main_untitled) }) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { strips(false, true) }
+                }
+            } else {
+                strips(false, true)
+            }
+        }
     }
     }
+}
+
+/**
+ * [content] with the song's [name] over it, as wide as the content and in
+ * the colour the grid marks the focused song with.
+ */
+@Composable
+private fun SongNamed(name: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val head = SET_HEAD_H
+    androidx.compose.ui.layout.Layout(
+        modifier = modifier,
+        content = {
+            Text(name, color = Acid.colors.accent, fontSize = AcidText.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 2.dp))
+            content()
+        },
+    ) { measurables, constraints ->
+        val headPx = head.roundToPx()
+        val body = measurables[1].measure(
+            constraints.copy(
+                minHeight = (constraints.minHeight - headPx).coerceAtLeast(0),
+                maxHeight = if (constraints.hasBoundedHeight) (constraints.maxHeight - headPx).coerceAtLeast(0) else constraints.maxHeight,
+            ),
+        )
+        val title = measurables[0].measure(androidx.compose.ui.unit.Constraints(maxWidth = body.width, maxHeight = headPx))
+        layout(body.width, headPx + body.height) {
+            title.place(0, (headPx - title.height) / 2)
+            body.place(0, headPx)
+        }
+    }
+}
+
+/**
+ * The knob dial for compact strips [height] dp tall, or null when even the
+ * smallest knobs don't fit and the strips scroll instead. Three knobs stack
+ * beside the fader, each its dial and two lines of words. The output, when
+ * there's a group, shares the mute and solo row.
+ */
+internal fun compactKnobDial(height: Dp): Dp? {
+    val dial = (height - COMPACT_CHROME) / 3 - KNOB_WORDS
+    return if (dial < COMPACT_DIAL_MIN) null else dial.coerceAtMost(COMPACT_DIAL_MAX)
 }
 
 /** The strips' share of [width] on the second screen, before the floor. */
@@ -247,13 +330,18 @@ private fun fillStripW(song: Song, width: Dp): Dp {
 private fun FillMixer(
     song: Song, editor: SongEditor, rackPeaks: () -> FloatArray, masterPeak: () -> Float,
     clickOn: Boolean, onClick: (Boolean) -> Unit, groups: List<String>, width: Dp, height: Dp,
+    setStrips: Boolean = false,
 ) {
+    val deck = songDeck()
     val c = Acid.colors
     val sendNames = List(SEND_SLOTS) { slot ->
         song.master.sendAt(slot).type.lowercase().ifEmpty { stringResource(Res.string.mixer_send, slot + 1) }
     }
-    val stripW = fillStripW(song, width).coerceAtLeast(KNOB_STRIP_MIN)
-    val tall = height - 12.dp
+    val queue = com.rm.acidulous.AppState.queue
+    val songStrips = setStrips && showsSetStrips(queue)
+    val stripW = fillStripW(song, width - if (songStrips) SONG_STRIPS_W + FILL_GAP else 0.dp).coerceAtLeast(KNOB_STRIP_MIN)
+    // The strips' height, less the song's name over them beside the song strips.
+    val tall = height - 12.dp - if (songStrips) SET_HEAD_H else 0.dp
     // A channel strip less its fader and knobs: padding, name, gaps, mute and
     // solo, and the output chip when there's a group. Each knob is its dial
     // plus about 20 dp of words.
@@ -264,27 +352,39 @@ private fun FillMixer(
         Modifier.fillMaxSize().background(c.panelAlt).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(FILL_GAP),
     ) {
-        // The master stays at the right edge and the rest scroll. The bar gets
-        // its own room under the strips when they do. A new ScrollState reports
-        // Int.MAX_VALUE until it has been measured, so that counts as no scroll.
-        Row(
-            Modifier.weight(1f).fillMaxHeight().horizontalScrollWithBar(scroll)
-                .then(if (scroll.maxValue in 1 until Int.MAX_VALUE) Modifier.padding(bottom = 6.dp) else Modifier),
-            horizontalArrangement = Arrangement.spacedBy(FILL_GAP),
-        ) {
-            song.tracks.forEachIndexed { index, track ->
-                val automated = remember(track) { automatedOf(track) }
-                ChannelStrip(
-                    track, index, { rackPeaks().getOrElse(index) { 0f } }, editor, trackColour(index, track.colour), automated,
-                    sendNames = sendNames, groups = groups, stripW = stripW, knobDial = dial,
-                )
+        // The songs first, where a set is mixed from, then the focused song's strips.
+        if (songStrips) SongStrips(queue, FADER_H, Dp.Infinity, false, tall + SET_HEAD_H)
+        // With the song strips, the focused song's strips have its name over them.
+        val ownStrips: @Composable RowScope.(Dp) -> Unit = { h ->
+            // The master stays at the right edge and the rest scroll. The bar gets
+            // its own room under the strips when they do. A new ScrollState reports
+            // Int.MAX_VALUE until it has been measured, so that counts as no scroll.
+            Row(
+                Modifier.weight(1f).fillMaxHeight().horizontalScrollWithBar(scroll)
+                    .then(if (scroll.maxValue in 1 until Int.MAX_VALUE) Modifier.padding(bottom = 6.dp) else Modifier),
+                horizontalArrangement = Arrangement.spacedBy(FILL_GAP),
+            ) {
+                song.tracks.forEachIndexed { index, track ->
+                    val automated = remember(track) { automatedOf(track) }
+                    ChannelStrip(
+                        track, index, { rackPeaks().getOrElse(deck.rack(index)) { 0f } }, editor, trackColour(index, track.colour), automated,
+                        sendNames = sendNames, groups = groups, stripW = stripW, knobDial = dial,
+                    )
+                }
+                song.master.groups.forEachIndexed { g, group ->
+                    GroupStrip(g, group, song, editor, FADER_H, Dp.Infinity, false, h, stripW = stripW + GROUP_EXTRA, knobDial = dial)
+                }
+                if (song.master.groups.size < MAX_GROUPS) AddGroupStrip(editor, Dp.Infinity, h, thin = true)
             }
-            song.master.groups.forEachIndexed { g, group ->
-                GroupStrip(g, group, song, editor, FADER_H, Dp.Infinity, false, tall, stripW = stripW + GROUP_EXTRA, knobDial = dial)
-            }
-            if (song.master.groups.size < MAX_GROUPS) AddGroupStrip(editor, Dp.Infinity, tall, thin = true)
+            MasterStrip(song, editor, masterPeak, clickOn, onClick, fullH = h, stripW = MASTER_FILL_W, knobDial = dial)
         }
-        MasterStrip(song, editor, masterPeak, clickOn, onClick, fullH = tall, stripW = MASTER_FILL_W, knobDial = dial)
+        if (songStrips) {
+            SongNamed(song.name.ifEmpty { stringResource(Res.string.main_untitled) }, Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth().fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(FILL_GAP)) { ownStrips(tall) }
+            }
+        } else {
+            ownStrips(tall)
+        }
     }
 }
 
@@ -320,7 +420,9 @@ private fun MixerRows(
     song: Song, editor: SongEditor, rackPeaks: () -> FloatArray, masterPeak: () -> Float,
     clickOn: Boolean, onClick: (Boolean) -> Unit,
     shown: OpenStrip?, onShow: ((OpenStrip?) -> Unit)?,
+    songStrips: Boolean = false,
 ) {
+    val deck = songDeck()
     val c = Acid.colors
     // In a window, unless the screen shows it beside the mixer.
     var inWindow by remember { mutableStateOf<OpenStrip?>(null) }
@@ -350,10 +452,11 @@ private fun MixerRows(
         Modifier.fillMaxWidth().background(c.panelAlt).verticalScrollWithBar(rememberScrollState()).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (songStrips) SongRows(com.rm.acidulous.AppState.queue)
         song.tracks.forEachIndexed { index, track ->
             val m = track.mixer
             fun gesture(name: String, v01: Float, update: (Mixer) -> Mixer) {
-                NativeEngine.setParam(index, "channel", name, v01)
+                NativeEngine.setParam(deck.rack(index), "channel", name, v01)
                 editor.updateGesture { t -> t.copy(mixer = update(t.mixer)) }
             }
             fun tap(update: (Mixer) -> Mixer) = editor.edit(index) { t -> t.copy(mixer = update(t.mixer)) }
@@ -371,7 +474,7 @@ private fun MixerRows(
                     onStart = { editor.beginGesture(index) },
                     onChange = { v -> gesture("gain", v) { it.copy(volume = EngineParams.volumeFrom01(v)) } },
                     onEnd = { editor.endGesture() },
-                    onReset = { NativeEngine.setParam(index, "channel", "gain", EngineParams.volume01(MIXER_DEFAULT.volume)); tap { it.copy(volume = MIXER_DEFAULT.volume) } },
+                    onReset = { NativeEngine.setParam(deck.rack(index), "channel", "gain", EngineParams.volume01(MIXER_DEFAULT.volume)); tap { it.copy(volume = MIXER_DEFAULT.volume) } },
                     name = stringResource(Res.string.a11y_volume, track.name),
                     readout = EngineParams::volumeDbText,
                 )
@@ -385,11 +488,11 @@ private fun MixerRows(
                     modifier = Modifier.fillMaxWidth().height(ROW_SLIDER_H).mappable(MapTargets.param(0, "master", "g${n}gain")),
                     onStart = { editor.beginSongGesture() },
                     onChange = { v ->
-                        NativeEngine.setParam(0, "master", "g${n}gain", v)
+                        NativeEngine.setParam(deck.base, "master", "g${n}gain", v)
                         editor.updateSongGesture { s -> s.withGroupVolume(g, EngineParams.volumeFrom01(v)) }
                     },
                     onEnd = { editor.endSongGesture() },
-                    onReset = { backMaster(editor, "g${n}gain", EngineParams.volume01(GROUP_DEFAULT.volume)) { it.withGroupVolume(g, GROUP_DEFAULT.volume) } },
+                    onReset = { backMaster(editor, deck.base, "g${n}gain", EngineParams.volume01(GROUP_DEFAULT.volume)) { it.withGroupVolume(g, GROUP_DEFAULT.volume) } },
                     name = stringResource(Res.string.a11y_volume, group.name),
                     readout = EngineParams::volumeDbText,
                 )
@@ -401,11 +504,11 @@ private fun MixerRows(
                 modifier = Modifier.fillMaxWidth().height(ROW_SLIDER_H).mappable(MapTargets.param(0, "master", "volume")),
                 onStart = { editor.beginSongGesture() },
                 onChange = { v ->
-                    NativeEngine.setParam(0, "master", "volume", v)
+                    NativeEngine.setParam(deck.base, "master", "volume", v)
                     editor.updateSongGesture { s -> s.copy(master = s.master.copy(volume = EngineParams.volumeFrom01(v))) }
                 },
                 onEnd = { editor.endSongGesture() },
-                onReset = { backMaster(editor, "volume", EngineParams.volume01(MASTER_DEFAULT.volume)) { it.copy(master = it.master.copy(volume = MASTER_DEFAULT.volume)) } },
+                onReset = { backMaster(editor, deck.base, "volume", EngineParams.volume01(MASTER_DEFAULT.volume)) { it.copy(master = it.master.copy(volume = MASTER_DEFAULT.volume)) } },
                 name = stringResource(Res.string.a11y_volume, stringResource(Res.string.a11y_master)),
                 readout = EngineParams::volumeDbText,
             )
@@ -419,13 +522,14 @@ private fun OneStrip(
     song: Song, editor: SongEditor, which: OpenStrip, rackPeaks: () -> FloatArray, masterPeak: () -> Float,
     clickOn: Boolean, onClick: (Boolean) -> Unit,
 ) {
+    val deck = songDeck()
     when (which) {
         is OpenStrip.Track -> {
             val track = song.tracks[which.index]
             val sendNames = List(SEND_SLOTS) { slot ->
                 song.master.sendAt(slot).type.lowercase().ifEmpty { stringResource(Res.string.mixer_send, slot + 1) }
             }
-            ChannelStrip(track, which.index, { rackPeaks().getOrElse(which.index) { 0f } }, editor,
+            ChannelStrip(track, which.index, { rackPeaks().getOrElse(deck.rack(which.index)) { 0f } }, editor,
                 trackColour(which.index, track.colour), automatedOf(track), sendNames = sendNames, groups = song.master.groups.map { it.name })
         }
         is OpenStrip.Group -> GroupStrip(which.index, song.master.groups[which.index], song, editor, FADER_H, Dp.Infinity, false, Dp.Unspecified)
@@ -493,14 +597,17 @@ private fun MixerRow(
 private fun GroupStrip(
     g: Int, group: MixGroup, song: Song, editor: SongEditor, faderH: Dp, room: Dp, tight: Boolean, fullH: Dp,
     stripW: Dp = STRIP_W, knobDial: Dp = Dp.Unspecified,
+    /** Pan and what's routed here beside the fader, and the inserts side by side, as a compact channel strip. Needs [knobDial]. */
+    compact: Boolean = false,
 ) {
+    val deck = songDeck()
     val c = Acid.colors
     val knobs = knobDial != Dp.Unspecified
     val n = g + 1
     var peak by remember { mutableStateOf(0f) }
     LaunchedEffect(g) {
         while (true) {
-            peak = NativeEngine.groupPeak(g)
+            peak = if (deck.queued) NativeEngine.deckGroupPeak(1, g) else NativeEngine.groupPeak(g)
             kotlinx.coroutines.delay(80)
         }
     }
@@ -533,6 +640,28 @@ private fun GroupStrip(
             hideMix = false, editor = editor,
         ) { editingInsert = null }
     }
+    val groupPan: @Composable () -> Unit = {
+        Knob(
+            stringResource(Res.string.mixer_pan), EngineParams.pan01(group.pan), panShort(group.pan),
+            Modifier.mappable(MapTargets.param(0, "master", "g${n}pan")), size = knobDial, accent = c.accent, compact = true,
+            onStart = { editor.beginSongGesture() },
+            onChange = { v ->
+                NativeEngine.setParam(deck.base, "master", "g${n}pan", v)
+                editor.updateSongGesture { s -> s.withGroupPan(g, EngineParams.panFrom01(v)) }
+            },
+            onEnd = { editor.endSongGesture() },
+            onReset = { backMaster(editor, deck.base, "g${n}pan", EngineParams.pan01(GROUP_DEFAULT.pan)) { it.withGroupPan(g, GROUP_DEFAULT.pan) } },
+        )
+    }
+    val groupMembers: @Composable () -> Unit = {
+        val members = song.tracks.filter { it.mixer.output == g + 1 }.map { it.name }
+        Text(
+            if (members.isEmpty()) stringResource(Res.string.mixer_nothing_routed) else members.joinToString("\n"),
+            color = c.textDim, fontSize = AcidText.caption, lineHeight = 13.sp,
+            maxLines = if (compact) 3 else 4, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+        )
+    }
     Column(
         Modifier.width(stripW).then(
             if (fullH != Dp.Unspecified) Modifier.height(fullH)
@@ -561,49 +690,38 @@ private fun GroupStrip(
                 accent = c.accent,
                 onStart = { editor.beginSongGesture() },
                 onChange = { v ->
-                    NativeEngine.setParam(0, "master", "g${n}gain", v)
+                    NativeEngine.setParam(deck.base, "master", "g${n}gain", v)
                     editor.updateSongGesture { s -> s.withGroupVolume(g, EngineParams.volumeFrom01(v)) }
                 },
                 onEnd = { editor.endSongGesture() },
-                onReset = { backMaster(editor, "g${n}gain", EngineParams.volume01(GROUP_DEFAULT.volume)) { it.withGroupVolume(g, GROUP_DEFAULT.volume) } },
+                onReset = { backMaster(editor, deck.base, "g${n}gain", EngineParams.volume01(GROUP_DEFAULT.volume)) { it.withGroupVolume(g, GROUP_DEFAULT.volume) } },
                 name = stringResource(Res.string.a11y_volume, group.name),
                 readout = EngineParams::volumeDbText,
             )
+            if (compact) Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                groupPan()
+                groupMembers()
+            }
         }
-        if (knobs) Knob(
-            stringResource(Res.string.mixer_pan), EngineParams.pan01(group.pan), panShort(group.pan),
-            Modifier.mappable(MapTargets.param(0, "master", "g${n}pan")), size = knobDial, accent = c.accent, compact = true,
-            onStart = { editor.beginSongGesture() },
-            onChange = { v ->
-                NativeEngine.setParam(0, "master", "g${n}pan", v)
-                editor.updateSongGesture { s -> s.withGroupPan(g, EngineParams.panFrom01(v)) }
-            },
-            onEnd = { editor.endSongGesture() },
-            onReset = { backMaster(editor, "g${n}pan", EngineParams.pan01(GROUP_DEFAULT.pan)) { it.withGroupPan(g, GROUP_DEFAULT.pan) } },
-        ) else Labeled(stringResource(Res.string.mixer_pan)) {
+        if (knobs && !compact) groupPan()
+        if (!knobs) Labeled(stringResource(Res.string.mixer_pan)) {
             MiniSlider(
                 value = EngineParams.pan01(group.pan), centered = true,
                 name = stringResource(Res.string.a11y_pan, group.name),
                 state = panSaid(group.pan),
                 readout = PAN_READOUT,
-                onReset = { backMaster(editor, "g${n}pan", EngineParams.pan01(GROUP_DEFAULT.pan)) { it.withGroupPan(g, GROUP_DEFAULT.pan) } },
+                onReset = { backMaster(editor, deck.base, "g${n}pan", EngineParams.pan01(GROUP_DEFAULT.pan)) { it.withGroupPan(g, GROUP_DEFAULT.pan) } },
                 modifier = Modifier.width(STRIP_W - 8.dp).height(36.dp).mappable(MapTargets.param(0, "master", "g${n}pan")),
                 onStart = { editor.beginSongGesture() },
                 onChange = { v ->
-                    NativeEngine.setParam(0, "master", "g${n}pan", v)
+                    NativeEngine.setParam(deck.base, "master", "g${n}pan", v)
                     editor.updateSongGesture { s -> s.withGroupPan(g, EngineParams.panFrom01(v)) }
                 },
                 onEnd = { editor.endSongGesture() },
             )
         }
         // What's routed here, in the space a channel uses for its sends.
-        val members = song.tracks.filter { it.mixer.output == g + 1 }.map { it.name }
-        Text(
-            if (members.isEmpty()) stringResource(Res.string.mixer_nothing_routed) else members.joinToString("\n"),
-            color = c.textDim, fontSize = AcidText.caption, lineHeight = 13.sp,
-            maxLines = 4, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-        )
+        if (!compact) groupMembers()
         if (fullH != Dp.Unspecified && !knobs) Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             GridChip(stringResource(Res.string.mixer_mute_short), group.mute, c.red, Modifier.weight(1f), said = stringResource(Res.string.a11y_mute, group.name)) { editor.editSong { s -> s.withGroupMute(g, !group.mute) } }
@@ -611,7 +729,7 @@ private fun GroupStrip(
         }
         // Side by side, or one per row on the narrow knob strips, where half a strip is too narrow for a name.
         val insertRows: @Composable (@Composable (Modifier) -> Unit) -> Unit = { chips ->
-            if (knobs) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) { chips(Modifier.fillMaxWidth()) }
+            if (knobs && !compact) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) { chips(Modifier.fillMaxWidth()) }
             else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) { chips(Modifier.weight(1f)) }
         }
         insertRows { each ->
@@ -621,7 +739,7 @@ private fun GroupStrip(
                 val flip: () -> Unit = {
                     val bypass = !fx.bypass
                     editor.editSong { s -> s.withGroupInsertBypass(g, slot, bypass) }
-                    NativeEngine.setParam(0, groupInsertUnit(g, slot), "bypass", if (bypass) 1f else 0f, record = false)
+                    NativeEngine.setParam(deck.base, groupInsertUnit(g, slot), "bypass", if (bypass) 1f else 0f, record = false)
                 }
                 GridChip(if (fx.isEmpty) stringResource(Res.string.mixer_fx_slot, slot + 1) else fx.type.lowercase(), !fx.isEmpty && !fx.bypass, c.accent,
                          if (fx.isEmpty) each else each.onLongPress(flip).holdMark(),
@@ -629,6 +747,126 @@ private fun GroupStrip(
                          said = stringResource(Res.string.a11y_insert, group.name, slot + 1, fx.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
                          actions = if (fx.isEmpty) emptyList() else listOf(action(stringResource(Res.string.a11y_slot_switch), flip))) { editingInsert = slot }
             }
+        }
+    }
+}
+
+/**
+ * The two songs' strips and the crossfader under them, at the start of the
+ * mix tab while two songs are loaded: slot 0's song (A) then slot 1's (B), as the grid places them.
+ * Each fader scales its song's output before the crossfader. Set state,
+ * never in the song file. With one song left, its strip stays while its
+ * fader is off unity, so it can be put back.
+ */
+@Composable
+private fun SongStrips(queue: com.rm.acidulous.model.SongQueue, faderH: Dp, room: Dp, tight: Boolean, fullH: Dp) {
+    val c = Acid.colors
+    val other = queue.otherSong
+    val two = other != null
+    Column(
+        Modifier.then(
+            if (fullH != Dp.Unspecified) Modifier.height(fullH)
+            else if (room == Dp.Infinity) Modifier else Modifier.heightIn(max = room),
+        ).clip(RoundedCornerShape(6.dp)).background(c.cardAlt)
+            .then(if (tight) Modifier.verticalScrollWithBar(rememberScrollState()) else Modifier)
+            .padding(4.dp).together(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            if (fullH != Dp.Unspecified && !tight) Modifier.weight(1f) else Modifier,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val openName = com.rm.acidulous.AppState.song.value.name
+            for (slot in 0..1) {
+                val name = queue.nameIn(slot, openName) ?: continue
+                val deck = queue.deckIn(slot)
+                androidx.compose.runtime.key(deck) { SongStrip(queue, deck, name, faderH, fullH != Dp.Unspecified && !tight) }
+            }
+        }
+        if (two && !LocalCrossfaderRow.current) CrossfaderBar(queue, Modifier.width(STRIP_W * 2 + 6.dp).height(28.dp))
+        SetRecordButton(Modifier.width(if (two) STRIP_W * 2 + 6.dp else STRIP_W))
+    }
+}
+
+/** The song strips show: two songs are loaded, the open song's fader is off unity, or the set is recording. */
+internal fun showsSetStrips(queue: com.rm.acidulous.model.SongQueue): Boolean = queue.showsSongStrips || SetRecorder.recording
+
+/** The song strips' width on the second screen: two strips and the gap between. */
+private val SONG_STRIPS_W: Dp get() = STRIP_W * 2 + 6.dp + 8.dp
+
+/**
+ * The song strips as rows, for [MixerRows]: each song's level and mute, then
+ * the crossfader and the set's record button.
+ */
+@Composable
+private fun SongRows(queue: com.rm.acidulous.model.SongQueue) {
+    val c = Acid.colors
+    val other = queue.otherSong
+    @Composable
+    fun row(deck: Int, name: String) {
+        val fader = queue.faders[deck]
+        MixerRow(
+            name, c.teal, false, {},
+            chips = {
+                ToggleChip(stringResource(Res.string.mixer_mute_short), fader.mute, c.red, Modifier.width(ROW_CHIP_W), height = ROW_CHIP_H, said = stringResource(Res.string.a11y_mute, name)) {
+                    queue.moveFader(deck, queue.faders[deck].copy(mute = !queue.faders[deck].mute))
+                }
+            },
+        ) {
+            MiniSlider(
+                value = EngineParams.volume01(fader.volume), accent = c.teal,
+                modifier = Modifier.fillMaxWidth().height(ROW_SLIDER_H),
+                onChange = { v -> queue.moveFader(deck, queue.faders[deck].copy(volume = EngineParams.volumeFrom01(v))) },
+                onReset = { queue.moveFader(deck, queue.faders[deck].copy(volume = 1f)) },
+                name = stringResource(Res.string.a11y_volume, name),
+                readout = EngineParams::volumeDbText,
+            )
+        }
+    }
+    val openName = com.rm.acidulous.AppState.song.value.name
+    for (slot in 0..1) queue.nameIn(slot, openName)?.let { row(queue.deckIn(slot), it) }
+    if (other != null) {
+        if (!LocalCrossfaderRow.current) CrossfaderBar(queue, Modifier.fillMaxWidth().height(ROW_CHIP_H).clip(RoundedCornerShape(6.dp)).background(c.cardAlt).padding(horizontal = 6.dp))
+    }
+    SetRecordButton(Modifier.fillMaxWidth())
+}
+
+/** One song's strip: its name, meter and fader, and mute. */
+@Composable
+private fun SongStrip(queue: com.rm.acidulous.model.SongQueue, deck: Int, name: String, faderH: Dp, grow: Boolean) {
+    val c = Acid.colors
+    val fader = queue.faders[deck]
+    var peak by remember { mutableStateOf(0f) }
+    LaunchedEffect(deck) {
+        while (true) {
+            peak = NativeEngine.songFaderPeak(deck)
+            kotlinx.coroutines.delay(80)
+        }
+    }
+    Column(
+        Modifier.width(STRIP_W).then(if (grow) Modifier.fillMaxHeight() else Modifier)
+            .clip(RoundedCornerShape(6.dp)).background(c.cardHi).padding(4.dp).together(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            name, color = c.teal, fontSize = AcidText.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(if (grow) Modifier.weight(1f).heightIn(min = FADER_MIN) else Modifier.height(faderH), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Meter(peak, Modifier.width(8.dp).fillMaxHeight())
+            VerticalFader(
+                value = EngineParams.volume01(fader.volume),
+                modifier = Modifier.width(36.dp).fillMaxHeight(),
+                accent = c.teal,
+                onChange = { v -> queue.moveFader(deck, queue.faders[deck].copy(volume = EngineParams.volumeFrom01(v))) },
+                onReset = { queue.moveFader(deck, queue.faders[deck].copy(volume = 1f)) },
+                name = stringResource(Res.string.a11y_volume, name),
+                readout = EngineParams::volumeDbText,
+            )
+        }
+        GridChip(stringResource(Res.string.mixer_mute_short), fader.mute, c.red, Modifier.fillMaxWidth(), said = stringResource(Res.string.a11y_mute, name)) {
+            queue.moveFader(deck, queue.faders[deck].copy(mute = !queue.faders[deck].mute))
         }
     }
 }
@@ -673,12 +911,15 @@ private fun ChannelStrip(
     knobDial: Dp = Dp.Unspecified,
     /** The strip fills the height and the fader takes what's left, as with knobs. */
     grow: Boolean = false,
+    /** Knobs in a column beside the fader and the MIDI tag on the name line, for a short mixer like a phone's sideways. Needs [knobDial]. */
+    compact: Boolean = false,
 ) {
+    val deck = songDeck()
     val c = Acid.colors
     val knobs = knobDial != Dp.Unspecified
     var askClear by remember { mutableStateOf(false) }
     val m = track.mixer
-    fun live(name: String, v01: Float) = NativeEngine.setParam(index, "channel", name, v01)
+    fun live(name: String, v01: Float) = NativeEngine.setParam(deck.rack(index), "channel", name, v01)
     fun gesture(name: String, v01: Float, update: (Mixer) -> Mixer) {
         live(name, v01)
         editor.updateGesture { t -> t.copy(mixer = update(t.mixer)) }
@@ -719,6 +960,34 @@ private fun ChannelStrip(
         }
     }
 
+    // Pan and the two sends as knobs: under the fader, or beside it when compact.
+    val knobColumn: @Composable () -> Unit = {
+        val sendA = sendNames.getOrElse(0) { stringResource(Res.string.mixer_send, 1) }
+        val sendB = sendNames.getOrElse(1) { stringResource(Res.string.mixer_send, 2) }
+        Knob(
+            stringResource(Res.string.mixer_pan), EngineParams.pan01(m.pan), panShort(m.pan), Modifier.mappable(map("pan")), size = knobDial, compact = true,
+            accent = c.accent,
+            onStart = { editor.beginGesture(index) },
+            onChange = { v -> gesture("pan", v) { it.copy(pan = EngineParams.panFrom01(v)) } },
+            onEnd = { editor.endGesture() },
+            onReset = { back("pan", EngineParams.pan01(MIXER_DEFAULT.pan)) { it.copy(pan = MIXER_DEFAULT.pan) } },
+        )
+        Knob(
+            sendA, m.sendReverb, "${(m.sendReverb * 100).roundToInt()}", Modifier.mappable(map("sendreverb")), size = knobDial, compact = true,
+            onStart = { editor.beginGesture(index) },
+            onChange = { v -> gesture("sendreverb", v) { it.copy(sendReverb = v) } },
+            onEnd = { editor.endGesture() },
+            onReset = { back("sendreverb", MIXER_DEFAULT.sendReverb) { it.copy(sendReverb = MIXER_DEFAULT.sendReverb) } },
+        )
+        Knob(
+            sendB, m.sendDelay, "${(m.sendDelay * 100).roundToInt()}", Modifier.mappable(map("senddelay")), size = knobDial, compact = true,
+            onStart = { editor.beginGesture(index) },
+            onChange = { v -> gesture("senddelay", v) { it.copy(sendDelay = v) } },
+            onEnd = { editor.endGesture() },
+            onReset = { back("senddelay", MIXER_DEFAULT.sendDelay) { it.copy(sendDelay = MIXER_DEFAULT.sendDelay) } },
+        )
+    }
+    val midiSaid = stringResource(Res.string.a11y_midi_channel, track.name)
     Column(
         Modifier.width(stripW).then(if (knobs || grow) Modifier.fillMaxHeight() else if (room == Dp.Infinity) Modifier else Modifier.heightIn(max = room))
             .clip(RoundedCornerShape(6.dp)).background(c.cardAlt)
@@ -733,7 +1002,15 @@ private fun ChannelStrip(
         // a window listing the lanes.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(track.name, color = c.text, fontSize = AcidText.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                lineHeight = if (knobs) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified)
+                lineHeight = if (knobs) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                modifier = if (compact) Modifier.weight(1f, fill = false) else Modifier)
+            if (compact && m.midiMode != 0) Text(
+                stringResource(Res.string.mixer_midi_tag, m.midiChannel + 1),
+                color = c.teal, fontSize = AcidText.caption, maxLines = 1, lineHeight = 12.sp,
+                modifier = Modifier.padding(start = 3.dp).semantics {
+                    contentDescription = midiSaid; stateDescription = "${m.midiChannel + 1}"
+                },
+            )
             if (automated.isNotEmpty()) {
                 // The glyph is small, so the touch area is padded out to 32 dp
                 // without making the name line taller.
@@ -753,7 +1030,8 @@ private fun ChannelStrip(
         }
         // A steady "midi N" tag when the track sends MIDI. The line is always
         // there so nothing moves when the mode changes; the settings are in the track's window.
-        run {
+        // Compact, it's on the name line instead.
+        if (!compact) run {
             val on = m.midiMode != 0
             val said = stringResource(Res.string.a11y_midi_channel, track.name)
             Text(
@@ -771,7 +1049,7 @@ private fun ChannelStrip(
             LiveMeter(peak, Modifier.width(8.dp).fillMaxHeight())
             VerticalFader(
                 value = EngineParams.volume01(m.volume),
-                modifier = Modifier.width(if (knobs) fillFaderW(stripW) else 36.dp).fillMaxHeight().mappable(map("gain")),
+                modifier = Modifier.width(if (compact) COMPACT_FADER_W else if (knobs) fillFaderW(stripW) else 36.dp).fillMaxHeight().mappable(map("gain")),
                 accent = colour,
                 onStart = { editor.beginGesture(index) },
                 onChange = { v -> gesture("gain", v) { it.copy(volume = EngineParams.volumeFrom01(v)) } },
@@ -780,33 +1058,13 @@ private fun ChannelStrip(
                 name = stringResource(Res.string.a11y_volume, track.name),
                 readout = EngineParams::volumeDbText,
             )
+            if (compact) Column(
+                Modifier.weight(1f).fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceEvenly,
+            ) { knobColumn() }
         }
-        if (knobs) {
-            val sendA = sendNames.getOrElse(0) { stringResource(Res.string.mixer_send, 1) }
-            val sendB = sendNames.getOrElse(1) { stringResource(Res.string.mixer_send, 2) }
-            Knob(
-                stringResource(Res.string.mixer_pan), EngineParams.pan01(m.pan), panShort(m.pan), Modifier.mappable(map("pan")), size = knobDial, compact = true,
-                accent = c.accent,
-                onStart = { editor.beginGesture(index) },
-                onChange = { v -> gesture("pan", v) { it.copy(pan = EngineParams.panFrom01(v)) } },
-                onEnd = { editor.endGesture() },
-                onReset = { back("pan", EngineParams.pan01(MIXER_DEFAULT.pan)) { it.copy(pan = MIXER_DEFAULT.pan) } },
-            )
-            Knob(
-                sendA, m.sendReverb, "${(m.sendReverb * 100).roundToInt()}", Modifier.mappable(map("sendreverb")), size = knobDial, compact = true,
-                onStart = { editor.beginGesture(index) },
-                onChange = { v -> gesture("sendreverb", v) { it.copy(sendReverb = v) } },
-                onEnd = { editor.endGesture() },
-                onReset = { back("sendreverb", MIXER_DEFAULT.sendReverb) { it.copy(sendReverb = MIXER_DEFAULT.sendReverb) } },
-            )
-            Knob(
-                sendB, m.sendDelay, "${(m.sendDelay * 100).roundToInt()}", Modifier.mappable(map("senddelay")), size = knobDial, compact = true,
-                onStart = { editor.beginGesture(index) },
-                onChange = { v -> gesture("senddelay", v) { it.copy(sendDelay = v) } },
-                onEnd = { editor.endGesture() },
-                onReset = { back("senddelay", MIXER_DEFAULT.sendDelay) { it.copy(sendDelay = MIXER_DEFAULT.sendDelay) } },
-            )
-        }
+        if (knobs && !compact) knobColumn()
         if (!knobs) Labeled(stringResource(Res.string.mixer_pan)) {
             MiniSlider(
                 value = EngineParams.pan01(m.pan), centered = true,
@@ -844,21 +1102,22 @@ private fun ChannelStrip(
                 readout = EngineParams::percentText,
             )
         }
-        if (knobs) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            GridChip(stringResource(Res.string.mixer_mute_short), m.mute, c.red, Modifier.weight(1f).mappable(map("mute")), said = stringResource(Res.string.a11y_mute, track.name)) { tap { it.copy(mute = !it.mute) } }
-            GridChip(stringResource(Res.string.mixer_solo_short), m.solo, c.accent, Modifier.weight(1f).mappable(map("solo")), said = stringResource(Res.string.a11y_solo, track.name)) { tap { it.copy(solo = !it.solo) } }
-        } else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            ToggleChip(stringResource(Res.string.mixer_mute_short), m.mute, c.red, Modifier.mappable(map("mute")), said = stringResource(Res.string.a11y_mute, track.name)) { tap { it.copy(mute = !it.mute) } }
-            ToggleChip(stringResource(Res.string.mixer_solo_short), m.solo, c.accent, Modifier.mappable(map("solo")), said = stringResource(Res.string.a11y_solo, track.name)) { tap { it.copy(solo = !it.solo) } }
-        }
         // Where the sound goes: the master, or one of the mixer's groups, from a menu.
-        if (groups.isNotEmpty()) {
+        // Compact, it's a chip on the mute and solo row with just the name.
+        val routes = groups.isNotEmpty()
+        val route: @Composable (Modifier) -> Unit = { modifier ->
             val to = groups.getOrNull(m.output - 1)
             val master = stringResource(Res.string.mixer_master)
             var menu by remember { mutableStateOf(false) }
-            Box {
-                ToggleChip(stringResource(Res.string.mixer_to, to ?: master), false, c.teal, Modifier.width(stripW - 8.dp).mappable(map("output")), padding = 3.dp,
-                    said = stringResource(Res.string.a11y_output, track.name), state = to ?: master) { menu = true }
+            Box(modifier) {
+                if (compact) {
+                    GridChip(to ?: master, false, c.teal, Modifier.fillMaxWidth().mappable(map("output")),
+                        said = stringResource(Res.string.a11y_output, track.name), state = to ?: master,
+                        short = (to ?: master).take(3), fontSize = AcidText.label) { menu = true }
+                } else {
+                    ToggleChip(stringResource(Res.string.mixer_to, to ?: master), false, c.teal, Modifier.width(stripW - 8.dp).mappable(map("output")), padding = 3.dp,
+                        said = stringResource(Res.string.a11y_output, track.name), state = to ?: master) { menu = true }
+                }
                 val menuScroll = rememberScrollState()
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     ScaledMenu(menuScroll) {
@@ -872,6 +1131,18 @@ private fun ChannelStrip(
                 }
             }
         }
+        if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            GridChip(stringResource(Res.string.mixer_mute_short), m.mute, c.red, Modifier.width(COMPACT_CHIP_W).mappable(map("mute")), said = stringResource(Res.string.a11y_mute, track.name)) { tap { it.copy(mute = !it.mute) } }
+            GridChip(stringResource(Res.string.mixer_solo_short), m.solo, c.accent, Modifier.width(COMPACT_CHIP_W).mappable(map("solo")), said = stringResource(Res.string.a11y_solo, track.name)) { tap { it.copy(solo = !it.solo) } }
+            if (routes) route(Modifier.weight(1f))
+        } else if (knobs) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            GridChip(stringResource(Res.string.mixer_mute_short), m.mute, c.red, Modifier.weight(1f).mappable(map("mute")), said = stringResource(Res.string.a11y_mute, track.name)) { tap { it.copy(mute = !it.mute) } }
+            GridChip(stringResource(Res.string.mixer_solo_short), m.solo, c.accent, Modifier.weight(1f).mappable(map("solo")), said = stringResource(Res.string.a11y_solo, track.name)) { tap { it.copy(solo = !it.solo) } }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            ToggleChip(stringResource(Res.string.mixer_mute_short), m.mute, c.red, Modifier.mappable(map("mute")), said = stringResource(Res.string.a11y_mute, track.name)) { tap { it.copy(mute = !it.mute) } }
+            ToggleChip(stringResource(Res.string.mixer_solo_short), m.solo, c.accent, Modifier.mappable(map("solo")), said = stringResource(Res.string.a11y_solo, track.name)) { tap { it.copy(solo = !it.solo) } }
+        }
+        if (routes && !compact) route(Modifier)
     }
 }
 
@@ -893,11 +1164,14 @@ private fun MasterStrip(
     fullH: Dp = Dp.Unspecified,
     stripW: Dp = MASTER_W,
     knobDial: Dp = Dp.Unspecified,
+    /** The knob layout with lower send chips and only the integrated loudness, for a short mixer. Needs [knobDial]. */
+    compact: Boolean = false,
 ) {
+    val deck = songDeck()
     val c = Acid.colors
     val knobs = knobDial != Dp.Unspecified
     val master = song.master
-    fun live(name: String, v01: Float) = NativeEngine.setParam(0, "master", name, v01)
+    fun live(name: String, v01: Float) = NativeEngine.setParam(deck.base, "master", name, v01)
     fun gesture(name: String, v01: Float, update: (Song) -> Song) {
         live(name, v01)
         editor.updateSongGesture(update)
@@ -936,7 +1210,7 @@ private fun MasterStrip(
         var lufs by remember { mutableStateOf(floatArrayOf(-120f, -120f, -120f, -120f)) }
         LaunchedEffect(Unit) {
             while (true) {
-                lufs = NativeEngine.loudness()
+                lufs = if (deck.queued) NativeEngine.deckLoudness(1) else NativeEngine.loudness()
                 kotlinx.coroutines.delay(250)
             }
         }
@@ -954,7 +1228,7 @@ private fun MasterStrip(
                     onStart = { editor.beginSongGesture() },
                     onChange = { v -> gesture("volume", v) { s -> s.copy(master = s.master.copy(volume = EngineParams.volumeFrom01(v))) } },
                     onEnd = { editor.endSongGesture() },
-                    onReset = { backMaster(editor, "volume", EngineParams.volume01(MASTER_DEFAULT.volume)) { it.copy(master = it.master.copy(volume = MASTER_DEFAULT.volume)) } },
+                    onReset = { backMaster(editor, deck.base, "volume", EngineParams.volume01(MASTER_DEFAULT.volume)) { it.copy(master = it.master.copy(volume = MASTER_DEFAULT.volume)) } },
                     name = stringResource(Res.string.a11y_volume, stringResource(Res.string.a11y_master)),
                     readout = EngineParams::volumeDbText,
                 )
@@ -969,19 +1243,21 @@ private fun MasterStrip(
                         onStart = { editor.beginSongGesture() },
                         onChange = { v -> gesture("limiterdrive", v) { s -> s.copy(master = s.master.copy(limiter = s.master.limiter.copy(drive = v))) } },
                         onEnd = { editor.endSongGesture() },
-                        onReset = { backMaster(editor, "limiterdrive", MASTER_DEFAULT.limiter.drive) { it.copy(master = it.master.copy(limiter = it.master.limiter.copy(drive = MASTER_DEFAULT.limiter.drive))) } },
+                        onReset = { backMaster(editor, deck.base, "limiterdrive", MASTER_DEFAULT.limiter.drive) { it.copy(master = it.master.copy(limiter = it.master.limiter.copy(drive = MASTER_DEFAULT.limiter.drive))) } },
                         said = stringResource(Res.string.a11y_limit_drive),
                     )
                     // Integrated over the unit, then short-term and true peak. A tap resets.
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable { NativeEngine.resetLoudness() }.padding(vertical = 2.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable { if (deck.queued) NativeEngine.deckResetLoudness(1) else NativeEngine.resetLoudness() }.padding(vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(fmt(lufs[2]), color = c.textHi, fontSize = 16.sp, lineHeight = 17.sp, maxLines = 1, softWrap = false)
                         Text("LUFS", color = c.textMid, fontSize = AcidText.caption, lineHeight = 11.sp, maxLines = 1, softWrap = false)
-                        LoudnessFigure(stringResource(Res.string.mixer_lufs_short), fmt(lufs[1]), c.textMid, big = true)
-                        LoudnessFigure(stringResource(Res.string.mixer_true_peak), fmt(lufs[3]), if (lufs[3] > -1f) c.red else c.textMid, big = true)
+                        if (!compact) {
+                            LoudnessFigure(stringResource(Res.string.mixer_lufs_short), fmt(lufs[1]), c.textMid, big = true)
+                            LoudnessFigure(stringResource(Res.string.mixer_true_peak), fmt(lufs[3]), if (lufs[3] > -1f) c.red else c.textMid, big = true)
+                        }
                     }
                 }
             }
@@ -998,7 +1274,7 @@ private fun MasterStrip(
                     onStart = { editor.beginSongGesture() },
                     onChange = { v -> gesture("volume", v) { s -> s.copy(master = s.master.copy(volume = EngineParams.volumeFrom01(v))) } },
                     onEnd = { editor.endSongGesture() },
-                    onReset = { backMaster(editor, "volume", EngineParams.volume01(MASTER_DEFAULT.volume)) { it.copy(master = it.master.copy(volume = MASTER_DEFAULT.volume)) } },
+                    onReset = { backMaster(editor, deck.base, "volume", EngineParams.volume01(MASTER_DEFAULT.volume)) { it.copy(master = it.master.copy(volume = MASTER_DEFAULT.volume)) } },
                     name = stringResource(Res.string.a11y_volume, stringResource(Res.string.a11y_master)),
                     readout = EngineParams::volumeDbText,
                 )
@@ -1008,7 +1284,7 @@ private fun MasterStrip(
                     onStart = { editor.beginSongGesture() },
                     onChange = { v -> gesture("limiterdrive", v) { s -> s.copy(master = s.master.copy(limiter = s.master.limiter.copy(drive = v))) } },
                     onEnd = { editor.endSongGesture() },
-                    onReset = { backMaster(editor, "limiterdrive", MASTER_DEFAULT.limiter.drive) { it.copy(master = it.master.copy(limiter = it.master.limiter.copy(drive = MASTER_DEFAULT.limiter.drive))) } },
+                    onReset = { backMaster(editor, deck.base, "limiterdrive", MASTER_DEFAULT.limiter.drive) { it.copy(master = it.master.copy(limiter = it.master.limiter.copy(drive = MASTER_DEFAULT.limiter.drive))) } },
                     readout = EngineParams::percentText,
                     name = stringResource(Res.string.a11y_limit_drive))
             }
@@ -1018,7 +1294,7 @@ private fun MasterStrip(
             Column(
                 Modifier.fillMaxWidth().then(if (fullH != Dp.Unspecified) Modifier.weight(1f) else Modifier)
                     .clip(RoundedCornerShape(4.dp)).background(c.cardAlt)
-                    .clickable { NativeEngine.resetLoudness() }.padding(horizontal = 2.dp),
+                    .clickable { if (deck.queued) NativeEngine.deckResetLoudness(1) else NativeEngine.resetLoudness() }.padding(horizontal = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -1045,41 +1321,63 @@ private fun MasterStrip(
             val send = master.sendAt(slot)
             val bypass = !send.bypass
             editor.editSong { s -> s.withSendBypass(slot, bypass) }
-            NativeEngine.setParam(0, sendUnit(slot), "bypass", if (bypass) 1f else 0f, record = false)
+            NativeEngine.setParam(deck.base, sendUnit(slot), "bypass", if (bypass) 1f else 0f, record = false)
         }
         fun insertFlip(slot: Int) {
             val fx = master.insertAt(slot)
             val bypass = !fx.bypass
             editor.editSong { s -> s.withMasterInsertBypass(slot, bypass) }
-            NativeEngine.setParam(0, masterInsertUnit(slot), "bypass", if (bypass) 1f else 0f, record = false)
+            NativeEngine.setParam(deck.base, masterInsertUnit(slot), "bypass", if (bypass) 1f else 0f, record = false)
         }
-        val grid = Modifier.fillMaxWidth()
-        Row(grid, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            for (slot in 0 until SEND_SLOTS) {
-                val send = master.sendAt(slot)
-                GridChip(if (send.isEmpty) stringResource(Res.string.mixer_send, slot + 1) else send.type.lowercase(), !send.isEmpty && !send.bypass, c.teal,
-                         Modifier.weight(1f).let { if (send.isEmpty) it else it.onLongPress { sendFlip(slot) }.holdMark() },
-                         height = if (knobs) 40.dp else 26.dp,
-                         short = if (send.isEmpty) stringResource(Res.string.mixer_send_short, slot + 1) else shortFx(send.type),
-                         said = stringResource(Res.string.a11y_send_slot, slot + 1, send.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
-                         actions = if (send.isEmpty) emptyList() else listOf(action(stringResource(Res.string.a11y_slot_switch)) { sendFlip(slot) })) { editing = slot }
-            }
+        val chipH = if (knobs && !compact) 40.dp else 26.dp
+        val sendChip: @Composable (Int, Modifier) -> Unit = { slot, modifier ->
+            val send = master.sendAt(slot)
+            GridChip(if (send.isEmpty) stringResource(Res.string.mixer_send, slot + 1) else send.type.lowercase(), !send.isEmpty && !send.bypass, c.teal,
+                     modifier.let { if (send.isEmpty) it else it.onLongPress { sendFlip(slot) }.holdMark() },
+                     height = chipH, fontSize = if (compact) AcidText.caption else AcidText.body,
+                     short = if (send.isEmpty) stringResource(Res.string.mixer_send_short, slot + 1) else shortFx(send.type),
+                     said = stringResource(Res.string.a11y_send_slot, slot + 1, send.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
+                     actions = if (send.isEmpty) emptyList() else listOf(action(stringResource(Res.string.a11y_slot_switch)) { sendFlip(slot) })) { editing = slot }
         }
-        Row(grid, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            for (slot in 0 until MASTER_INSERT_SLOTS) {
-                val fx = master.insertAt(slot)
-                GridChip(if (fx.isEmpty) stringResource(Res.string.mixer_fx_slot, slot + 1) else fx.type.lowercase(), !fx.isEmpty && !fx.bypass, c.accent,
-                         Modifier.weight(1f).let { if (fx.isEmpty) it else it.onLongPress { insertFlip(slot) }.holdMark() }, height = 26.dp,
-                         short = if (fx.isEmpty) null else shortFx(fx.type),
-                         said = stringResource(Res.string.a11y_insert, stringResource(Res.string.a11y_master), slot + 1, fx.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
-                         actions = if (fx.isEmpty) emptyList() else listOf(action(stringResource(Res.string.a11y_slot_switch)) { insertFlip(slot) })) { editingInsert = slot }
-            }
+        val insertChip: @Composable (Int, Modifier) -> Unit = { slot, modifier ->
+            val fx = master.insertAt(slot)
+            GridChip(if (fx.isEmpty) stringResource(Res.string.mixer_fx_slot, slot + 1) else fx.type.lowercase(), !fx.isEmpty && !fx.bypass, c.accent,
+                     modifier.let { if (fx.isEmpty) it else it.onLongPress { insertFlip(slot) }.holdMark() }, height = 26.dp,
+                     fontSize = if (compact) AcidText.caption else AcidText.body,
+                     short = if (fx.isEmpty) null else shortFx(fx.type),
+                     said = stringResource(Res.string.a11y_insert, stringResource(Res.string.a11y_master), slot + 1, fx.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
+                     actions = if (fx.isEmpty) emptyList() else listOf(action(stringResource(Res.string.a11y_slot_switch)) { insertFlip(slot) })) { editingInsert = slot }
         }
-        Row(grid, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            GridChip(stringResource(Res.string.mixer_limiter), master.limiter.on, c.teal, Modifier.weight(1f).mappable(map("limiteron")), height = 26.dp, said = stringResource(Res.string.a11y_limiter)) {
+        val limiterChip: @Composable (Modifier) -> Unit = { modifier ->
+            GridChip(stringResource(Res.string.mixer_limiter), master.limiter.on, c.teal, modifier.mappable(map("limiteron")), height = 26.dp, said = stringResource(Res.string.a11y_limiter)) {
                 editor.editSong { s -> s.copy(master = s.master.copy(limiter = s.master.limiter.copy(on = !s.master.limiter.on))) }
             }
-            GridChip("♩", clickOn, c.accent, Modifier.weight(1f), height = 26.dp, said = stringResource(Res.string.a11y_click)) { onClick(!clickOn) }
+        }
+        val clickChip: @Composable (Modifier) -> Unit = { modifier ->
+            GridChip("♩", clickOn, c.accent, modifier, height = 26.dp, said = stringResource(Res.string.a11y_click)) { onClick(!clickOn) }
+        }
+        val grid = Modifier.fillMaxWidth()
+        if (compact) {
+            // Two rows of three, so the fader keeps more of a short strip.
+            Row(grid, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (slot in 0 until SEND_SLOTS) sendChip(slot, Modifier.weight(1f))
+                limiterChip(Modifier.weight(1f))
+            }
+            Row(grid, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (slot in 0 until MASTER_INSERT_SLOTS) insertChip(slot, Modifier.weight(1f))
+                clickChip(Modifier.weight(1f))
+            }
+        } else {
+            Row(grid, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (slot in 0 until SEND_SLOTS) sendChip(slot, Modifier.weight(1f))
+            }
+            Row(grid, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (slot in 0 until MASTER_INSERT_SLOTS) insertChip(slot, Modifier.weight(1f))
+            }
+            Row(grid, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                limiterChip(Modifier.weight(1f))
+                clickChip(Modifier.weight(1f))
+            }
         }
     }
 }
@@ -1126,6 +1424,9 @@ private fun GridChip(
     actions: List<androidx.compose.ui.semantics.CustomAccessibilityAction> = emptyList(),
     /** Shown instead of [label] when the label doesn't fit the chip's width. */
     short: String? = null,
+    fontSize: androidx.compose.ui.unit.TextUnit = AcidText.body,
+    /** Read as a value, like an output's destination. Null for an on/off chip. */
+    state: String? = null,
     onClick: () -> Unit,
 ) {
     val c = Acid.colors
@@ -1133,13 +1434,13 @@ private fun GridChip(
     Box(
         modifier
             .clickable(onClick = onClick)
-            .then(if (said != null) Modifier.button(said, stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off), actions) else Modifier)
+            .then(if (said != null) Modifier.button(said, state ?: stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off), actions) else Modifier)
             .reach(),
         propagateMinConstraints = true,
     ) {
         Box(Modifier.height(height).clip(RoundedCornerShape(4.dp)).background(toggleFill(on, colour)), contentAlignment = Alignment.Center) {
             Text(
-                if (short != null && tooLong) short else label, color = toggleInk(on, colour), fontSize = AcidText.body,
+                if (short != null && tooLong) short else label, color = toggleInk(on, colour), fontSize = fontSize,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
                 onTextLayout = { if (short != null && it.didOverflowWidth) tooLong = true },
             )
@@ -1200,6 +1501,24 @@ private val PALETTE = listOf(
 )
 
 private val STRIP_W = 76.dp
+
+/**
+ * A compact strip: meter, a narrow fader and a column of knobs whose words
+ * fit "reverb", with room on the mute and solo row for the output's name.
+ */
+private val COMPACT_STRIP_W = 96.dp
+private val COMPACT_FADER_W = 22.dp
+private val COMPACT_CHIP_W = 22.dp
+/** The compact master, wide enough for its chips three across. */
+private val COMPACT_MASTER_W = 112.dp
+/** A compact strip less its knob column: padding, name, two gaps and the mute and solo row. */
+private val COMPACT_CHROME = 8.dp + 16.dp + 3.dp * 2 + 28.dp
+/** A knob's label and value lines, compact. */
+private val KNOB_WORDS = 22.dp
+private val COMPACT_DIAL_MIN = 14.dp
+private val COMPACT_DIAL_MAX = 26.dp
+/** The focused song's name over its strips, beside the set's song strips. */
+private val SET_HEAD_H = 18.dp
 
 /** The narrowest a strip gets on the second screen before the row scrolls. */
 private val KNOB_STRIP_MIN = 44.dp
@@ -1328,6 +1647,7 @@ fun SongSlotDialog(
     editor: SongEditor,
     onDismiss: () -> Unit,
 ) {
+    val deck = songDeck()
     val c = Acid.colors
     // The editor's song isn't state this window observes (it's in its own
     // Dialog window), so every edit bumps this and reading it redraws the
@@ -1361,12 +1681,12 @@ fun SongSlotDialog(
         }
         if (now.bypass != opened.bypass) {
             editor.editSong { s -> withBypass(s, slot, opened.bypass) }
-            NativeEngine.setParam(0, unitOf(slot), "bypass", if (opened.bypass) 1f else 0f, record = false)
+            NativeEngine.setParam(deck.base, unitOf(slot), "bypass", if (opened.bypass) 1f else 0f, record = false)
         }
         edits++
         if (now.type == opened.type) {
-            for (p in info) NativeEngine.setParam(0, unitOf(slot), p.name, opened.params[p.name] ?: p.defaultNormalized, record = false)
-            for (p in modInfo) NativeEngine.setParam(0, unitOf(slot), p.name, opened.params[p.name] ?: p.defaultNormalized, record = false)
+            for (p in info) NativeEngine.setParam(deck.base, unitOf(slot), p.name, opened.params[p.name] ?: p.defaultNormalized, record = false)
+            for (p in modInfo) NativeEngine.setParam(deck.base, unitOf(slot), p.name, opened.params[p.name] ?: p.defaultNormalized, record = false)
         }
     }
     // What the slot holds, as a menu. Turned or on a square phone it sits in
@@ -1424,7 +1744,7 @@ fun SongSlotDialog(
                 ) { v ->
                     val bypass = v == 0
                     editor.editSong { s -> withBypass(s, slot, bypass) }
-                    NativeEngine.setParam(0, unitOf(slot), "bypass", if (bypass) 1f else 0f, record = false)
+                    NativeEngine.setParam(deck.base, unitOf(slot), "bypass", if (bypass) 1f else 0f, record = false)
                     edits++
                 }
                 // The knobs read the document, not the engine. Nothing else
@@ -1435,13 +1755,13 @@ fun SongSlotDialog(
                     value = { n -> send.params[n] ?: (info + modInfo).firstOrNull { it.name == n }?.defaultNormalized ?: 0f },
                     start = { editor.beginSongGesture() },
                     change = { n, nv ->
-                        NativeEngine.setParam(0, unitOf(slot), n, nv, record = false)
+                        NativeEngine.setParam(deck.base, unitOf(slot), n, nv, record = false)
                         editor.updateSongGesture { s -> withParam(s, slot, n, nv) }
                         edits++
                     },
                     end = { editor.endSongGesture() },
                     set = { n, nv ->
-                        NativeEngine.setParam(0, unitOf(slot), n, nv, record = false)
+                        NativeEngine.setParam(deck.base, unitOf(slot), n, nv, record = false)
                         editor.editSong { s -> withParam(s, slot, n, nv) }
                         edits++
                     },
@@ -1469,8 +1789,9 @@ private val GROUP_DEFAULT = MixGroup()
 private val MASTER_DEFAULT = Master()
 
 /** Put a master or group value back to its default, in the song and in the engine. */
-private fun backMaster(editor: SongEditor, name: String, v01: Float, update: (Song) -> Song) {
-    NativeEngine.setParam(0, "master", name, v01)
+/** [base] is the song's first app rack (SongDeck.base), whose deck's master this is. */
+private fun backMaster(editor: SongEditor, base: Int, name: String, v01: Float, update: (Song) -> Song) {
+    NativeEngine.setParam(base, "master", name, v01)
     editor.editSong(update)
 }
 

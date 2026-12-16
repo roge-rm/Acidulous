@@ -50,6 +50,8 @@ Per-note bend, pressure and slide are recorded with the notes.
 
 The Exquis and the Launchpad Pro have pages of their own:
 [Exquis](07-midi-and-sync/exquis.md) and [Launchpad Pro](07-midi-and-sync/launchpad.md).
+With two songs loaded, both show the two songs side by side and have a button
+to jump between them, and the Exquis has the crossfader on knob 4.
 
 ### Pedals
 
@@ -73,9 +75,9 @@ where it moved; on everything else it's up or down. Drum machines ignore them.
 
 ## Mapping a controller
 
-Long-press redo to enter mapping mode. **MIDI mapping** in **file** does the same. A line at the bottom says mapping is on, and tapping it leaves. Controls that can be mapped are
+Long-press redo to enter mapping mode. So does **mode** under **mapping**, at the top of **MIDI…** in **file**. A line at the bottom says mapping is on, and tapping it leaves. Controls that can be mapped are
 highlighted. Tap one, then move a knob or press a key on your controller to link
-them. Knobs, faders, mixer controls and transport buttons can all be mapped to a
+them. Knobs, faders, mixer controls, transport buttons and the set's crossfader can all be mapped to a
 CC or a note.
 
 A mapped knob records into automation like moving it by hand. Mapped buttons

@@ -57,6 +57,12 @@ expect val FILE_SEPARATOR: String
  */
 expect fun File.writeBytesSafely(bytes: ByteArray)
 
+/** Up to the first [count] bytes of the file. */
+expect fun File.readHead(count: Int): ByteArray
+
+/** Overwrites bytes in place from [offset], leaving the rest of the file as it is. */
+expect fun File.writeAt(offset: Long, bytes: ByteArray)
+
 /** Writes a zip, one entry at a time. */
 expect class ZipWriter(out: File) {
     fun add(name: String, bytes: ByteArray)

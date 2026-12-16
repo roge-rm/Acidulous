@@ -2,7 +2,8 @@
 ## The recording window
 
 One window handles recording, and it opens wherever a machine needs audio: a
-pad on Forage, a loop for Dice, a buffer for Pollen or a take for Molt.
+pad on Forage, a loop for Dice, a buffer for Pollen or a take for Molt. **sound**
+on the record page of Settings opens it too, on record or library.
 
 - **Record** - choose the input, watch the level and record.
   - **source** is **in** for the microphone or what's plugged in, or

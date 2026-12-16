@@ -139,6 +139,62 @@ object SongStore {
     fun loadSession(): Song? =
         sessionFile().takeIf { it.isFile }?.let { runCatching { decode(it.readText()) }.getOrNull() }
 
+    /** The queued song, kept beside the session so it comes back queued with its edits. */
+    fun queuedFile(): File = File(EngineAssets.userRoot(), "queued.json")
+
+    /** Writes the queued song, or removes the file with none. */
+    fun saveQueued(queued: QueuedSession?) {
+        if (queued == null) queuedFile().delete()
+        else queuedFile().writeTextSafely(json.encodeToString(QueuedSession.serializer(), queued))
+    }
+
+    private val queuedLock = Any()
+    private var queuedWritten = 0L
+    private var queuedCounted = 0L
+
+    /** The number for the next [saveQueued], counted up on each call so an older save never writes over a newer one. */
+    fun nextQueuedSave(): Long = com.rm.acidulous.util.locked(queuedLock) { ++queuedCounted }
+
+    /**
+     * [saveQueued] and [saveQuestions] as save number [number], skipped if a
+     * newer one is already written. Any thread.
+     */
+    fun saveQueued(queued: QueuedSession?, questions: List<Song>, number: Long) = com.rm.acidulous.util.locked(queuedLock) {
+        if (number > queuedWritten) {
+            runCatching { saveQueued(queued); saveQuestions(questions) }.onSuccess { queuedWritten = number }
+        }
+    }
+
+    /** The set's mix: crossfader, song faders and where the perform effects run. */
+    fun mixFile(): File = File(EngineAssets.userRoot(), "mix.json")
+
+    /** Writes the set's mix, or removes the file when it's all at rest. */
+    fun saveMix(mix: SetMixSession) {
+        if (mix == SetMixSession()) mixFile().delete()
+        else mixFile().writeTextSafely(json.encodeToString(SetMixSession.serializer(), mix))
+    }
+
+    fun loadMix(): SetMixSession? = mixFile().takeIf { it.isFile }?.let { f ->
+        runCatching { json.decodeFromString(SetMixSession.serializer(), f.readText()) }.getOrNull()
+    }
+
+    /** Songs still waiting for "save changes?", kept so the question is asked again after a quit. */
+    fun questionsFile(): File = File(EngineAssets.userRoot(), "asking.json")
+
+    /** Writes [songs], or removes the file with none. */
+    fun saveQuestions(songs: List<Song>) {
+        if (songs.isEmpty()) questionsFile().delete()
+        else questionsFile().writeTextSafely(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Song.serializer()), songs))
+    }
+
+    fun loadQuestions(): List<Song> = questionsFile().takeIf { it.isFile }?.let { f ->
+        runCatching { json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Song.serializer()), f.readText()).map(::normalise) }.getOrNull()
+    }.orEmpty()
+
+    fun loadQueued(): QueuedSession? = queuedFile().takeIf { it.isFile }?.let { f ->
+        runCatching { json.decodeFromString(QueuedSession.serializer(), f.readText()).let { it.copy(song = normalise(it.song)) } }.getOrNull()
+    }
+
     fun delete(name: String): Boolean = fileFor(name).delete()
 
     fun exists(name: String): Boolean = fileFor(name).isFile

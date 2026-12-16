@@ -58,6 +58,8 @@ class MasterBus {
      * before the fader, or on one group after its inserts and before its fader.
      */
     Perform perform;
+    /** The engine runs [perform] on the set's output instead, so this bus skips it. Audio thread, set before process. */
+    void setPerformElsewhere(bool elsewhere) { performElsewhere = elsewhere; }
 
     // Per block. fade is the scene fade multiplier (1 = none). A click may be
     // pending from the metronome. The tick range is passed on to the sends,
@@ -176,8 +178,9 @@ class MasterBus {
 
   private:
     ParamSet params_;
-    /** Where the performance effects ran last block: a group, or -1 for the whole mix. */
+    /** Where the performance effects ran last block: a group, -1 for the whole mix, -2 the set's output. */
     int32_t performWas = -1;
+    bool performElsewhere = false;
     /** The song's tuning for the inserts and sends here, set by the engine each block; null is equal temperament. */
     const float *tuning_ = nullptr;
     Effect *sends[kSendSlots]{};

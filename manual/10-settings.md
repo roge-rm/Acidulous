@@ -9,6 +9,7 @@
   English, or French as written in Canada or in France (the same words; France
   puts a narrow space before ; ! and ?). Not in a browser, which uses its own.
 - **size** - makes everything bigger, in four steps.
+- **two songs** - with a second song queued: auto, side by side or stacked. Auto stacks them with the screen upright.
 - **second screen size** - the same for the second screen. Only there while the device has a second screen.
 <!-- desktop: - **screen scale** - how big the whole window is drawn. **system** takes the computer's own setting. -->
 - **stay awake** - on keeps the screen on while the song plays.
@@ -51,6 +52,8 @@
 
 ## record
 
+- **sound** - opens the recording window on **record** or **library**. See
+  Recording and samples.
 - **depth** - the bit depth for recordings and exports.
 - **count-in** - bars of clicks before recording starts.
 - **quantise** - moves what you play onto the clip's grid. **off** leaves notes
@@ -74,7 +77,7 @@ song starts with no tracks at all.
 
 On a device with a second built-in screen, like the Retroid Pocket Duo, the app opens on both. The top screen is the app as usual, and the bottom one follows it. Turn **second screen** off in Settings to use the top one alone.
 
-With an editor or a track on top, the bottom screen has tabs along its top edge: **keys** (**pads** on a drum machine), which is the playing strip with the octave, the chord, scale and arp chips and the wheels, and **panel**, which is that machine's panel. With the song screen on top, the tabs are **hold**, **pad**, **live**, **fx** and **mix**. The bottom screen remembers its tab for each kind of top screen. With a track on top, its patch bar moves to the top of the bottom screen: the patch name, save and browse on the left, and the arrows and the mark that folds the top screen's panel on the right, by the tabs.
+With an editor or a track on top, the bottom screen has tabs along its top edge: **keys** (**pads** on a drum machine), which is the playing strip with the octave, the chord, scale and arp chips and the wheels, and **panel**, which is that machine's panel. With the song screen on top, the tabs are **hold**, **pad**, **live**, **fx** and **mix**, and **decks** while two songs are loaded. The bottom screen remembers its tab for each kind of top screen. With a track on top, its patch bar moves to the top of the bottom screen: the patch name, save and browse on the left, and the arrows and the mark that folds the top screen's panel on the right, by the tabs.
 
 On **keys** the **piano | grid** chip, set for each track, picks between a piano, two rows an octave apart to start with, and a grid of pads. The grid's rows are a fourth apart, with the root at the bottom left. While a scale is running, the **in key | all** chip, the same for every track, picks between only the scale's notes and every note with the others dimmed. On the isomorphic grid the pads stay put, and **in key** leaves the pads out of key blank.
 
@@ -84,7 +87,9 @@ Hold **piano** to open the piano window. Under the editor, tap **piano** beside 
 
 Whatever the bottom screen shows leaves the top one: with **keys** (or **pads**) below, the top editor has no playing strip, so the roll gets that height. With **panel** below, the top keeps the strip and drops the panel, so the roll gets the room, the width or the height. The panel below fills the screen with its knobs at one size, and scrolls sideways when the cards don't fit.
 
-On **mix**, every strip has pan and both sends as knobs, and the master shows its two sends. When the tracks don't fit across, the mixer goes to normal size. On **fx**, the chips **sends**, **master** and the track's name pick what is shown: the two sends, the master's inserts or that track's inserts. Tap the track's chip again for the next track. On a small bottom screen they show one at a time, and the numbers at the right pick which. **hold**, **pad** and **live**, left of **fx**, open the perform pages here. They're the same pages as on the top screen, so what you hold on one shows on the other.
+On **mix**, every strip has pan and both sends as knobs, and the master shows its two sends. When the tracks don't fit across, the mixer goes to normal size. With two songs loaded, the song strips, the crossfader and **rec** come first. On **fx**, the chips **sends**, **master** and the track's name pick what is shown: the two sends, the master's inserts or that track's inserts. Tap the track's chip again for the next track. On a small bottom screen they show one at a time, and the numbers at the right pick which. **hold**, **pad** and **live**, left of **fx**, open the perform pages here. They're the same pages as on the top screen, so what you hold on one shows on the other.
+
+**decks** has both songs' scenes, a row each with A on top as on the grid, and the crossfader under them, so the top screen can stay on one song's grid. Tap a scene to start it on its song, as on the grid. In song mode only the open song's row plays, since the other one waits for its change.
 
 The keys and a controller follow the screen you touched last, and play the same track on either. To move them without touching, press **L3** (the left stick) or **Ctrl+Tab** (**Alt+O**). While you type in a box on the bottom screen, the keys stay there until you're done.
 

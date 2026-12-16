@@ -39,6 +39,8 @@ struct MidiMessage {
      * channel, so it has its own byte.
      */
     uint8_t channel = 0xff;
+    /** The deck the status nibble's rack is on. */
+    uint8_t deck = 0;
 };
 
 constexpr uint8_t kNoChannel = 0xff;
@@ -103,6 +105,7 @@ constexpr int32_t kPerfSostenuto = 3; // CC 66, the keys already down
 constexpr int32_t kPerfSoft = 4;      // CC 67, una corda
 
 struct ParamMessage {
+    /** An engine rack, deck * kRackCount + track. */
     int32_t rack = 0;
     Unit unit = Unit::Machine;
     int32_t index = 0; // into the unit's ParamDef table
@@ -113,6 +116,8 @@ struct ParamMessage {
      * next multiple of this (e.g. a bar). Used by the perform page's mutes.
      */
     int32_t quantise = 0;
+    /** The deck for the song-level units (master, sends, groups, their inserts). */
+    int32_t deck = 0;
 };
 
 /** 1024 events is plenty of headroom for sixteen tracks of notes plus a
