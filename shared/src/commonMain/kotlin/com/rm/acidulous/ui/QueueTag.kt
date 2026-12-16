@@ -158,6 +158,12 @@ internal fun ChangeDialog(
                 Choice(label, s.glideBars == n) { set { it.copy(glideBars = n) } }
             }
         }
+        if (s.glideBars > 0) {
+            Section(stringResource(Res.string.queue_scene_tempo)) {
+                Choice(stringResource(Res.string.queue_jump), !s.jumpGlides) { set { it.copy(jumpGlides = false) } }
+                Choice(stringResource(Res.string.queue_glide_plain), s.jumpGlides) { set { it.copy(jumpGlides = true) } }
+            }
+        }
         if (onTranspose != null) {
             val max = com.rm.acidulous.model.SetEntry.TRANSPOSE_MAX
             Section(stringResource(Res.string.queue_transpose)) {

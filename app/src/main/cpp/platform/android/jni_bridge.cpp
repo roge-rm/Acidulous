@@ -1589,8 +1589,9 @@ Java_com_rm_acidulous_engine_EngineNative_nativeSetSetPerformDeck(JNIEnv *, jobj
 }
 
 JNIEXPORT void JNICALL
-Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetFollow(JNIEnv *, jobject, jint deck, jint leader, jlong offset, jlong glide) {
-    host().setFollow(deck, leader, offset, glide);
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetFollow(JNIEnv *, jobject, jint deck, jint leader, jlong offset, jlong glide,
+                                                               jint jumpScene) {
+    host().setFollow(deck, leader, offset, glide, jumpScene);
 }
 
 JNIEXPORT void JNICALL

@@ -102,14 +102,21 @@ Le résultat est un clip normal. Touchez-le deux fois pour le modifier.
 ### Deux morceaux
 
 Mettez un morceau en suivant avec **Morceau suivant…** dans **fichier**, ou
-**+ suivant** après la dernière scène, et le lanceur le montre avec un
-séparateur entre les deux morceaux. Écran en hauteur, le deuxième morceau va
+**+ suivant** après la dernière scène, et la grille le montre avec un
+séparateur entre les deux morceaux, en arrangeur comme en lanceur. Écran en hauteur, le deuxième morceau va
 sous le morceau ouvert et chacun défile seul; en largeur, il va à droite.
 **deux morceaux** dans les réglages choisit une seule façon.
 
-- Chaque morceau a ses noms de pistes, ses en-têtes de scènes et ses clips,
-  qui se lancent sur leur propre morceau. Un en-tête de scène n’arrête que
-  les autres pistes de son morceau.
+- Chaque morceau a ses noms de pistes, ses en-têtes de scènes et ses clips.
+  En lanceur, ils se lancent sur leur propre morceau, et un en-tête de scène
+  n’arrête que les autres pistes de son morceau.
+- En arrangeur, touchez un en-tête de scène du deuxième morceau pour passer à
+  lui à partir de là. Le morceau ouvert finit la scène qu’il joue et le
+  deuxième arrive à la scène touchée, direct, après un blanc ou en
+  chevauchement selon **Enchaînement…**, à son propre tempo tout de suite.
+  Avec un glissement choisi là, **tempo depuis une scène touchée** peut
+  glisser jusqu’à lui à la place. Touchez la scène encore avant la fin du
+  morceau ouvert pour annuler, ou une autre de ses scènes pour partir de là.
 - Lancer quoi que ce soit sur le deuxième morceau le démarre en mesure avec
   le premier, sans arrêter le morceau ouvert.
 - **q :** est le même pour les deux, alors leurs lancements tombent sur la

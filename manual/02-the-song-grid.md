@@ -96,13 +96,21 @@ What you end up with is a normal clip. Double tap it to edit it.
 ### Two songs
 
 Queue a song with **Queue song…** in **file**, or **+ queue** past the last
-scene, and the launcher shows it with a divider between the two songs. With
-the screen upright the second song goes below the open one and each scrolls on
+scene, and the grid shows it with a divider between the two songs, as an
+arranger and as a launcher. With the screen upright the second song goes below the open one and each scrolls on
 its own; sideways it goes to the right. **two songs** in Settings picks one
 way for good.
 
-- Each song has its own track names, scene headers and clips, and they launch
-  on their own song. A scene header only stops its own song's other tracks.
+- Each song has its own track names, scene headers and clips. In the
+  launcher they launch on their own song, and a scene header only stops its
+  own song's other tracks.
+- In the arranger, tap one of the second song's scene headers to change to it
+  from there. The open song ends with the scene it's playing and the second
+  song comes in at the scene you tapped, straight, after a gap or overlapping
+  as set in **Change…**, at its own tempo straight away. With a glide set
+  there, **tempo from a tapped scene** can glide to it instead. Tap the scene
+  again before the open song ends to call it off, or another of its scenes
+  to start there instead.
 - Launching anything on the second song starts it in time with the first,
   without ending the open song.
 - **q:** is the same for both, so their launches land on the same line. Stop

@@ -28,7 +28,7 @@ class SongDeckTest {
         override fun transpose(deck: Int, semitones: Int) {}
         override fun loaded(song: Song, deck: Int) {}
         override fun clear(deck: Int) { last.remove(deck) }
-        override fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long) {}
+        override fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long, jumpScene: Int) {}
         override fun followState(deck: Int): Int = DeckHost.STARTED
         override fun quiet(deck: Int): Boolean = true
         override fun lead(deck: Int, glideTicks: Long) { lead = deck; leadGlide = glideTicks }

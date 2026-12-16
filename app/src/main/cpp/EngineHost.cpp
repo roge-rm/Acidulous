@@ -1619,8 +1619,8 @@ float EngineHost::songFaderPeak(int deck) const {
 void EngineHost::setSetPerformDeck(int deck) {
     sEngine.setPerformDeck.store(deck >= 0 && deck < kDeckCount ? deck : -1, std::memory_order_relaxed);
 }
-void EngineHost::setFollow(int deck, int leader, int64_t offset, int64_t glide) {
-    sEngine.setFollow(deck, leader, offset, glide);
+void EngineHost::setFollow(int deck, int leader, int64_t offset, int64_t glide, int jumpScene) {
+    sEngine.setFollow(deck, leader, offset, glide, jumpScene);
 }
 void EngineHost::cancelFollows() { sEngine.cancelFollows(); }
 void EngineHost::setLeadDeck(int deck, int64_t glide) {

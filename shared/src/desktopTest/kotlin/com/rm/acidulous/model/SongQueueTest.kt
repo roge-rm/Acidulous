@@ -31,9 +31,19 @@ class SongQueueTest {
         override fun transpose(deck: Int, semitones: Int) { transposes[deck] = semitones }
         override fun loaded(song: Song, deck: Int) { log += "loaded $deck ${song.name}" }
         override fun clear(deck: Int) { last.remove(deck); log += "clear $deck" }
-        override fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long) {
+        /** The scene each deck's change jumps in at, -1 for its first at the song's end. */
+        val jumps = HashMap<Int, Int>()
+        override fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long, jumpScene: Int) {
+            // As the engine: a jump waiting out its gap only moves its scene and glide.
+            val was = follows[deck]
+            if (jumpScene >= 0 && was != null && was[0] == leader.toLong() && (jumps[deck] ?: -1) >= 0 && state[deck] == DeckHost.ENDED) {
+                follows[deck] = listOf(was[0], was[1], glideTicks)
+                jumps[deck] = jumpScene
+                return
+            }
             state[deck] = 0
             if (leader < 0) follows.remove(deck) else follows[deck] = listOf(leader.toLong(), offsetTicks, glideTicks)
+            jumps[deck] = jumpScene
         }
         override fun followState(deck: Int): Int = state[deck]
         override fun quiet(deck: Int): Boolean = quiet[deck]
@@ -173,6 +183,160 @@ class SongQueueTest {
         q.settings = ChangeSettings(change = Change.Gap, gap = 2, gapInBars = false)
         queue.poll(playing)
         assertEquals(listOf(0L, 2 * bar / playing.signatureOf(playing.scenes.last()).beats, 0L), decks.follows[1])
+    }
+
+    @Test
+    fun aJumpArmsTheChangeAtTheTappedSceneWithTheSettingsAndItsTempoChoice() = withSongFile { dir, read ->
+        val playing = Fixtures.song().copy(name = "Open")
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val queue = queueWith(dir, read, decks, SongEditor(playing) { _, _ -> })
+        val q = runBlocking { queue.queue("Next") }.getOrThrow()!!
+        // The open song is in its first scene, whose bars the gap and overlap count.
+        val bar = playing.signatureOf(playing.scenes.first()).ticksPerBar.toLong()
+
+        q.settings = ChangeSettings(glideBars = 4)
+        queue.jumpTo(1)
+        assertEquals(1, queue.jumpScene)
+        queue.poll(playing)
+        assertEquals(listOf(0L, 0L, 0L), decks.follows[1])
+        assertEquals(1, decks.jumps[1])
+
+        q.settings = ChangeSettings(change = Change.Gap, gap = 1, glideBars = 2)
+        queue.poll(playing)
+        assertEquals(listOf(0L, bar, 0L), decks.follows[1])
+        assertEquals(1, decks.jumps[1])
+
+        q.settings = ChangeSettings(change = Change.Overlap, overlapBars = 2, glideBars = 8)
+        queue.poll(playing)
+        assertEquals(listOf(0L, -2 * bar, 0L), decks.follows[1])
+
+        // Set to glide, a jump glides over the change's glide in the tapped scene's bars; with no glide it still jumps.
+        q.settings = ChangeSettings(glideBars = 2, jumpGlides = true)
+        queue.poll(playing)
+        val sceneBar = q.song.signatureOf(q.song.scenes[1]).ticksPerBar.toLong()
+        assertEquals(listOf(0L, 0L, 2 * sceneBar), decks.follows[1])
+        assertEquals(1, decks.jumps[1])
+        val json = kotlinx.serialization.json.Json
+        val saved = ChangeSettings(glideBars = 2, jumpGlides = true)
+        assertEquals(saved, json.decodeFromString(ChangeSettings.serializer(), json.encodeToString(ChangeSettings.serializer(), saved)))
+        assertFalse(json.decodeFromString(ChangeSettings.serializer(), "{\"glideBars\":2}").jumpGlides)
+        q.settings = ChangeSettings(glideBars = 0, jumpGlides = true)
+        queue.poll(playing)
+        assertEquals(listOf(0L, 0L, 0L), decks.follows[1])
+        q.settings = ChangeSettings(change = Change.Overlap, overlapBars = 2, glideBars = 8)
+
+        // The same scene again calls it off: the change is armed for the song's end again, with its glide.
+        queue.jumpTo(1)
+        assertEquals(-1, queue.jumpScene)
+        queue.poll(playing)
+        val glide = 8 * q.song.signatureOf(q.song.scenes.first()).ticksPerBar.toLong()
+        assertEquals(listOf(0L, -2 * playing.signatureOf(playing.scenes.last()).ticksPerBar.toLong(), glide), decks.follows[1])
+        assertEquals(-1, decks.jumps[1])
+
+        // A stop calls a jump off too.
+        queue.jumpTo(0)
+        queue.poll(playing)
+        assertEquals(0, decks.jumps[1])
+        queue.stopped()
+        assertEquals(-1, queue.jumpScene)
+        queue.poll(playing)
+        assertEquals(-1, decks.jumps[1])
+    }
+
+    @Test
+    fun aJumpCountsItsGapInTheBarsOfTheSceneTheOpenSongPlays() = withSongFile { dir, read ->
+        val base = Fixtures.song()
+        val playing = base.copy(name = "Open", scenes = base.scenes.mapIndexed { i, sc -> if (i == 1) sc.copy(signature = Signature(3, 4)) else sc })
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val queue = queueWith(dir, read, decks, SongEditor(playing) { _, _ -> })
+        val q = runBlocking { queue.queue("Next") }.getOrThrow()!!
+        q.settings = ChangeSettings(change = Change.Overlap, overlapBars = 1)
+        queue.jumpTo(1)
+        queue.poll(playing, playingScene = 0)
+        assertEquals(listOf(0L, -playing.signatureOf(playing.scenes[0]).ticksPerBar.toLong(), 0L), decks.follows[1])
+        // Tapped just before the scene's end: the engine holds the next scene and ends with that, so the bars are its.
+        queue.poll(playing, playingScene = 1)
+        assertEquals(listOf(0L, -Signature(3, 4).ticksPerBar.toLong(), 0L), decks.follows[1])
+        assertEquals(1, decks.jumps[1])
+    }
+
+    @Test
+    fun aJumpWaitingOutItsGapMovesToAnotherSceneButStays() = withSongFile { dir, read ->
+        val playing = Fixtures.song().copy(name = "Open")
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val queue = queueWith(dir, read, decks, SongEditor(playing) { _, _ -> })
+        val q = runBlocking { queue.queue("Next") }.getOrThrow()!!
+        q.settings = ChangeSettings(change = Change.Gap, gap = 2, glideBars = 2, jumpGlides = true)
+        queue.jumpTo(1)
+        queue.poll(playing)
+        val armed = decks.follows[1]!!
+        decks.state[1] = DeckHost.ENDED
+        // Another scene: the start stands, the scene and its glide move.
+        queue.jumpTo(0)
+        assertEquals(0, queue.jumpScene)
+        queue.poll(playing)
+        assertEquals(DeckHost.ENDED, decks.state[1])
+        assertEquals(0, decks.jumps[1])
+        assertEquals(listOf(armed[0], armed[1], 2 * q.song.signatureOf(q.song.scenes[0]).ticksPerBar.toLong()), decks.follows[1])
+        // The same scene again can't call it off now: the open song has ended.
+        queue.jumpTo(0)
+        assertEquals(0, queue.jumpScene)
+        queue.poll(playing)
+        assertEquals(0, decks.jumps[1])
+
+        // A change at the song's end in its gap can't become a jump.
+        queue.stopped()
+        decks.state[1] = 0
+        queue.poll(playing)
+        decks.state[1] = DeckHost.ENDED
+        queue.jumpTo(1)
+        assertEquals(-1, queue.jumpScene)
+        queue.poll(playing)
+        assertEquals(-1, decks.jumps[1])
+    }
+
+    @Test
+    fun aJumpFollowsItsSceneThroughEdits() = withSongFile { dir, read ->
+        val playing = Fixtures.song().copy(name = "Open")
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val queue = queueWith(dir, read, decks, SongEditor(playing) { _, _ -> })
+        val q = runBlocking { queue.queue("Next") }.getOrThrow()!!
+        queue.jumpTo(1)
+        queue.poll(playing)
+        assertEquals(1, decks.jumps[1])
+        // A scene put in before it: the jump still starts at the same scene.
+        q.editor.editSong { it.copy(scenes = listOf(Scene(id = "s-new", name = "New")) + it.scenes) }
+        assertEquals(2, queue.jumpScene)
+        queue.poll(playing)
+        assertEquals(2, decks.jumps[1])
+        // Its scene deleted: the jump is off, back to a change at the song's end.
+        q.editor.editSong { it.deleteScene(2) }
+        assertEquals(-1, queue.jumpScene)
+        queue.poll(playing)
+        assertEquals(-1, decks.jumps[1])
+    }
+
+    @Test
+    fun aJumpThatStartedCompletesTheChange() = withSongFile { dir, read ->
+        val open = Fixtures.song().copy(name = "Open")
+        songFile(dir, Fixtures.song().copy(name = "Next", tempo = 140f))
+        val decks = FakeDecks()
+        val main = SongEditor(open) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }.getOrThrow()!!
+        queue.jumpTo(1)
+        queue.poll(main.song)
+        decks.state[1] = DeckHost.STARTED
+        queue.poll(main.song)
+        assertEquals(1, queue.playingDeck)
+        assertEquals(1, decks.lead)
+        assertEquals("Next", main.song.name)
+        assertNull(queue.queued)
+        assertEquals(-1, queue.jumpScene)
     }
 
     @Test

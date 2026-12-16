@@ -709,8 +709,8 @@ private fun raw_nativeSongFaderPeak(env: Int, deck: Int): Float =
 private fun raw_nativeSetSetPerformDeck(env: Int, deck: Int): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeSetSetPerformDeck(env, 0, deck)")
 
-private fun raw_nativeDeckSetFollow(env: Int, deck: Int, leader: Int, offset: Long, glide: Long): Unit =
-    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetFollow(env, 0, deck, leader, offset, glide)")
+private fun raw_nativeDeckSetFollow(env: Int, deck: Int, leader: Int, offset: Long, glide: Long, jumpScene: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetFollow(env, 0, deck, leader, offset, glide, jumpScene)")
 
 private fun raw_nativeCancelFollows(env: Int): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeCancelFollows(env, 0)")
@@ -2440,8 +2440,8 @@ internal actual object EngineNative {
         Jni.release()
     }
 
-    actual fun nativeDeckSetFollow(deck: Int, leader: Int, offset: Long, glide: Long) {
-        raw_nativeDeckSetFollow(Jni.env, deck, leader, offset, glide)
+    actual fun nativeDeckSetFollow(deck: Int, leader: Int, offset: Long, glide: Long, jumpScene: Int) {
+        raw_nativeDeckSetFollow(Jni.env, deck, leader, offset, glide, jumpScene)
         Jni.release()
     }
 

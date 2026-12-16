@@ -54,6 +54,11 @@ class SceneScheduler {
      * with loop song on. The engine sets it each block.
      */
     void setEndForFollow(bool on) { endForFollow = on; }
+    /**
+     * Another deck jumps in when this song's playing scene ends, so the song
+     * ends there, whatever is looped or queued. The engine sets it each block.
+     */
+    void setEndAtScene(bool on) { endAtScene = on; }
 
     /**
      * The clock tick the song will end at if it plays on from here, or -1 if
@@ -74,6 +79,20 @@ class SceneScheduler {
         return end;
     }
 
+    /** The clock tick the playing scene's last repeat ends at, or -1 if that isn't known: clip mode or nothing playing. */
+    int64_t sceneEndTick() const {
+        if (snap == nullptr || snap->scenes.empty() || launcherActive() || returnPending) return -1;
+        if (sceneIdx < 0 || sceneIdx >= static_cast<int32_t>(snap->scenes.size())) return -1;
+        const SceneInfo &sc = snap->scenes[sceneIdx];
+        return iterationOrigin + std::max<int64_t>(1, sc.iterationTicks()) * std::max(1, sc.repeat - repeatIdx);
+    }
+
+    /** The playing scene's bar length. */
+    int64_t sceneBarTicks() const {
+        if (snap == nullptr || sceneIdx < 0 || sceneIdx >= static_cast<int32_t>(snap->scenes.size())) return songTicksPerBar();
+        return snap->scenes[sceneIdx].ticksPerBar;
+    }
+
     /** The length of the bar [songEndTick] ends: the playing scene's with a stop at its end, else the last scene's. */
     int64_t endBarTicks() const {
         if (snap == nullptr || snap->scenes.empty()) return songTicksPerBar();
@@ -85,12 +104,12 @@ class SceneScheduler {
     }
 
     /**
-     * Starts the first scene with its origin at clock tick [origin], which
+     * Starts scene [scene] with its origin at clock tick [origin], which
      * may be inside the block about to run or before it. process() from the
      * later of the two then plays from exactly there.
      */
-    void startAt(int64_t origin) {
-        start(0);
+    void startAt(int64_t origin, int32_t scene = 0) {
+        start(scene);
         if (snap == nullptr || snap->scenes.empty() || launcherActive()) return;
         iterationOrigin = origin;
         lastTickInIteration = 0;
@@ -443,6 +462,10 @@ class SceneScheduler {
                     // A scene that plays again (looped, or the only one) starts at its
                     // own tempo, not where its ramp ended.
                     rampHeld = false;
+                    if (endAtScene) {
+                        lastTickInIteration = 0;
+                        return false;
+                    }
                     // Anything queued from the UI lands at this boundary: a waiting
                     // scene or an armed finish.
                     const int32_t queued = transport->takeQueuedScene();
@@ -876,6 +899,7 @@ class SceneScheduler {
     int64_t lastTickInIteration = 0;
     bool tempoLead = true;
     bool endForFollow = false;
+    bool endAtScene = false;
     const std::atomic<float> *tempoSource = nullptr;
 };
 

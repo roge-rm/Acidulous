@@ -156,6 +156,8 @@
     <string name="queue_overlap_length">chevauchement</string>
     <string name="queue_tempo">tempo</string>
     <string name="queue_jump">saut</string>
+    <string name="queue_scene_tempo">tempo depuis une scène touchée</string>
+    <string name="queue_glide_plain">glisser</string>
     <!-- A tempo glide over a number of bars: "glide 4 bars". -->
     <string name="queue_glide">glisser sur %s</string>
     <string name="queue_add_cell">+ suivant</string>

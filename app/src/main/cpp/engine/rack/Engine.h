@@ -154,6 +154,8 @@ class Engine : public Rack::ModifiedNoteSink {
         std::atomic<float> songTempo{120.0f};
         /** What starts this deck when another's song ends, packed by packFollow. 0 is nothing. Any thread. */
         std::atomic<int64_t> follow{0};
+        /** The scene a jump starts this deck at, or -1 for a change at the song's end. Stored before [follow]. */
+        std::atomic<int32_t> followJump{-1};
         /** Audio thread: the clock tick this deck starts at, once its leader's end is known, or -1. */
         int64_t followAt = -1;
         int64_t followGlide = 0;
@@ -176,9 +178,13 @@ class Engine : public Rack::ModifiedNoteSink {
      * Deck [d] starts when deck [leader]'s song ends, [offset] ticks after
      * it (a gap) or before it (an overlap), and the tempo glides to its own
      * over [glide] ticks from there, 0 to jump. [leader] -1 disarms. Arming
-     * clears the last change's state. Any thread.
+     * clears the last change's state. With [jumpScene] 0 or more it's a
+     * jump: the leader's song ends with the scene it's playing, [d] starts
+     * at scene [jumpScene], its tempo gliding over [glide] as for any change.
+     * Armed again with another scene once the leader has ended, a jump keeps
+     * its start and only moves its scene and glide. Any thread.
      */
-    void setFollow(int32_t d, int32_t leader, int64_t offset, int64_t glide);
+    void setFollow(int32_t d, int32_t leader, int64_t offset, int64_t glide, int32_t jumpScene = -1);
     /** Disarms every follow that hasn't started its deck. A change that has is done and stays. Any thread. */
     void cancelFollows() {
         for (Deck &deck : decks) deck.follow.store(0, std::memory_order_relaxed);
@@ -233,6 +239,7 @@ class Engine : public Rack::ModifiedNoteSink {
      */
     struct HeldChanges {
         int64_t follow[kDeckCount] = {};
+        int32_t followJump[kDeckCount] = {};
         int32_t followState[kDeckCount] = {};
         int32_t followLeader[kDeckCount] = {};
         int64_t leadWanted = -1;
@@ -255,7 +262,7 @@ class Engine : public Rack::ModifiedNoteSink {
     int64_t followFrom[kDeckCount] = {};
     /** Starts decks whose leader's song ends in this block, after the transport and before the schedulers. */
     void followDecks();
-    void followStart(int32_t d, int64_t at, int64_t glide);
+    void followStart(int32_t d, int64_t at, int64_t glide, int32_t scene = 0);
     /** Deck [leader]'s song just ended: a deck following it hears so. */
     void markLeaderEnded(int32_t leader);
     /** Counts deck [d]'s silent blocks from its master's peak this block. */

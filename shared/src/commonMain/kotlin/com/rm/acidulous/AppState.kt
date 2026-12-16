@@ -138,8 +138,8 @@ object EngineDecks : com.rm.acidulous.model.DeckHost {
     override fun transpose(deck: Int, semitones: Int) = EngineSync.setDeckTranspose(app(deck), semitones)
     override fun loaded(song: Song, deck: Int) = EngineSync.pushUnnamedDefaults(song, app(deck))
     override fun clear(deck: Int) = EngineSync.clearDeck(app(deck))
-    override fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long) =
-        com.rm.acidulous.engine.NativeEngine.setFollow(deck, leader, offsetTicks, glideTicks)
+    override fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long, jumpScene: Int) =
+        com.rm.acidulous.engine.NativeEngine.setFollow(deck, leader, offsetTicks, glideTicks, jumpScene)
     override fun followState(deck: Int): Int = com.rm.acidulous.engine.NativeEngine.followState(deck)
     override fun quiet(deck: Int): Boolean = com.rm.acidulous.engine.NativeEngine.deckQuiet(deck)
     override fun lead(deck: Int, glideTicks: Long) = com.rm.acidulous.engine.NativeEngine.setLeadDeck(deck, glideTicks)

@@ -1012,9 +1012,11 @@ object NativeEngine {
      * [offsetTicks] after its end (a gap) or before it (negative, an
      * overlap), and the tempo glides to its song's over [glideTicks], 0 to
      * jump. [leader] -1 disarms. Arming clears the last change's state.
+     * With [jumpScene] 0 or more, [leader]'s song ends with the scene it's
+     * playing and [deck] starts at [jumpScene].
      */
-    fun setFollow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long) =
-        EngineNative.nativeDeckSetFollow(deck, leader, offsetTicks, glideTicks)
+    fun setFollow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long, jumpScene: Int = -1) =
+        EngineNative.nativeDeckSetFollow(deck, leader, offsetTicks, glideTicks, jumpScene)
     /** The change into engine deck [deck]: [FOLLOW_STARTED] and [LEADER_ENDED]. */
     fun followState(deck: Int): Int = EngineNative.nativeDeckFollowState(deck)
     const val FOLLOW_STARTED = 1

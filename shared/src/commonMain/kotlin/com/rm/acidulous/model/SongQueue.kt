@@ -33,6 +33,8 @@ data class ChangeSettings(
     val overlapBars: Int = 4,
     /** Bars the tempo glides over, 0 to jump. */
     val glideBars: Int = 0,
+    /** A change from a tapped scene ([SongQueue.jumpTo]) glides over [glideBars] too, rather than jumping. */
+    val jumpGlides: Boolean = false,
 ) {
     companion object {
         val GAPS = listOf(1, 2, 4, 8)
@@ -69,6 +71,8 @@ class QueuedSong internal constructor(
     /** Semitones the set plays it moved by. Only in the engine: the song itself isn't changed. */
     var transpose by mutableIntStateOf(0)
         internal set
+    /** Song mode: a tap on one of its scenes asked for a change into it from there. See [SongQueue.jumpTo]. */
+    internal var jump by mutableStateOf<Jump?>(null)
 
     private companion object {
         var loads = 0L
@@ -93,6 +97,9 @@ class RunningSet internal constructor(list: SetList, current: String?) {
     val position: Int get() = list.indexOf(current)
 }
 
+/** A change into the queued song at its scene with id [sceneId], when the open song's playing scene ends. */
+internal data class Jump(val sceneId: String)
+
 /** A song read while the free deck is busy, loaded once it's free. */
 private class Waiting(val name: String, val song: Song, var settings: ChangeSettings, val setEntry: String?, var transpose: Int)
 
@@ -114,8 +121,10 @@ interface DeckHost {
      * [deck] starts when [leader]'s song ends, [offsetTicks] after its end
      * (negative before it), and the tempo glides over [glideTicks], 0 to
      * jump. [leader] -1 disarms. Arming clears the last change's state.
+     * With [jumpScene] 0 or more, [leader]'s song ends at the end of the
+     * scene it's playing and [deck] starts at that scene instead of its first.
      */
-    fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long)
+    fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long, jumpScene: Int = -1)
     /** The change into [deck]: [STARTED] and [ENDED] bits. */
     fun followState(deck: Int): Int
     /** [deck] is stopped and its tails are done. */
@@ -455,7 +464,39 @@ class SongQueue(
     }
 
     /** What the engine was last armed with, so [poll] sends a change only. */
-    private var armed: Triple<Int, Long, Long>? = null
+    private data class Armed(val leader: Int, val offset: Long, val glide: Long, val jump: Int)
+    private var armed: Armed? = null
+
+    /** Song mode: the queued song's scene a change is waiting to start at, or -1. See [jumpTo]. */
+    val jumpScene: Int get() = queued?.let { jumpIndex(it) } ?: -1
+
+    /** Where [q]'s jump starts now, edits to its song included, or -1. */
+    private fun jumpIndex(q: QueuedSong): Int {
+        val id = q.jump?.sceneId ?: return -1
+        return q.song.scenes.indexOfFirst { it.id == id }
+    }
+
+    /**
+     * Song mode: a tap on the queued song's scene [scene]. The open song
+     * ends with the scene it's playing and the queued one comes in at
+     * [scene], straight, after a gap or over its last bars as its change
+     * setting says, at its own tempo from its first tick, or gliding to it
+     * with [ChangeSettings.jumpGlides]. The same scene again calls it off.
+     * Armed by [poll]. Once the open song has ended a jump can only move to
+     * another scene, and a change at the song's end can't become one.
+     */
+    fun jumpTo(scene: Int) {
+        val q = queued ?: return
+        val id = q.song.scenes.getOrNull(scene)?.id ?: return
+        val state = host.followState(q.deck)
+        if (state != 0) {
+            val a = armed
+            if (state != DeckHost.ENDED || a == null || a.jump < 0 || q.jump == null || q.jump?.sceneId == id) return
+            q.jump = Jump(id)
+            return
+        }
+        q.jump = if (q.jump?.sceneId == id) null else Jump(id)
+    }
 
     /**
      * Reads song [name] off the main thread and loads it on the free deck,
@@ -712,10 +753,12 @@ class SongQueue(
 
     /**
      * The set was stopped: a change not yet done is off, and is armed again
-     * on the next [poll]. A song playing out stops and unloads.
+     * on the next [poll], and a [jumpTo] is called off. A song playing out
+     * stops and unloads.
      */
     fun stopped() {
         armed = null
+        queued?.jump = null
         if (outgoing == null) return
         finishOutgoing()
         host.lead(playingDeck)
@@ -807,9 +850,11 @@ class SongQueue(
     /**
      * Arms the change for [playing], the open song, and finishes one that's
      * done. Call often, about ten times a second. In [clipMode] no change is
-     * armed: the songs are mixed by hand.
+     * armed: the songs are mixed by hand. [playingScene] is the open song's
+     * scene the engine plays now, which a jump ends with and counts its gap
+     * or overlap in, -1 if not known.
      */
-    fun poll(playing: Song, clipMode: Boolean = false) {
+    fun poll(playing: Song, clipMode: Boolean = false, playingScene: Int = -1) {
         outgoing?.let {
             if (it.dropped && !it.stopped && !host.clipsSounding(it.deck)) {
                 host.stop(it.deck)
@@ -827,8 +872,17 @@ class SongQueue(
             complete()
             return
         }
-        // In a gap the change runs on what it was armed with.
-        if (state != 0) return
+        // In a gap the change runs on what it was armed with, but a jump can move to another scene.
+        if (state != 0) {
+            val a = armed ?: return
+            val to = jumpIndex(q)
+            if (state == DeckHost.ENDED && a.jump >= 0 && to >= 0 && to != a.jump) {
+                val want = a.copy(glide = jumpGlide(q, to), jump = to)
+                host.follow(q.deck, want.leader, want.offset, want.glide, want.jump)
+                armed = want
+            }
+            return
+        }
         if (clipMode) {
             if (armed != null) {
                 host.follow(q.deck, -1, 0, 0)
@@ -836,12 +890,25 @@ class SongQueue(
             }
             return
         }
-        val want = Triple(playingDeck, offsetTicks(playing, q.settings), glideTicks(q.song, q.settings))
+        val to = jumpIndex(q)
+        // A jump to a scene since deleted is off.
+        if (to < 0 && q.jump != null) q.jump = null
+        val want = if (to >= 0) {
+            // Armed, the engine holds the open song in its playing scene, so
+            // that's the scene it ends with. A tap just before a scene's end
+            // can land in the next one: counted again in its bars on the next poll.
+            val sig = playing.scenes.getOrNull(playingScene)?.let { playing.signatureOf(it) } ?: playing.signature
+            Armed(playingDeck, offsetTicks(sig, q.settings), jumpGlide(q, to), to)
+        } else {
+            Armed(playingDeck, offsetTicks(playing, q.settings), glideTicks(q.song, q.settings), -1)
+        }
         if (want != armed) {
-            host.follow(q.deck, want.first, want.second, want.third)
+            host.follow(q.deck, want.leader, want.offset, want.glide, want.jump)
             armed = want
         }
     }
+
+    private fun jumpGlide(q: QueuedSong, scene: Int): Long = if (q.settings.jumpGlides) glideTicks(q.song, q.settings, scene) else 0L
 
     /**
      * The queued song becomes the open one, as the engine's open deck did
@@ -857,6 +924,7 @@ class SongQueue(
         val oldDeck = playingDeck
         queued = null
         armed = null
+        q.jump = null
         focusQueued = false
         handedOver = false
         // The change stays armed until the old song is unloaded: the engine plays it to its end rather than looping.
@@ -913,7 +981,11 @@ class SongQueue(
         /** Where the queued song starts against the open one's end, in ticks: after it for a gap, before for an overlap. */
         fun offsetTicks(playing: Song, s: ChangeSettings): Long {
             val last = playing.scenes.lastOrNull()
-            val sig = if (last != null) playing.signatureOf(last) else playing.signature
+            return offsetTicks(if (last != null) playing.signatureOf(last) else playing.signature, s)
+        }
+
+        /** [offsetTicks] against an end in bars of [sig]. */
+        fun offsetTicks(sig: Signature, s: ChangeSettings): Long {
             val bar = sig.ticksPerBar.toLong()
             return when (s.change) {
                 Change.Straight -> 0L
@@ -922,9 +994,9 @@ class SongQueue(
             }
         }
 
-        /** The tempo glide in ticks, in the incoming song's first bars. */
-        fun glideTicks(incoming: Song, s: ChangeSettings): Long {
-            val first = incoming.scenes.firstOrNull()
+        /** The tempo glide in ticks, in the bars of the incoming song's scene [from], its first by default. */
+        fun glideTicks(incoming: Song, s: ChangeSettings, from: Int = 0): Long {
+            val first = incoming.scenes.getOrNull(from) ?: incoming.scenes.firstOrNull()
             val sig = if (first != null) incoming.signatureOf(first) else incoming.signature
             return s.glideBars * sig.ticksPerBar.toLong()
         }

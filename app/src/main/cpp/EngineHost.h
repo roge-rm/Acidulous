@@ -341,9 +341,11 @@ class EngineHost {
      * Song-end changes: deck [deck] starts when deck [leader]'s song ends,
      * [offset] ticks after (a gap) or before (an overlap) its end, and the
      * tempo glides to its own over [glide] ticks, 0 to jump. Leader -1
-     * disarms. See Engine::setFollow.
+     * disarms. With [jumpScene] 0 or more the leader ends with its playing
+     * scene and [deck] starts at [jumpScene]. See
+     * Engine::setFollow.
      */
-    void setFollow(int deck, int leader, int64_t offset, int64_t glide);
+    void setFollow(int deck, int leader, int64_t offset, int64_t glide, int jumpScene = -1);
     /** Disarms every change that hasn't started its deck. One that has is done. */
     void cancelFollows();
     /** The deck that sets the tempo while it plays. */

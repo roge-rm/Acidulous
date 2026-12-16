@@ -161,6 +161,7 @@ Engine::HeldChanges Engine::holdChanges() {
     for (int32_t d = 0; d < kDeckCount; ++d) {
         Deck &deck = decks[d];
         h.follow[d] = deck.follow.exchange(0, std::memory_order_relaxed);
+        h.followJump[d] = deck.followJump.load(std::memory_order_relaxed);
         h.followState[d] = deck.followState.load(std::memory_order_relaxed);
         h.followLeader[d] = deck.followLeader;
         deck.followAt = -1;
@@ -176,9 +177,13 @@ Engine::HeldChanges Engine::holdChanges() {
 void Engine::restoreChanges(const HeldChanges &h) {
     for (int32_t d = 0; d < kDeckCount; ++d) {
         Deck &deck = decks[d];
-        // An arming made during the render wins over the one put aside.
+        // An arming made during the render wins over the one put aside. A
+        // disarm made during it doesn't, so the jump scene goes back with the follow.
         int64_t none = 0;
-        deck.follow.compare_exchange_strong(none, h.follow[d], std::memory_order_relaxed);
+        if (h.follow[d] != 0 && deck.follow.load(std::memory_order_relaxed) == 0) {
+            deck.followJump.store(h.followJump[d], std::memory_order_relaxed);
+        }
+        deck.follow.compare_exchange_strong(none, h.follow[d], std::memory_order_release);
         // The render stopped the set, so a change waiting out its gap starts over as after a stop.
         const int32_t state = h.followState[d];
         deck.followState.store((state & kFollowStarted) != 0 ? state : 0, std::memory_order_relaxed);
@@ -220,9 +225,21 @@ void Engine::unpackFollow(int64_t packed, int32_t &leader, int64_t &offset, int6
     glide = (packed >> 32) & ((int64_t{1} << 30) - 1);
 }
 
-void Engine::setFollow(int32_t d, int32_t leader, int64_t offset, int64_t glide) {
+void Engine::setFollow(int32_t d, int32_t leader, int64_t offset, int64_t glide, int32_t jumpScene) {
     if (d < 0 || d >= kDeckCount) return;
-    decks[d].follow.store(leader == d ? 0 : packFollow(leader, offset, glide), std::memory_order_relaxed);
+    Deck &deck = decks[d];
+    // A jump waiting out its gap moves to another scene and glide. Its start stands.
+    int32_t was;
+    int64_t wasOffset, wasGlide;
+    unpackFollow(deck.follow.load(std::memory_order_relaxed), was, wasOffset, wasGlide);
+    if (jumpScene >= 0 && leader >= 0 && leader == was && deck.followJump.load(std::memory_order_relaxed) >= 0 &&
+        deck.followState.load(std::memory_order_relaxed) == kLeaderEnded) {
+        deck.followJump.store(jumpScene, std::memory_order_relaxed);
+        deck.follow.store(packFollow(leader, wasOffset, glide), std::memory_order_release);
+        return;
+    }
+    decks[d].followJump.store(jumpScene < 0 ? -1 : jumpScene, std::memory_order_relaxed);
+    decks[d].follow.store(leader == d ? 0 : packFollow(leader, offset, glide), std::memory_order_release);
     decks[d].followState.store(0, std::memory_order_relaxed);
 }
 
@@ -256,17 +273,23 @@ void Engine::followDecks() {
         }
     }
     moveOpenDeck();
-    for (Deck &deck : decks) deck.scheduler.setEndForFollow(false);
+    for (Deck &deck : decks) {
+        deck.scheduler.setEndForFollow(false);
+        deck.scheduler.setEndAtScene(false);
+    }
     for (int32_t d = 0; d < kDeckCount; ++d) {
         Deck &deck = decks[d];
         followFrom[d] = -1;
         int32_t leader;
         int64_t offset, glide;
-        unpackFollow(deck.follow.load(std::memory_order_relaxed), leader, offset, glide);
-        // Started by following, its leader plays out to its end rather than looping.
+        unpackFollow(deck.follow.load(std::memory_order_acquire), leader, offset, glide);
+        const int32_t jump = deck.followJump.load(std::memory_order_relaxed);
+        // Started by following, its leader plays out to its end rather than
+        // looping, or after a jump to the end of the scene it was playing.
         const int32_t state = deck.followState.load(std::memory_order_relaxed);
         if (state == kFollowStarted && deck.followLeader >= 0 && deckPlaying(deck.followLeader)) {
-            decks[deck.followLeader].scheduler.setEndForFollow(true);
+            if (jump >= 0) decks[deck.followLeader].scheduler.setEndAtScene(true);
+            else decks[deck.followLeader].scheduler.setEndForFollow(true);
         }
         if (leader < 0 || leader == d || deckPlaying(d) || deck.transport.launcherMode() ||
             decks[leader].transport.launcherMode()) {
@@ -279,7 +302,19 @@ void Engine::followDecks() {
         // it has ended the start found then stands, through a gap.
         const bool rolling =
             leader == openDeck ? playing && countInFrames <= 0.0 && !linkWaiting && !startPending : lead.playing;
-        if (rolling) {
+        if (rolling && jump >= 0) {
+            // A jump: the leader ends with its playing scene. An overlap
+            // longer than what's left starts on the leader's next bar line.
+            lead.scheduler.setEndAtScene(true);
+            const int64_t end = lead.scheduler.sceneEndTick();
+            const int64_t bar = std::max<int64_t>(1, lead.scheduler.sceneBarTicks());
+            int64_t at = end < 0 ? -1 : end + offset;
+            if (end >= 0 && at < clock.blockStart()) at += (clock.blockStart() - at + bar - 1) / bar * bar;
+            deck.followAt = at;
+            deck.followGlide = glide;
+            deck.followEnd = end;
+            deck.followBar = bar;
+        } else if (rolling) {
             lead.scheduler.setEndForFollow(true);
             const int64_t end = lead.scheduler.songEndTick();
             deck.followAt = end < 0 ? -1 : end + offset;
@@ -289,15 +324,18 @@ void Engine::followDecks() {
         } else if ((state & kLeaderEnded) == 0) {
             // Stopped rather than ended: its end isn't coming.
             deck.followAt = -1;
+        } else {
+            // In the gap a jump can be moved to another scene, with its glide.
+            deck.followGlide = glide;
         }
         if (deck.followAt >= 0 && deck.followAt < clock.blockEnd()) {
-            followStart(d, deck.followAt, deck.followGlide);
+            followStart(d, deck.followAt, deck.followGlide, std::max(0, jump));
             deck.followAt = -1;
         }
     }
 }
 
-void Engine::followStart(int32_t d, int64_t at, int64_t glide) {
+void Engine::followStart(int32_t d, int64_t at, int64_t glide, int32_t scene) {
     Deck &deck = decks[d];
     const float from = clock.bpm();
     if (d == openDeck) playing = true;
@@ -310,9 +348,9 @@ void Engine::followStart(int32_t d, int64_t at, int64_t glide) {
     openTarget = d;
     moveOpenDeck();
     updateTempoLead();
-    // The first scene sets its tempo, which is the jump. A glide starts back
+    // The scene it starts at sets its tempo, which is the jump. A glide starts back
     // at the old tempo and arrives [glide] ticks after the start.
-    deck.scheduler.startAt(at);
+    deck.scheduler.startAt(at, scene);
     followFrom[d] = at > clock.blockStart() ? at : clock.blockStart();
     if (glide > 0 && deck.scheduler.leadsTempo()) {
         const float to = deck.scheduler.sceneTempo();

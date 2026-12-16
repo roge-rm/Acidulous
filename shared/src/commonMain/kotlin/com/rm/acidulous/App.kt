@@ -528,7 +528,8 @@ fun App(modifier: Modifier = Modifier) {
     LaunchedEffect(queueActive) {
         if (!queueActive) return@LaunchedEffect
         while (isActive) {
-            AppState.queue.poll(AppState.editor.song, com.rm.acidulous.ui.UiPrefs.clipMode)
+            val scene = Position.unpack(NativeEngine.positionPacked).scene
+            AppState.queue.poll(AppState.editor.song, com.rm.acidulous.ui.UiPrefs.clipMode, scene)
             delay(100)
         }
     }

@@ -158,6 +158,8 @@
     <string name="queue_overlap_length">overlap</string>
     <string name="queue_tempo">tempo</string>
     <string name="queue_jump">jump</string>
+    <string name="queue_scene_tempo">tempo from a tapped scene</string>
+    <string name="queue_glide_plain">glide</string>
     <!-- A tempo glide over a number of bars: "glide 4 bars". -->
     <string name="queue_glide">glide %s</string>
     <string name="queue_add_cell">+ queue</string>

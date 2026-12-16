@@ -275,6 +275,123 @@ void unmountAll(Engine &e) {
     }
 }
 
+struct JumpResult {
+    int64_t end = -1;       // the block deck 0 stopped in ends here
+    int64_t origin = -1;    // deck 1's starting scene's origin
+    int64_t scene = 0;      // the id of the scene deck 1 started at
+    float bpmBefore = 0.0f, bpmAfterStart = 0.0f, bpmHalfWay = 0.0f, bpmAtGlideEnd = 0.0f;
+    int32_t state = 0;
+};
+
+/**
+ * A jump: deck 0 holds its first scene (loop scene on, so its song never
+ * ends by itself) and [armAt] ticks in, deck 1 is armed to jump in at its
+ * second scene (id 2, 132 bpm) with [offset] and a tempo glide of [glide].
+ * With [holdScene] off deck 0 plays on through its scenes, looping its song.
+ * With [render] the arming is put aside as for an export, disarmed during
+ * it as the app may, and put back. With [gapScene] 0 or more it's armed
+ * again for that scene once deck 0 has ended, in the gap.
+ */
+JumpResult jumpChange(int64_t offset, int64_t armAt, int64_t glide = 0, bool holdScene = true, bool render = false,
+                      int32_t gapScene = -1) {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    e.decks[1].songTempo.store(100.0f);
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    e.decks[0].transport.setLoopScene(holdScene);
+    e.decks[0].transport.setLoopSong(true);
+    e.decks[0].transport.requestPlay(0);
+    JumpResult r;
+    bool armed = false;
+    for (int32_t b = 0; b < 20000; ++b) {
+        if (!armed && e.clock.blockStart() >= armAt && e.deckPlaying(0)) {
+            e.setFollow(1, 0, offset, glide, 1);
+            if (render) {
+                const Engine::HeldChanges held = e.holdChanges();
+                e.setFollow(1, -1, 0, 0);
+                e.restoreChanges(held);
+            }
+            armed = true;
+            r.bpmBefore = e.clock.bpm();
+        }
+        if (gapScene >= 0 && r.end >= 0 && !e.deckPlaying(1)) {
+            e.setFollow(1, 0, offset, glide, gapScene);
+            gapScene = -1;
+        }
+        const bool deck0Was = e.deckPlaying(0);
+        e.renderBlock(nullptr, scratch);
+        if (deck0Was && !e.deckPlaying(0) && r.end < 0) r.end = e.clock.blockEnd();
+        if (r.origin < 0 && e.deckPlaying(1)) {
+            r.scene = e.decks[1].scheduler.currentSceneId();
+            SceneScheduler &s1 = e.decks[1].scheduler;
+            r.origin = s1.songTickAtStartOf(Transport::kCurrentScene) - s1.songTickOffset();
+        }
+        if (r.origin >= 0 && r.bpmAfterStart == 0.0f && e.clock.blockStart() > r.origin) r.bpmAfterStart = e.clock.bpm();
+        if (r.origin >= 0 && r.bpmHalfWay == 0.0f && e.clock.blockStart() >= r.origin + glide / 2) r.bpmHalfWay = e.clock.bpm();
+        if (r.origin >= 0 && r.bpmAtGlideEnd == 0.0f && e.clock.blockStart() >= r.origin + glide) r.bpmAtGlideEnd = e.clock.bpm();
+        if (r.end >= 0 && r.bpmAfterStart != 0.0f && r.bpmAtGlideEnd != 0.0f) break;
+    }
+    r.state = e.decks[1].followState.load();
+    unmountAll(e);
+    return r;
+}
+
+
+/**
+ * The app's way into a song started by hand: deck 1 plays beside deck 0,
+ * becomes the open deck with its second scene queued, and deck 0, its song
+ * looped, is set to stop at the end of its scene.
+ */
+struct TakeOver {
+    int64_t end = -1;
+    int64_t nextScene = 0;
+    bool deck1Plays = false;
+};
+
+TakeOver takeOver() {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    e.decks[0].transport.setLoopSong(true);
+    e.decks[0].transport.requestPlay(0);
+    e.decks[1].transport.requestPlay(0);
+    TakeOver r;
+    bool swapped = false;
+    for (int32_t b = 0; b < 20000; ++b) {
+        if (!swapped && e.clock.blockStart() >= kPPQN && e.deckPlaying(0) && e.deckPlaying(1)) {
+            e.setOpenDeck(1);
+            e.setLeadDeck(1);
+            e.decks[1].transport.queueScene(1);
+            e.decks[0].transport.setStopAtEnd(true);
+            swapped = true;
+        }
+        const bool deck0Was = e.deckPlaying(0);
+        e.renderBlock(nullptr, scratch);
+        if (deck0Was && !e.deckPlaying(0) && r.end < 0) r.end = e.clock.blockEnd();
+        if (e.clock.blockStart() > 2 * kBar + kPPQN) {
+            r.nextScene = e.decks[1].scheduler.currentSceneId();
+            break;
+        }
+    }
+    r.deck1Plays = e.deckPlaying(1) && e.openDeck == 1;
+    unmountAll(e);
+    return r;
+}
+
 struct StopResult {
     bool started = false, stopped = false, kept = false, restarted = false;
 };
@@ -1316,6 +1433,48 @@ int main(int argc, char **argv) {
         check(std::fabs(jump.bpmAfterStart - 100.0f) < 1e-3f, "a jump hand over is at the new tempo straight away");
     }
 
+    {
+        // Jumps: deck 0 holds scene 1 (0 to 2 bars) and deck 1 comes in at its scene 2.
+        const int64_t sceneEnd = 2 * kBar;
+        const JumpResult r = jumpChange(0, kPPQN);
+        std::printf("  jump: origin %lld, deck 0 ended by %lld, scene %lld, %.2f then %.2f bpm\n", (long long)r.origin,
+                    (long long)r.end, (long long)r.scene, r.bpmBefore, r.bpmAfterStart);
+        check(r.origin == sceneEnd && r.scene == 2, "a jump starts deck 1 at the tapped scene as deck 0's playing scene ends");
+        check(r.end >= sceneEnd && r.end < sceneEnd + kPPQN &&
+                  r.state == (Engine::kFollowStarted | Engine::kLeaderEnded),
+              "deck 0 ends with its scene though it's looped");
+        check(std::fabs(r.bpmBefore - 120.0f) < 1e-3f && std::fabs(r.bpmAfterStart - 132.0f) < 1e-3f,
+              "a jump without a glide takes the tapped scene's tempo at once");
+        const JumpResult glide = jumpChange(0, kPPQN, kBar);
+        std::printf("  jump glide: %.2f bpm half way, %.2f after a bar\n", glide.bpmHalfWay, glide.bpmAtGlideEnd);
+        check(glide.scene == 2 && glide.bpmHalfWay > 120.5f && glide.bpmHalfWay < 131.5f &&
+                  std::fabs(glide.bpmAtGlideEnd - 132.0f) < 1e-3f,
+              "a jump set to glide glides from the old tempo to the tapped scene's over the glide");
+        const JumpResult gap = jumpChange(kBar, kPPQN);
+        check(gap.origin == sceneEnd + kBar && gap.scene == 2, "a jump with a one bar gap starts deck 1 a bar after the scene ends");
+        const JumpResult over = jumpChange(-kBar, kPPQN);
+        check(over.origin == sceneEnd - kBar && over.scene == 2 && over.end >= sceneEnd && over.end < sceneEnd + kPPQN,
+              "a jump with a one bar overlap starts deck 1 a bar before the scene ends, deck 0 ending with it");
+        const JumpResult late = jumpChange(-4 * kBar, kPPQN);
+        check(late.origin == kBar && late.scene == 2, "an overlap longer than what's left starts on deck 0's next bar line");
+        // Armed just after deck 0's first scene ended, as a tap near its end can be: it ends with the second.
+        const JumpResult next = jumpChange(-kBar, sceneEnd + kPPQN / 4, 0, false);
+        std::printf("  jump armed in the next scene: origin %lld, deck 0 ended by %lld\n", (long long)next.origin, (long long)next.end);
+        check(next.origin == 2 * sceneEnd - kBar && next.scene == 2 && next.end >= 2 * sceneEnd && next.end < 2 * sceneEnd + kPPQN,
+              "a jump armed after a scene ended ends deck 0 with the scene it plays then, its overlap counted from there");
+        const JumpResult held = jumpChange(kBar, kPPQN, 0, true, true);
+        check(held.origin == sceneEnd + kBar && held.scene == 2 && held.end >= sceneEnd && held.end < sceneEnd + kPPQN,
+              "a jump put aside for a render and disarmed during it comes back as the same jump");
+        const JumpResult moved = jumpChange(kBar, kPPQN, 0, true, false, 0);
+        check(moved.origin == sceneEnd + kBar && moved.scene == 1 && moved.state == (Engine::kFollowStarted | Engine::kLeaderEnded),
+              "a jump moved to another scene in its gap starts there, when it would have");
+    }
+    {
+        const TakeOver t = takeOver();
+        std::printf("  take over: deck 0 ended by %lld, deck 1 in scene %lld\n", (long long)t.end, (long long)t.nextScene);
+        check(t.end >= 2 * kBar && t.end < 2 * kBar + kPPQN && t.deck1Plays && t.nextScene == 2,
+              "a song started by hand taken over: the old one stops with its scene though its song loops, the new one plays its queued scene");
+    }
     {
         const StopResult app = stopKeepsChange(false);
         check(app.started && app.stopped && app.kept && app.restarted,

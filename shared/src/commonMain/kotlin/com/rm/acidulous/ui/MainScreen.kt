@@ -242,10 +242,10 @@ fun MainScreen(
             queue.queueByHand(name, skip).onFailure { note = Note(AppStrings.getString(Res.string.queue_failed, name), null) }
         }
     }
-    // In clip mode the song on the other deck sits beside the open one. The
-    // block touched last has the focus: undo, save, rename and the settings
-    // windows act on its song.
-    val other = if (clipMode) queue.otherSong else null
+    // The song on the other deck sits beside the open one, in song and clip
+    // mode alike. The block touched last has the focus: undo, save, rename
+    // and the settings windows act on its song.
+    val other = queue.otherSong
     val otherEditor = queue.queued?.editor
     val focusOther = other != null && otherEditor != null && queue.focusQueued
     val fEditor = if (focusOther) otherEditor!! else editor
@@ -945,7 +945,7 @@ fun MainScreen(
                             // queue and stop, so the header shows nothing.
                             repeatIdx = if (isCurrent && !clipMode) atRepeat else null,
                             holding = isCurrent && loopScene && playing && !clipMode,
-                            finishing = isCurrent && playing && stopAtEnd && !clipMode,
+                            finishing = isCurrent && playing && (stopAtEnd || queue.jumpScene >= 0) && !clipMode,
                             queued = if (clipMode) {
                                 launches.indices.any { t -> launches[t].pending == index }
                             } else {
@@ -1085,13 +1085,34 @@ fun MainScreen(
             }
             }
             // The other song's block and the divider or band before it. Its
-            // block's children go in the Row around it. While a second song is
-            // loaded they stay built in song mode too, only hidden (KeepBuilt),
-            // so turning clip mode on doesn't build a whole grid at once.
-            val kept = queue.otherSong
+            // block's children go in the Row around it. Shown in song mode
+            // too, so switching modes doesn't move the grid or build a block.
+            val kept = other
             val otherBlock: @Composable (Modifier) -> Unit = { scenesModifier ->
                 if (kept != null) OtherBlock(
-                    song = kept, editable = otherEditor != null,
+                    song = kept, editable = otherEditor != null, clipMode = clipMode,
+                    jumpScene = queue.jumpScene,
+                    onJump = { index ->
+                        val q = queue.queued
+                        when {
+                            q == null -> {}
+                            // Started by hand in clip mode: it becomes the open song and plays this scene
+                            // next. The old one, if it plays, stops at the end of its scene and unloads.
+                            NativeEngine.deckIsPlaying(1) -> {
+                                val endOld = openPlaying()
+                                queue.complete()
+                                NativeEngine.queuedScene = index
+                                if (endOld) NativeEngine.deckSetStopAtEnd(1, true)
+                            }
+                            // Nothing to change from: it becomes the open song and starts here.
+                            !openPlaying() -> {
+                                queue.complete()
+                                onLoopScene(q.song.loopSong)
+                                com.rm.acidulous.engine.EngineSync.play(index, false)
+                            }
+                            else -> queue.jumpTo(index)
+                        }
+                    },
                     scenesModifier = scenesModifier,
                     launchStates = otherLaunched, launchTicks = otherNow,
                     onFocus = { queue.focus(true) },
@@ -1131,8 +1152,7 @@ fun MainScreen(
                 )
             }
             // The open song's block is first in the same place whether or not
-            // the other song is shown, so turning clip mode on and off only
-            // adds or removes the other song's block.
+            // a second song is loaded.
             if (stack) {
                 // One above the other, each song's block scrolling both ways
                 // on its own, the band with the other song's name between.
@@ -1147,7 +1167,7 @@ fun MainScreen(
                         Modifier.fillMaxWidth()
                             .then(if (heights != null) Modifier.height(heights.first.dp) else Modifier.weight(1f))
                             .verticalScrollWithBar(vScroll)
-                            .onTouch { if (UiPrefs.clipMode) queue.focus(false) },
+                            .onTouch { queue.focus(false) },
                     ) {
                         trackColumn()
                         sceneColumn(
@@ -1159,16 +1179,14 @@ fun MainScreen(
                         )
                     }
                     if (kept != null) {
-                        KeepBuilt(other != null) { divider(true, DECK_BAND_H) }
-                        KeepBuilt(other != null) {
-                            Column(
-                                Modifier.fillMaxWidth().height((heights?.second ?: 0f).dp)
-                                    .verticalScrollWithBar(otherVScroll)
-                                    .onTouch { queue.focus(true) },
-                            ) {
-                                Row { otherBlock(Modifier.fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll)) }
-                                Spacer(Modifier.height(StackBottomRoom))
-                            }
+                        divider(true, DECK_BAND_H)
+                        Column(
+                            Modifier.fillMaxWidth().height((heights?.second ?: 0f).dp)
+                                .verticalScrollWithBar(otherVScroll)
+                                .onTouch { queue.focus(true) },
+                        ) {
+                            Row { otherBlock(Modifier.fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll)) }
+                            Spacer(Modifier.height(StackBottomRoom))
                         }
                     }
                 }
@@ -1185,7 +1203,7 @@ fun MainScreen(
                             other == null -> Modifier
                             split -> Modifier.weight(1f)
                             else -> Modifier
-                        }.onTouch { if (UiPrefs.clipMode) queue.focus(false) },
+                        }.onTouch { queue.focus(false) },
                     ) {
                         trackColumn()
                         sceneColumn(
@@ -1197,11 +1215,9 @@ fun MainScreen(
                         )
                     }
                     if (kept != null) {
-                        KeepBuilt(other != null) { divider(false, tall) }
-                        KeepBuilt(other != null, if (split) Modifier.weight(1f) else Modifier) {
-                            Row(Modifier.widthIn(min = blockMin).onTouch { queue.focus(true) }) {
-                                otherBlock(if (split) Modifier.weight(1f).fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll) else Modifier)
-                            }
+                        divider(false, tall)
+                        Row((if (split) Modifier.weight(1f) else Modifier).widthIn(min = blockMin).onTouch { queue.focus(true) }) {
+                            otherBlock(if (split) Modifier.weight(1f).fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll) else Modifier)
                         }
                     }
                 }
@@ -2381,14 +2397,21 @@ private fun DeckDivider(
 }
 
 /**
- * The other deck's song on the launcher: its track names, scene headers and
- * clips, launched on its own deck. Its windows open with `other` set, so
- * they act on its song. A song playing out ([editable] false) can only be
- * launched.
+ * The other deck's song beside the open one: its track names, scene headers
+ * and clips. In clip mode they launch on its own deck; in song mode a scene
+ * tap changes into the song from that scene. Its windows open with `other`
+ * set, so they act on its song. A song playing out ([editable] false) can
+ * only be launched.
  */
 @Composable
 private fun OtherBlock(
     song: Song, editable: Boolean,
+    /** As the open song's grid: clips launch in clip mode, and open in song mode. */
+    clipMode: Boolean,
+    /** Song mode: the scene a change into this song waits to start at, or -1. */
+    jumpScene: Int,
+    /** Song mode: a scene tapped, to change into this song from there. */
+    onJump: (Int) -> Unit,
     /** On its scenes, for a block with its own scroll beside the open song's. */
     scenesModifier: Modifier = Modifier,
     /** Each track's launch without its tick; [launchTicks] with it, read as the playheads draw. */
@@ -2445,7 +2468,7 @@ private fun OtherBlock(
                 val cycleTicks = if (onThis == null) 0 else {
                     (song.tracks[onThis].clips[scene.id]?.bars ?: bars) * song.signatureOf(scene).ticksPerBar * scene.repeat
                 }
-                val launch = { onFocus(); onLaunchScene(scene.engineId) }
+                val launch = { onFocus(); if (clipMode) onLaunchScene(scene.engineId) else onJump(index) }
                 SceneHeader(
                     index = index, name = scene.name, repeat = scene.repeat, bars = bars,
                     isFirst = index == 0, isLast = index == song.scenes.lastIndex,
@@ -2457,7 +2480,7 @@ private fun OtherBlock(
                         null
                     },
                     repeatIdx = null, holding = false, finishing = false,
-                    queued = launchStates.any { it.pending == index },
+                    queued = if (clipMode) launchStates.any { it.pending == index } else jumpScene == index,
                     onAudition = launch, onLoopThis = launch, onPlayThrough = launch,
                     onSettings = { open(Dialog.SceneSettings(index, other = true)) },
                     onRename = { open(Dialog.RenameScene(index, other = true)) },
@@ -2500,10 +2523,10 @@ private fun OtherBlock(
                         stale = clip != null && Freeze.stale(song, scene.id, clip),
                         audioLanes = clip?.audioLaneCount() ?: 0,
                         audioStale = clip != null && !track.followsTempo() && song.takeTempoDiffers(scene.id, clip),
-                        clipMode = true,
-                        queued = launch.pending == sceneIndex,
-                        stopping = launch.stopping && launch.scene == sceneIndex,
-                        loopPhase = if (editable) looper?.phaseOf(trackIndex, scene.id) else null,
+                        clipMode = clipMode,
+                        queued = clipMode && launch.pending == sceneIndex,
+                        stopping = clipMode && launch.stopping && launch.scene == sceneIndex,
+                        loopPhase = if (editable && clipMode) looper?.phaseOf(trackIndex, scene.id) else null,
                         onCancelLaunch = {
                             val undo = looperUndo.remove(trackIndex to scene.id)
                             if (undo != null) undo() else onCancelLaunch(trackIndex)
