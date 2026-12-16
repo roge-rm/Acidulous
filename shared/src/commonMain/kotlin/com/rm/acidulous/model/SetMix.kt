@@ -18,7 +18,8 @@ data class PerformTarget(val deck: Int = -1, val group: Int = 0) {
 
 /**
  * The set's mix as kept in the session, by song: A the open song, B the
- * other. [performSong] is -1 for the set, 0 for A, 1 for B.
+ * other. [crossfader] runs from A (0) to B (1), and the open song comes
+ * back on engine deck 0. [performSong] is -1 for the set, 0 for A, 1 for B.
  */
 @Serializable
 data class SetMixSession(

@@ -97,9 +97,18 @@ What you end up with is a normal clip. Double tap it to edit it.
 
 Queue a song with **Queue song…** in **file**, or **+ queue** past the last
 scene, and the grid shows it with a divider between the two songs, as an
-arranger and as a launcher. With the screen upright the second song goes below the open one and each scrolls on
-its own; sideways it goes to the right. **two songs** in Settings picks one
-way for good.
+arranger and as a launcher. With the screen upright the two songs are one
+above the other and each scrolls on its own; sideways they're side by side.
+**two songs** in Settings picks one way for good.
+
+Like the decks on a DJ mixer, there are two places, A (top or left) and B
+(bottom or right), and a song stays in its place until it unloads. When one
+song changes to the next nothing moves: the title, tempo and the lit line
+move to the new song where it is. The next song you queue goes into the free
+place, so songs take turns. When a song unloads, its place stays as a thin
+**+ queue a song** band for 4 bars, then closes and the other song fills the
+screen. From then on it's A, so the next song you queue comes in below or to
+the right of it. In a set the next song loads straight into the freed place.
 
 - Each song has its own track names, scene headers and clips. In the
   launcher they launch on their own song, and a scene header only stops its
@@ -125,15 +134,16 @@ way for good.
 - Freezing or exporting one song needs the other one stopped.
 - While both play, the master meter shows the set's output, after the
   crossfader.
-- The crossfader above the bottom bar mixes the two, A the open song and B
-  the other. Drag its handle, and double tap the handle to centre it. In the
+- The crossfader above the bottom bar mixes the two, A at its left end and B
+  at its right, each end named for the song in that place. A change doesn't
+  move it. Drag its handle, and double tap the handle to centre it. In the
   middle both are at full level. It's also on the mixer, with a fader per
   song, and on **live**, and it can be mapped to a MIDI controller.
 - **Drop** in the divider's menu ends either song: pick **On the next line**
   or **At the end of the loop**. Its clips stop there, their tails ring out
   and it unloads, asking to save if it changed. If you drop the open song, the
   other one becomes the open song with the tempo and the metronome, and the
-  sound doesn't jump. A song you queued meanwhile loads once it's gone.
+  sound doesn't jump. A song you queued meanwhile loads into its place once it's gone.
 
 ### Sets
 

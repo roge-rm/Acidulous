@@ -1781,7 +1781,7 @@ fun App(modifier: Modifier = Modifier) {
                 (if (a.other) q?.editor else editor)?.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(mute = !t.mixer.mute)) }
             is com.rm.acidulous.midi.launchpad.LpAction.ToggleSolo ->
                 (if (a.other) q?.editor else editor)?.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(solo = !t.mixer.solo)) }
-            is com.rm.acidulous.midi.launchpad.LpAction.Crossfader -> queue.moveCrossfader(a.value)
+            is com.rm.acidulous.midi.launchpad.LpAction.Crossfader -> queue.moveCrossfaderToOther(a.value)
             // The jump button: focus and the played song move to that song, on the same track if it has one.
             // A song playing out takes the focus but not the played track: it can't be played into.
             is com.rm.acidulous.midi.launchpad.LpAction.FocusSong -> {
@@ -1919,7 +1919,7 @@ fun App(modifier: Modifier = Modifier) {
             } ?: emptyList(),
             other = other?.let { com.rm.acidulous.midi.launchpad.LpSong(lpTracks(it, otherLaunches), it.scenes.size) },
             playedOther = playedOther,
-            crossfader = if (other != null) AppState.queue.crossfader else null,
+            crossfader = if (other != null) AppState.queue.crossfaderToOther else null,
             focusOther = AppState.queue.focusQueued,
         )
     }

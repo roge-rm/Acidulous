@@ -206,8 +206,8 @@ internal val LocalCrossfaderRow = androidx.compose.runtime.compositionLocalOf { 
 
 /**
  * The set's crossfader, a slim row above the bottom bar while two songs are
- * loaded: the open song (A) on the left, the queued one or the one playing
- * out (B) on the right. Taller on a tablet, where it's played with a finger.
+ * loaded: slot 0's song (A) on the left, slot 1's (B) on the right, as
+ * the grid places them. Taller on a tablet, where it's played with a finger.
  */
 @Composable
 internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
@@ -218,27 +218,29 @@ internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
 
 /**
  * The crossfader between the two songs' names, as the song screen and the
- * live page show it. The track takes most of the width and the names share
- * the rest.
+ * live page show it, each end named for the song on that deck. The track
+ * takes most of the width and the names share the rest.
  */
 @Composable
 internal fun CrossfaderLine(queue: SongQueue, playingName: String, modifier: Modifier) {
-    val other = queue.otherName ?: return
+    if (queue.otherName == null) return
+    val a = queue.nameIn(0, playingName) ?: ""
+    val b = queue.nameIn(1, playingName) ?: ""
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            short(playingName), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
+            short(a), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f),
         )
         CrossfaderBar(queue, Modifier.weight(4f).fillMaxHeight())
         Text(
-            short(other), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
+            short(b), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
     }
 }
 
 /**
- * The crossfader itself, A to B, everywhere it's shown: one value, the
+ * The crossfader itself, slot 0 (A) to slot 1 (B), everywhere it's shown: one value, the
  * queue's. Only the handle drags; a double tap on it centres it. The fill
  * runs from the centre to the handle, towards the louder side. MIDI mappable.
  */

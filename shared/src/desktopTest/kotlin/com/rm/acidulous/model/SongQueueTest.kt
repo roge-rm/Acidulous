@@ -52,7 +52,7 @@ class SongQueueTest {
         /** The engine's open deck. */
         var open = 0
         override fun open(deck: Int) { open = deck }
-        override fun crossfader(x: Float) { engineFader = if (playingDeck == 0) x else 1f - x }
+        override fun crossfader(x: Float) { engineFader = x }
         /** Each engine deck's song fader, and where the perform effects run. */
         val songFaders = arrayOf(SongFader(), SongFader())
         var setPerform = -1
@@ -432,7 +432,7 @@ class SongQueueTest {
     }
 
     @Test
-    fun theCrossfaderKeepsTheSoundWhereItIsAcrossASwap() = withSongFile { dir, read ->
+    fun theCrossfaderGoesByDeckAndAChangeDoesntMoveIt() = withSongFile { dir, read ->
         songFile(dir, Fixtures.song().copy(name = "Next"))
         val decks = FakeDecks()
         val main = SongEditor(Fixtures.song()) { _, _ -> }
@@ -445,26 +445,96 @@ class SongQueueTest {
         // All the way to B: only the queued song (engine deck 1) is heard.
         queue.moveCrossfader(1f)
         assertEquals(1f, decks.engineFader)
+        assertEquals(1f, queue.crossfaderToOther)
         decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
         queue.poll(main.song)
         assertEquals(1, queue.playingDeck)
-        // The new open song is A now, and the engine's value hasn't moved while the old one plays out.
-        assertEquals(0f, queue.crossfader)
+        // Neither the handle nor the engine's value moves at the change; the open song is now at that end.
+        assertEquals(1f, queue.crossfader)
         assertEquals(1f, decks.engineFader)
-        // With one song left the handle is back in the centre, where A is as loud as it was.
+        assertEquals(0f, queue.crossfaderToOther)
+        // With one song left the handle is back in the centre, where it's as loud as it was.
         queue.poll(main.song)
         assertEquals(0.5f, queue.crossfader)
         assertEquals(1f, gain1(decks.engineFader))
 
-        // Towards the old song: the new one was quiet and stays as quiet.
+        // Towards the queued song on deck 0: at the change nothing moves, so the sound doesn't either.
         runBlocking { queue.queue("Next") }
         queue.moveCrossfader(0.2f)
-        val engineBefore = decks.engineFader
         decks.state[0] = DeckHost.STARTED or DeckHost.ENDED
         queue.poll(main.song)
         assertEquals(0, queue.playingDeck)
-        assertEquals(0.8f, queue.crossfader, 1e-6f)
+        assertEquals(0.2f, queue.crossfader, 1e-6f)
+        assertEquals(0.2f, decks.engineFader, 1e-6f)
+
+        // Screens laid out open song first move it from their side.
+        queue.moveCrossfaderToOther(0.9f)
+        assertEquals(0.9f, queue.crossfader, 1e-6f)
+    }
+
+    @Test
+    fun theSongLeftAloneBecomesSlotZeroAndTheNextComesInAfterIt() = withSongFile { dir, read ->
+        for (n in listOf("B", "C")) songFile(dir, Fixtures.song().copy(name = n))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "A")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        // B comes in on deck 1, slot 1, and becomes the open song there.
+        val b = runBlocking { queue.queue("B") }.getOrThrow()!!
+        assertEquals(1, queue.slotOf(b.deck))
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        queue.poll(main.song)
+        assertEquals(1, queue.playingDeck)
+        assertEquals(1, queue.slotOf(queue.playingDeck))
+        // A unloads; while its place is still shown nothing is renumbered.
+        queue.poll(main.song)
+        assertFalse(queue.active)
+        assertEquals(1, queue.slotOf(queue.playingDeck))
+        queue.moveCrossfader(0.3f)
+        val engineBefore = decks.engineFader
+        // Its place closes: B is slot 0 now, on the same engine deck, and the crossfader sounds the same.
+        queue.settle()
+        assertEquals(1, queue.playingDeck)
+        assertEquals(0, queue.slotOf(queue.playingDeck))
+        assertEquals(1, queue.deckIn(0))
+        assertEquals(0.7f, queue.crossfader, 1e-6f)
         assertEquals(engineBefore, decks.engineFader, 1e-6f)
+        queue.moveCrossfader(queue.crossfader)
+        assertEquals(engineBefore, decks.engineFader, 1e-6f)
+        // The next song goes on the free deck, which is slot 1, after the playing one.
+        val c = runBlocking { queue.queue("C") }.getOrThrow()!!
+        assertEquals(0, c.deck)
+        assertEquals(1, queue.slotOf(c.deck))
+        assertEquals("B", queue.nameIn(0, main.song.name))
+        assertEquals("C", queue.nameIn(1, main.song.name))
+        assertEquals(0, queue.slotOf(queue.playingDeck))
+        // Settling does nothing while two songs are loaded.
+        queue.settle()
+        assertEquals(1, queue.deckIn(0))
+    }
+
+    @Test
+    fun songsStayOnTheirDecksAndTheNextGoesOnTheFreeOne() = withSongFile { dir, read ->
+        for (n in listOf("B", "C", "D")) songFile(dir, Fixtures.song().copy(name = n))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "A")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        val seen = mutableListOf<Pair<String, Int>>()
+        for (n in listOf("B", "C", "D")) {
+            val q = runBlocking { queue.queue(n) }.getOrThrow()!!
+            assertEquals(queue.freeDeck, q.deck)
+            // The queued song is named on its own deck, the open one on the other.
+            assertEquals(n, queue.nameIn(queue.slotOf(q.deck), main.song.name))
+            assertEquals(main.song.name, queue.nameIn(queue.slotOf(1 - q.deck), main.song.name))
+            decks.state[q.deck] = DeckHost.STARTED or DeckHost.ENDED
+            queue.poll(main.song)
+            // Open now, and still on the deck it was queued on.
+            assertEquals(q.deck, queue.playingDeck)
+            seen += main.song.name to queue.playingDeck
+            decks.state[q.deck] = 0
+            queue.poll(main.song)
+            assertFalse(queue.active)
+        }
+        assertEquals(listOf("B" to 1, "C" to 0, "D" to 1), seen)
     }
 
     @Test
@@ -492,7 +562,7 @@ class SongQueueTest {
         assertNull(queue.queued)
         assertTrue(queue.active)
         assertEquals(engineBefore, decks.engineFader, 1e-6f)
-        assertEquals(0.7f, queue.crossfader, 1e-6f)
+        assertEquals(0.3f, queue.crossfader, 1e-6f)
         // The change stays armed so the old song plays to its end, and it isn't cleared yet.
         assertNotNull(decks.follows[1])
         assertFalse(decks.log.contains("clear 0"))
@@ -509,8 +579,8 @@ class SongQueueTest {
         assertFalse(queue.active)
         assertEquals(listOf("Open"), queue.asking.map { it.name })
         assertEquals(98f, queue.asking.first().tempo)
-        // The new open song is louder than centre already, so the handle stays.
-        assertEquals(0.7f, queue.crossfader, 1e-6f)
+        // The new open song is quieter than centre, so the handle stays where it put it.
+        assertEquals(0.3f, queue.crossfader, 1e-6f)
         assertEquals(engineBefore, decks.engineFader, 1e-6f)
     }
 
@@ -725,8 +795,9 @@ class SongQueueTest {
             val s = SongStore.loadQueued()!!
             back.restore(s, read(s.name))
             back.restoreMix(SongStore.loadMix()!!)
-            assertEquals(0.3f, back.crossfader, 1e-6f)
-            assertEquals(0.3f, again.engineFader, 1e-6f)
+            // Towards Other, which was on deck 0 and comes back on deck 1, so the same sound from the other end.
+            assertEquals(0.7f, back.crossfader, 1e-6f)
+            assertEquals(0.7f, again.engineFader, 1e-6f)
             assertEquals(SongFader(0.8f), back.faders[0])
             assertEquals(SongFader(1.2f, mute = true), back.faders[1])
             assertEquals(SongFader(0.8f), again.songFaders[0])
@@ -807,7 +878,7 @@ class SongQueueTest {
         assertNull(queue.queued)
         assertTrue(queue.dropping)
         assertEquals("drop 0 NextLine", decks.log.last())
-        assertEquals(0.7f, queue.crossfader, 1e-6f)
+        assertEquals(0.3f, queue.crossfader, 1e-6f)
         assertEquals(engineBefore, decks.engineFader, 1e-6f)
 
         // Its clips stop first, then its deck stops and the tails ring, then it unloads and asks.
@@ -822,7 +893,7 @@ class SongQueueTest {
         assertEquals("clear 0", decks.log.last())
         assertFalse(queue.dropping)
         assertEquals(listOf("Open"), queue.asking.map { it.name })
-        assertEquals(0.7f, queue.crossfader, 1e-6f)
+        assertEquals(0.3f, queue.crossfader, 1e-6f)
         assertEquals(engineBefore, decks.engineFader, 1e-6f)
     }
 

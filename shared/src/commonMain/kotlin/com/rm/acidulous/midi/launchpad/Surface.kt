@@ -179,7 +179,7 @@ sealed class LpAction {
     data class ToggleStep(val track: Int, val scene: Int, val tick: Int, val pitch: Int, val length: Int) : LpAction()
     data class QuantiseClip(val track: Int, val scene: Int) : LpAction()
     data class SetMix(val track: Int, val fader: LpFader, val value: Float, val other: Boolean = false) : LpAction()
-    /** The crossfader between the two songs, 0..1. */
+    /** The crossfader between the two songs, 0 the open song and 1 the other. */
     data class Crossfader(val value: Float) : LpAction()
     /** Focus moves to the second song ([other]) or back to the open one. */
     data class FocusSong(val other: Boolean) : LpAction()

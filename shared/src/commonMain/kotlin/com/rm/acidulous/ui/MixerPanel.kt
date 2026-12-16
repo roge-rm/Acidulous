@@ -753,7 +753,7 @@ private fun GroupStrip(
 
 /**
  * The two songs' strips and the crossfader under them, at the start of the
- * mix tab while two songs are loaded: the open song (A) then the other (B).
+ * mix tab while two songs are loaded: slot 0's song (A) then slot 1's (B), as the grid places them.
  * Each fader scales its song's output before the crossfader. Set state,
  * never in the song file. With one song left, its strip stays while its
  * fader is off unity, so it can be put back.
@@ -776,8 +776,12 @@ private fun SongStrips(queue: com.rm.acidulous.model.SongQueue, faderH: Dp, room
             if (fullH != Dp.Unspecified && !tight) Modifier.weight(1f) else Modifier,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            SongStrip(queue, queue.playingDeck, com.rm.acidulous.AppState.song.value.name, faderH, fullH != Dp.Unspecified && !tight)
-            if (other != null) SongStrip(queue, queue.freeDeck, other.name, faderH, fullH != Dp.Unspecified && !tight)
+            val openName = com.rm.acidulous.AppState.song.value.name
+            for (slot in 0..1) {
+                val name = queue.nameIn(slot, openName) ?: continue
+                val deck = queue.deckIn(slot)
+                androidx.compose.runtime.key(deck) { SongStrip(queue, deck, name, faderH, fullH != Dp.Unspecified && !tight) }
+            }
         }
         if (two && !LocalCrossfaderRow.current) CrossfaderBar(queue, Modifier.width(STRIP_W * 2 + 6.dp).height(28.dp))
         SetRecordButton(Modifier.width(if (two) STRIP_W * 2 + 6.dp else STRIP_W))
@@ -819,9 +823,9 @@ private fun SongRows(queue: com.rm.acidulous.model.SongQueue) {
             )
         }
     }
-    row(queue.playingDeck, com.rm.acidulous.AppState.song.value.name)
+    val openName = com.rm.acidulous.AppState.song.value.name
+    for (slot in 0..1) queue.nameIn(slot, openName)?.let { row(queue.deckIn(slot), it) }
     if (other != null) {
-        row(queue.freeDeck, other.name)
         if (!LocalCrossfaderRow.current) CrossfaderBar(queue, Modifier.fillMaxWidth().height(ROW_CHIP_H).clip(RoundedCornerShape(6.dp)).background(c.cardAlt).padding(horizontal = 6.dp))
     }
     SetRecordButton(Modifier.fillMaxWidth())

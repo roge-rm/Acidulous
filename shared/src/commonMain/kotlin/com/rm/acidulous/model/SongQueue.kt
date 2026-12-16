@@ -135,7 +135,7 @@ interface DeckHost {
     fun swap(deck: Int)
     /** The engine's open deck, which the set's transport, click and recording go with. */
     fun open(deck: Int)
-    /** The set's crossfader, 0 the open song to 1 the queued one. */
+    /** The set's crossfader, 0 all engine deck 0 to 1 all engine deck 1. */
     fun crossfader(x: Float)
     /** [deck]'s song fader on the set mix, before the crossfader. */
     fun songFader(deck: Int, volume: Float, mute: Boolean)
@@ -182,6 +182,13 @@ interface DeckHost {
  * Which engine deck is open is [playingDeck], which follows the engine's
  * open deck at each change. [DeckHost.swap] passes it on (NativeEngine's
  * copy, for the loader threads).
+ *
+ * Each song has a fixed place on screen, like a DJ mixer's decks: slot 0
+ * on top or on the left, slot 1 below or on the right. A song stays on its
+ * engine deck from load to unload and its slot follows the deck, so a change
+ * only moves which one is open, and the next song goes on whichever deck is
+ * free. [topDeck] is the engine deck in slot 0: once one song is left alone
+ * on screen, [settle] makes its deck slot 0, so the next one comes in after it.
  */
 class SongQueue(
     private val host: DeckHost,
@@ -338,12 +345,47 @@ class SongQueue(
     /** Unloaded songs with changes, oldest first, each waiting for "save changes?". */
     val asking = mutableStateListOf<Song>()
 
+    /** The engine deck whose song is in slot 0 (A, top or left); the other deck's is in slot 1. */
+    var topDeck by mutableIntStateOf(0)
+        private set
+
+    /** The screen slot of engine deck [deck]'s song. */
+    fun slotOf(deck: Int): Int = if (deck == topDeck) 0 else 1
+
+    /** The engine deck in screen slot [slot]. */
+    fun deckIn(slot: Int): Int = if (slot == 0) topDeck else 1 - topDeck
+
     /**
-     * The crossfader, 0 the open song (A, left) to 1 the queued one (B,
-     * right). Kept across a swap so the sound doesn't move: see [complete].
+     * The crossfader, 0 all slot 0's song (A, left) to 1 all slot 1's (B,
+     * right). Songs keep their slots through a change, so it doesn't move.
      */
     var crossfader by mutableFloatStateOf(0.5f)
         private set
+
+    /** [crossfader] as the engine has it, 0 all engine deck 0 to 1 all deck 1. */
+    private val engineCrossfader: Float get() = if (topDeck == 0) crossfader else 1f - crossfader
+
+    /** [crossfader] as 0 all the open song to 1 all the other, for screens laid out open song first. */
+    val crossfaderToOther: Float get() = if (slotOf(playingDeck) == 0) crossfader else 1f - crossfader
+
+    /** Moves the crossfader to [x], 0 the open song to 1 the other. */
+    fun moveCrossfaderToOther(x: Float) = moveCrossfader(if (slotOf(playingDeck) == 0) x else 1f - x)
+
+    /** The name of the song in screen slot [slot]: [openName] for the open song's, else the queued or outgoing one, or null. */
+    fun nameIn(slot: Int, openName: String): String? = if (deckIn(slot) == playingDeck) openName else otherName
+
+    /**
+     * One song is left alone on screen: it becomes slot 0 whichever deck
+     * it's on, so the next song queued comes in after it. The crossfader's
+     * ends swap with the slots and the engine's value stays, so nothing
+     * sounds different. Does nothing while a second song is loaded or on
+     * its way.
+     */
+    fun settle() {
+        if (topDeck == playingDeck || otherName != null || loading != null || waiting != null) return
+        topDeck = playingDeck
+        crossfader = 1f - crossfader
+    }
 
     /** Counts queues and unloads, so a read that finishes after a newer one is dropped. */
     private var asked = 0
@@ -443,16 +485,15 @@ class SongQueue(
         if (performHost == deck) performHost = -1
     }
 
-    /** The set's mix for the session, by song. */
+    /** The set's mix for the session, by song: the crossfader is kept as 0 the open song to 1 the other. */
     fun mixSession(): SetMixSession = SetMixSession(
-        crossfader, faders[playingDeck], faders[freeDeck],
+        crossfaderToOther, faders[playingDeck], faders[freeDeck],
         when { performTarget.onSet -> -1; performTarget.deck == playingDeck -> 0; else -> 1 }, performTarget.group,
     )
 
     /** The set's mix from the last session, after the queued song came back with [restore]. */
     fun restoreMix(s: SetMixSession) {
-        crossfader = s.crossfader.coerceIn(0f, 1f)
-        host.crossfader(crossfader)
+        moveCrossfaderToOther(s.crossfader.coerceIn(0f, 1f))
         moveFader(playingDeck, s.faderA)
         moveFader(freeDeck, if (twoSongs) s.faderB else SongFader())
         performTarget = when (s.performSong) {
@@ -735,7 +776,7 @@ class SongQueue(
     /** Sends the queued song again, for an engine that was restarted. */
     fun resync() {
         finishOutgoing()
-        host.crossfader(crossfader)
+        host.crossfader(engineCrossfader)
         for (d in 0..1) host.songFader(d, faders[d].volume, faders[d].mute)
         applyPerform()
         host.open(playingDeck)
@@ -748,7 +789,7 @@ class SongQueue(
 
     fun moveCrossfader(x: Float) {
         crossfader = x.coerceIn(0f, 1f)
-        host.crossfader(crossfader)
+        host.crossfader(engineCrossfader)
     }
 
     /**
@@ -801,8 +842,7 @@ class SongQueue(
      * stops once they have and its tails ring out, then it unloads (a
      * changed song waits in [asking]) and a [waiting] song loads in its
      * place. Dropping the open song makes the queued one the open song
-     * first, as a change does: the crossfader's ends and the tempo lead
-     * move with it. Needs a queued song.
+     * first, as a change does: the tempo lead moves with it. Needs a queued song.
      */
     fun drop(queuedSong: Boolean, at: DropAt) {
         val q = queued ?: return
@@ -913,9 +953,8 @@ class SongQueue(
     /**
      * The queued song becomes the open one, as the engine's open deck did
      * on its first tick: the decks swap roles and [main] takes over its
-     * song and undo. The old song plays out until [finishOutgoing]. The
-     * crossfader's ends swap with the decks, so the engine's value and the
-     * sound don't move.
+     * song and undo. The old song plays out until [finishOutgoing]. Both
+     * songs stay on their decks, so the crossfader doesn't move.
      */
     fun complete() {
         val q = queued ?: return
@@ -940,8 +979,6 @@ class SongQueue(
             setWantsNext = true
         }
         outgoing = Outgoing(oldDeck, old, oldDirty, q.deck)
-        crossfader = 1f - crossfader
-        host.crossfader(crossfader)
         applyPerform()
     }
 
@@ -949,7 +986,7 @@ class SongQueue(
      * The song that played out is unloaded, and asked about if it changed.
      * With only one song left the crossfader goes back to the centre if
      * that doesn't change the open song's level (it's at unity from the
-     * centre to its own end).
+     * centre to its own deck's end).
      */
     private fun finishOutgoing() {
         val o = outgoing ?: return
@@ -960,10 +997,7 @@ class SongQueue(
         host.clear(o.deck)
         deckEmptied(o.deck)
         applyPerform()
-        if (crossfader < 0.5f) {
-            crossfader = 0.5f
-            host.crossfader(crossfader)
-        }
+        if (crossfaderToOther < 0.5f) moveCrossfader(0.5f)
         if (o.dirty) asking += o.song
         waiting?.let { w ->
             waiting = null

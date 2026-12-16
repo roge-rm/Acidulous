@@ -103,9 +103,21 @@ Le résultat est un clip normal. Touchez-le deux fois pour le modifier.
 
 Mettez un morceau en suivant avec **Morceau suivant…** dans **fichier**, ou
 **+ suivant** après la dernière scène, et la grille le montre avec un
-séparateur entre les deux morceaux, en arrangeur comme en lanceur. Écran en hauteur, le deuxième morceau va
-sous le morceau ouvert et chacun défile seul; en largeur, il va à droite.
-**deux morceaux** dans les réglages choisit une seule façon.
+séparateur entre les deux morceaux, en arrangeur comme en lanceur. Écran en
+hauteur, les deux morceaux sont l’un au-dessus de l’autre et chacun défile
+seul; en largeur, ils sont côte à côte. **deux morceaux** dans les réglages
+choisit une seule façon.
+
+Comme les platines d’une table de mixage DJ, il y a deux places, A (en haut ou
+à gauche) et B (en bas ou à droite), et un morceau garde sa place jusqu’à ce
+qu’il soit retiré. Quand un morceau passe au suivant, rien ne bouge : le
+titre, le tempo et la ligne allumée passent au nouveau morceau là où il est.
+Le morceau suivant va dans la place libre, alors les morceaux alternent.
+Quand un morceau est retiré, sa place reste en bande fine
+**+ morceau suivant** pendant 4 mesures, puis se ferme et l’autre morceau
+remplit l’écran. Dès lors il est A, alors le prochain morceau mis en suivant
+arrive en dessous ou à sa droite. Dans une liste, le morceau suivant se charge
+directement à la place libérée.
 
 - Chaque morceau a ses noms de pistes, ses en-têtes de scènes et ses clips.
   En lanceur, ils se lancent sur leur propre morceau, et un en-tête de scène
@@ -131,8 +143,9 @@ sous le morceau ouvert et chacun défile seul; en largeur, il va à droite.
 - Pour figer ou exporter un morceau, l’autre doit être arrêté.
 - Quand les deux jouent, le vumètre principal montre la sortie des deux, après
   le crossfader.
-- Le crossfader au-dessus de la barre du bas mélange les deux, A le morceau
-  ouvert et B l’autre. Glissez sa poignée, et touchez-la deux fois pour la
+- Le crossfader au-dessus de la barre du bas mélange les deux, A à gauche et
+  B à droite, chaque bout portant le nom du morceau à cette place. Un
+  enchaînement ne le bouge pas. Glissez sa poignée, et touchez-la deux fois pour la
   centrer. Au milieu, les deux sont à plein niveau. Il est aussi dans le
   mixage, avec un fader par morceau, et sur **direct**, et on peut l’affecter
   à un contrôleur MIDI.
@@ -141,7 +154,7 @@ sous le morceau ouvert et chacun défile seul; en largeur, il va à droite.
   s’arrêtent là, leurs queues résonnent et il est retiré, avec la question de
   sauver s’il a changé. Si vous lâchez le morceau ouvert, l’autre devient le
   morceau ouvert, avec le tempo et le métronome, et le son ne saute pas. Un
-  morceau mis en suivant entre-temps se charge une fois l’autre parti.
+  morceau mis en suivant entre-temps se charge à sa place une fois l’autre parti.
 
 ### Les listes
 

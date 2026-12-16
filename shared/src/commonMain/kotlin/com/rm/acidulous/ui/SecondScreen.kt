@@ -398,25 +398,28 @@ private fun DecksPage(
     // redraws the page when they change.
     val openLive by remember(launches) { androidx.compose.runtime.derivedStateOf { liveScenes(launches()) } }
     val otherLive by remember(otherLaunches) { androidx.compose.runtime.derivedStateOf { liveScenes(otherLaunches()) } }
+    // Each song's row in its slot, A on top, as the grid has them.
+    val openSlot = queue.slotOf(queue.playingDeck)
     Column(modifier.background(c.panelAlt).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        DeckScenes(
-            "A", open, Modifier.fillMaxWidth().weight(1f),
-            current = if (clipMode) openLive.first else if (playing) setOf(scene) else emptySet(),
-            waiting = if (clipMode) openLive.second else if (playing) setOf(NativeEngine.queuedScene) else emptySet(),
-        ) { index, s ->
-            when {
-                clipMode -> {
-                    NativeEngine.launchScene(s.engineId)
-                    if (!(playing && (other == null || NativeEngine.deckIsPlaying(0)))) com.rm.acidulous.engine.EngineSync.play(0, true)
-                }
-                playing && index == scene -> NativeEngine.stopAtEnd = !NativeEngine.stopAtEnd
-                playing -> NativeEngine.queuedScene = if (NativeEngine.queuedScene == index) -1 else index
-                else -> com.rm.acidulous.engine.EngineSync.play(index, false)
-            }
-        }
-        if (other != null) {
+        for (slot in 0..1) if (slot == openSlot) androidx.compose.runtime.key(queue.deckIn(slot)) {
             DeckScenes(
-                "B", other, Modifier.fillMaxWidth().weight(1f), enabled = clipMode && queue.queued != null,
+                if (slot == 0) "A" else "B", open, Modifier.fillMaxWidth().weight(1f),
+                current = if (clipMode) openLive.first else if (playing) setOf(scene) else emptySet(),
+                waiting = if (clipMode) openLive.second else if (playing) setOf(NativeEngine.queuedScene) else emptySet(),
+            ) { index, s ->
+                when {
+                    clipMode -> {
+                        NativeEngine.launchScene(s.engineId)
+                        if (!(playing && (other == null || NativeEngine.deckIsPlaying(0)))) com.rm.acidulous.engine.EngineSync.play(0, true)
+                    }
+                    playing && index == scene -> NativeEngine.stopAtEnd = !NativeEngine.stopAtEnd
+                    playing -> NativeEngine.queuedScene = if (NativeEngine.queuedScene == index) -1 else index
+                    else -> com.rm.acidulous.engine.EngineSync.play(index, false)
+                }
+            }
+        } else if (other != null) androidx.compose.runtime.key(queue.deckIn(slot)) {
+            DeckScenes(
+                if (slot == 0) "A" else "B", other, Modifier.fillMaxWidth().weight(1f), enabled = clipMode && queue.queued != null,
                 current = if (clipMode) otherLive.first else emptySet(), waiting = if (clipMode) otherLive.second else emptySet(),
             ) { _, s ->
                 queue.launchScene(s.engineId)

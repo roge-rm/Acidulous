@@ -137,8 +137,8 @@ to choose its effect, set it up and turn it on or off. Hold one to switch it on
 or off without opening it. The little triangle in a corner of a button means it
 does something when held. Tap the limiter or the click to turn it on or off.
 
-With two songs loaded, the mixer starts with a strip for each song, the open
-one (A) first: its name, a fader, a meter and mute. The fader sets that song's
+With two songs loaded, the mixer starts with a strip for each song, in the
+order of their places on the grid (A then B): its name, a fader, a meter and mute. The fader sets that song's
 level in the set before the crossfader, and the crossfader sits under the two
 strips, with **rec** under that to record the set (see Importing and
 exporting). These are the set's, not part of either song, so they aren't saved

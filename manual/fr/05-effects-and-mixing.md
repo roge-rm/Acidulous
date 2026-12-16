@@ -153,8 +153,8 @@ Maintenez-en un pour l’activer ou le désactiver sans l’ouvrir. Le petit tri
 dans un coin d’un bouton veut dire qu’il fait autre chose quand on le maintient.
 Touchez le limiteur ou le clic pour l’activer ou le désactiver.
 
-Avec deux morceaux chargés, le mixage commence par une tranche par morceau, le
-morceau ouvert (A) d’abord : son nom, un fader, un vumètre et muet. Le fader
+Avec deux morceaux chargés, le mixage commence par une tranche par morceau,
+dans l’ordre de leurs places sur la grille (A puis B) : son nom, un fader, un vumètre et muet. Le fader
 règle le niveau de ce morceau dans l’ensemble avant le crossfader, et le
 crossfader est sous les deux tranches, avec **enr.** dessous pour enregistrer
 le set (voir Importer et exporter). Ils appartiennent à l’ensemble, pas aux

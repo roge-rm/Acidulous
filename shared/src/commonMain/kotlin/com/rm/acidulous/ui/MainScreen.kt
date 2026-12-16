@@ -74,7 +74,10 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -120,6 +123,7 @@ import com.rm.acidulous.model.updateScene
 import com.rm.acidulous.ui.theme.Acid
 import com.rm.acidulous.res.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 /**
  * The main screen: the song grid (scene columns x track rows, each cell a clip)
@@ -291,6 +295,7 @@ fun MainScreen(
     var panelPage by rememberSaveable { mutableStateOf(0) }
     // What a looper tap did, by cell, so its double tap can undo it.
     val looperUndo = remember { mutableMapOf<Pair<Int, String>, () -> Unit>() }
+    val otherLooperUndo = remember { mutableMapOf<Pair<Int, String>, () -> Unit>() }
     // What the perform pages are holding, kept here so a latch survives a tab
     // change. A stop releases everything in the engine, so here too.
     var panelH by remember { mutableStateOf(Dp.Unspecified) }
@@ -695,7 +700,29 @@ fun MainScreen(
         // start of the other: each block takes half the width and scrolls
         // its own scenes, so both songs' tracks stay on screen.
         val split = other != null && !stack && large && !talkBack && gridW > 0 &&
-            with(LocalDensity.current) { deckSplit(gridW.toDp().value, song.scenes.size) }
+            with(LocalDensity.current) { deckSplit(gridW.toDp().value, maxOf(song.scenes.size, other.scenes.size)) }
+        // The place a song just left, shown as a band to queue the next song
+        // into for a few bars, or until one is, then closed. Set as the
+        // second song goes, in the same frame.
+        var vacant by remember { mutableIntStateOf(-1) }
+        var hadTwo by remember { mutableStateOf(other != null) }
+        if (hadTwo != (other != null)) {
+            hadTwo = other != null
+            vacant = if (other != null) -1 else queue.slotOf(queue.freeDeck)
+        }
+        val bandBars by rememberUpdatedState((4 * song.signature.beats * 60_000f / song.tempo.coerceAtLeast(1f)).toLong())
+        LaunchedEffect(vacant) {
+            if (vacant < 0) {
+                // Shut, or never open: once it has slid away the song left is slot 0, so the next one comes in after it.
+                kotlinx.coroutines.delay(SLOT_SLIDE_MS.toLong())
+                queue.settle()
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(bandBars)
+            // A set's next song, or one being read, is on its way into it.
+            androidx.compose.runtime.snapshotFlow { queue.setWantsNext || queue.loading != null || queue.waitingName != null }.first { !it }
+            vacant = -1
+        }
         val fit: Pair<Float, Float>? = if (!large || gridZoom > 0f || gridW <= 0 || gridH <= 0) null else {
             with(LocalDensity.current) {
                 val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
@@ -763,9 +790,12 @@ fun MainScreen(
                 HeaderButton("▶", description = stringResource(Res.string.a11y_next_scenes)) { scenePage = (page + 1) % pages }
             }
         }
-        // Read by the gestures below, which are set up once: stacked, a scroll
-        // or pan moves the focused song's block.
-        val stackedNow = rememberUpdatedState(stacked)
+        // Read by the gestures below, which are set up once: where a block
+        // scrolls on its own, a scroll or pan moves the focused song's block.
+        val focusedDeck = if (queue.focusQueued && other != null) queue.freeDeck else queue.playingDeck
+        val ownScroll = stack || split || other == null
+        val acrossScroll = rememberUpdatedState(if (ownScroll && focusedDeck == 1) otherScroll else hScroll)
+        val downScroll = rememberUpdatedState(if (stack && focusedDeck == 1) otherVScroll else vScroll)
         GridOverPanel(minGridPx, fillPanel, Acid.colors.panelAlt, Modifier.fillMaxWidth().weight(1f).onSizeChanged { areaPx = it.height }, grid = {
         Row(
             Modifier.fillMaxSize()
@@ -783,7 +813,7 @@ fun MainScreen(
                             true
                         }
                         w.across != 0f -> {
-                            (if (stackedNow.value && queue.focusQueued) otherScroll else hScroll).dispatchRawDelta(w.across * cellW.toPx())
+                            acrossScroll.value.dispatchRawDelta(w.across * cellW.toPx())
                             true
                         }
                         else -> false
@@ -830,9 +860,8 @@ fun MainScreen(
                                     // Both axes at once, unlike the editors,
                                     // since both scroll directions are real
                                     // here.
-                                    val b = stackedNow.value && queue.focusQueued
-                                    (if (b) otherScroll else hScroll).dispatchRawDelta(last.centre.x - now.centre.x)
-                                    (if (b) otherVScroll else vScroll).dispatchRawDelta(last.centre.y - now.centre.y)
+                                    acrossScroll.value.dispatchRawDelta(last.centre.x - now.centre.x)
+                                    downScroll.value.dispatchRawDelta(last.centre.y - now.centre.y)
                                 }
                                 // Either direction drives the one zoom factor
                                 // (see SongCell), so both are handled the same.
@@ -857,83 +886,138 @@ fun MainScreen(
                 .then(if (stack) Modifier else Modifier.verticalScrollWithBar(vScroll)),
         ) {
         CompositionLocalProvider(LocalSongCell provides cell) {
-            // Track headers, fixed on the left. Beside a second song they
-            // scroll with everything else, see below.
-            val trackColumn: @Composable () -> Unit = {
+            // Each song has a fixed place, slot 0 on top or on the left and
+            // slot 1 below or on the right (see SongQueue.topDeck), from load
+            // to unload, so a change only moves which song is open. Each
+            // block is keyed by its engine deck, so a change recomposes it
+            // rather than building another, and it moves without being
+            // built again when its slot is renumbered.
+            val kept = other
+            val openSlot = queue.slotOf(queue.playingDeck)
+            val otherSlot = 1 - openSlot
+            fun hasSong(slot: Int) = slot == openSlot || (slot == otherSlot && kept != null)
+            // The mode switch sits in the corner of the first block shown.
+            val toggleSlot = if (hasSong(0)) 0 else 1
+            // Song mode: a tap on the other song's scene changes into it from there.
+            fun jumpInto(index: Int) {
+                val q = queue.queued ?: return
+                when {
+                    // Started by hand in clip mode: it becomes the open song and plays this scene
+                    // next. The old one, if it plays, stops at the end of its scene and unloads.
+                    NativeEngine.deckIsPlaying(1) -> {
+                        val endOld = openPlaying()
+                        queue.complete()
+                        NativeEngine.queuedScene = index
+                        if (endOld) NativeEngine.deckSetStopAtEnd(1, true)
+                    }
+                    // Nothing to change from: it becomes the open song and starts here.
+                    !openPlaying() -> {
+                        queue.complete()
+                        onLoopScene(q.song.loopSong)
+                        com.rm.acidulous.engine.EngineSync.play(index, false)
+                    }
+                    else -> queue.jumpTo(index)
+                }
+            }
+            // One song's track names, scene headers and clips, in [slot]'s
+            // place. The open song's acts on the open deck and its editor;
+            // the other's on its own deck, and one playing out can only be
+            // launched. Its windows open with `other` set, so they act on its song.
+            val songBlock: @Composable (slot: Int, scenesModifier: Modifier) -> Unit = { slot, scenesModifier ->
+            val open = slot == openSlot
+            val bSong = if (open) song else kept ?: song
+            val ed: SongEditor? = if (open) editor else otherEditor
+            val editable = ed != null
+            val ls = if (open) launches else otherLaunched
+            val lsNow = if (open) launchNow else otherNow
+            val bLooper = if (open) looper else otherLooper
+            val bUndo = if (open) looperUndo else otherLooperUndo
+            fun bDialog(d: Dialog) { if (editable) { if (!open) queue.focus(true); dialog = d } }
+            fun bEdit(f: (Song) -> Song) { ed?.let { if (!open) queue.focus(true); it.editSong(f) } }
+            fun bDeck(): com.rm.acidulous.model.SongDeck? = if (open) queue.openDeck else queue.queuedDeck
             Column(Modifier.width(cell.trackW)) {
-                ModeToggle(clipMode, onClipMode)
-                song.tracks.forEachIndexed { index, track ->
-                    val row = remember(song, index) { Freeze.track(song, index) }
-                    val rowFrozen = remember(song, index) {
-                        song.scenes.count { track.clips[it.id]?.frozen != null }
+                if (slot == toggleSlot) ModeToggle(clipMode, onClipMode) else Spacer(Modifier.height(cell.sceneH))
+                bSong.tracks.forEachIndexed { index, track ->
+                    val row = remember(bSong, index) { Freeze.track(bSong, index) }
+                    val rowFrozen = remember(bSong, index) {
+                        bSong.scenes.count { track.clips[it.id]?.frozen != null }
                     }
                     val accent = Acid.colors.accent
                     Box(Modifier.drawWithContent {
                         drawContent()
-                        if (picked.first == index && pickGlow.value > 0f) drawRoundRect(
+                        if (open && picked.first == index && pickGlow.value > 0f) drawRoundRect(
                             accent.copy(alpha = 0.35f * pickGlow.value),
                             cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
                         )
                     }) {
                     TrackHeader(
-                        hot = straining && rackHot.getOrElse(index) { false },
+                        hot = open && straining && rackHot.getOrElse(index) { false },
                         name = track.name, machine = track.machine.type, colour = trackColour(index, track.colour),
-                        onChangeMachine = { dialog = Dialog.PickMachine(index) },
-                        onSettings = { dialog = Dialog.TrackSettings(index) },
-                        onRename = { dialog = Dialog.RenameTrack(index) },
-                        onDuplicate = { editor.editSong { it.duplicateTrack(index) } },
+                        onChangeMachine = { bDialog(Dialog.PickMachine(index, other = !open)) },
+                        onSettings = { bDialog(Dialog.TrackSettings(index, other = !open)) },
+                        onRename = { bDialog(Dialog.RenameTrack(index, other = !open)) },
+                        onDuplicate = { bEdit { it.duplicateTrack(index) } },
                         onDelete = {
-                            val lost = editor.song.modsKeyedFrom(index)
-                            editor.editSong { it.deleteTrack(index) }
-                            note = Note(deletedTrack, editor.song)
-                            if (lost > 0) lostKeys = lost to lostKeys.second + 1
+                            if (open) {
+                                val lost = editor.song.modsKeyedFrom(index)
+                                editor.editSong { it.deleteTrack(index) }
+                                note = Note(deletedTrack, editor.song)
+                                if (lost > 0) lostKeys = lost to lostKeys.second + 1
+                            } else {
+                                otherEditor?.let { oe ->
+                                    queue.focus(true)
+                                    oe.editSong { it.deleteTrack(index) }
+                                    note = Note(deletedTrack, oe.song, by = oe)
+                                }
+                            }
                         },
-                        freezable = row.size, frozen = rowFrozen,
-                        onFreeze = { onFreeze(queue.openDeck, row) },
-                        onThaw = { onThaw(queue.openDeck, song.scenes.map { Freeze.Target(index, it.id) }) },
+                        freezable = if (editable) row.size else 0, frozen = if (editable) rowFrozen else 0,
+                        onFreeze = { if (!open) queue.focus(true); bDeck()?.let { onFreeze(it, row) } },
+                        onThaw = { if (!open) queue.focus(true); bDeck()?.let { onThaw(it, bSong.scenes.map { Freeze.Target(index, it.id) }) } },
                     )
                     }
                 }
-                OutlinedButton(
-                    onClick = { dialog = Dialog.PickMachine(null) },
+                if (editable) OutlinedButton(
+                    onClick = { bDialog(Dialog.PickMachine(null, other = !open)) },
                     modifier = Modifier.width(cell.trackW).height(cell.cellH.coerceAtMost(CELL_H * AddButtonMax)).padding(3.dp),
                     contentPadding = PaddingValues(4.dp),
                 ) { Text(stringResource(Res.string.main_add_track), fontSize = AcidText.label, maxLines = 1) }
             }
-            }
-            // Scenes, scrolling horizontally.
-            val sceneColumn: @Composable (Modifier) -> Unit = { columnModifier ->
-            Column(columnModifier) {
+            // Scenes, scrolling horizontally. With TalkBack the open song's go a page at a time.
+            Column(scenesModifier) {
+                val sceneRange = if (open) shownScenes else bSong.scenes.indices
                 Row {
-                    for (index in shownScenes) {
-                        val scene = song.scenes[index]
-                        // In clip mode the arranger's playhead is stale, so
-                        // reading position here would light the wrong scene. A
-                        // header is live when some rack is sounding a clip from
-                        // it, and its progress is that rack's own cycle.
-                        val onThisScene = if (!clipMode) null else song.tracks.indices.firstNotNullOfOrNull { t ->
-                            launches.getOrElse(t) { LaunchState.idle }
+                    for (index in sceneRange) {
+                        val scene = bSong.scenes[index]
+                        // A header is live when some rack is sounding a clip
+                        // from it, and its progress is that rack's own cycle.
+                        // The open song's in song mode follows the arranger
+                        // instead, since its launcher's playhead is stale.
+                        val onThisScene = if (open && !clipMode) null else bSong.tracks.indices.firstNotNullOfOrNull { t ->
+                            ls.getOrElse(t) { LaunchState.idle }
                                 .takeIf { it.playing && it.scene == index }?.let { t to it }
                         }
-                        val isCurrent = if (clipMode) onThisScene != null else playing && atScene == index
-                        val bars = song.barsOf(scene)
-                        val iterTicks = bars * song.signatureOf(scene).ticksPerBar
+                        val isCurrent = open && (if (clipMode) onThisScene != null else playing && atScene == index)
+                        val bars = bSong.barsOf(scene)
+                        val iterTicks = bars * bSong.signatureOf(scene).ticksPerBar
                         // bars x repeat, the same cycle the launcher counts.
                         val cycleTicks = if (onThisScene == null) 0 else {
-                            (song.tracks[onThisScene.first].clips[scene.id]?.bars ?: bars) *
-                                song.signatureOf(scene).ticksPerBar * scene.repeat
+                            (bSong.tracks[onThisScene.first].clips[scene.id]?.bars ?: bars) *
+                                bSong.signatureOf(scene).ticksPerBar * scene.repeat
                         }
+                        // The other song's scene: a launch in clip mode, a change into it from there in song mode.
+                        val otherTap = { queue.focus(true); if (clipMode) queue.launchScene(scene.engineId) else jumpInto(index) }
                         SceneHeader(
                             index = index, name = scene.name, repeat = scene.repeat, bars = bars,
-                            isFirst = index == 0, isLast = index == song.scenes.lastIndex,
+                            isFirst = index == 0, isLast = index == bSong.scenes.lastIndex,
                             hasTempo = scene.tempo != null,
                             // Which way the tempo ramp goes, if the scene has
                             // one.
-                            rampMark = scene.ramp?.let { r -> if (r.toBpm < (scene.tempo?.bpm ?: song.tempo)) "↘" else "↗" },
+                            rampMark = scene.ramp?.let { r -> if (r.toBpm < (scene.tempo?.bpm ?: bSong.tempo)) "↘" else "↗" },
                             // Read as the bar draws, not here.
                             progress = when {
                                 onThisScene != null && cycleTicks > 0 -> {
-                                    { launchNow().getOrElse(onThisScene.first) { LaunchState.idle }.tickInCycle.toFloat() / cycleTicks }
+                                    { lsNow().getOrElse(onThisScene.first) { LaunchState.idle }.tickInCycle.toFloat() / cycleTicks }
                                 }
                                 !clipMode && isCurrent && iterTicks > 0 -> {
                                     { positionNow().tickInIteration.toFloat() / iterTicks }
@@ -946,15 +1030,16 @@ fun MainScreen(
                             repeatIdx = if (isCurrent && !clipMode) atRepeat else null,
                             holding = isCurrent && loopScene && playing && !clipMode,
                             finishing = isCurrent && playing && (stopAtEnd || queue.jumpScene >= 0) && !clipMode,
-                            queued = if (clipMode) {
-                                launches.indices.any { t -> launches[t].pending == index }
-                            } else {
-                                playing && !isCurrent && queuedScene == index
+                            queued = when {
+                                clipMode -> ls.indices.any { t -> ls[t].pending == index }
+                                open -> playing && !isCurrent && queuedScene == index
+                                else -> queue.jumpScene == index
                             },
                             // A tap holds the scene it starts, and the menu
                             // offers the other choice.
                             onAudition = {
                                 when {
+                                    !open -> otherTap()
                                     // Clip mode: a scene chip launches the
                                     // column. Its clips in, every other track
                                     // out, on one tick.
@@ -979,26 +1064,38 @@ fun MainScreen(
                             // Looping a scene means repeating, so it turns ⇥
                             // end back to ⟳, as a tap on the pill does.
                             onLoopThis = {
-                                if (!song.loopSong) editor.replace(song.copy(loopSong = true))
-                                onLoopScene(true)
-                                com.rm.acidulous.engine.EngineSync.play(index, clipMode)
+                                if (!open) {
+                                    otherTap()
+                                } else {
+                                    if (!song.loopSong) editor.replace(song.copy(loopSong = true))
+                                    onLoopScene(true)
+                                    com.rm.acidulous.engine.EngineSync.play(index, clipMode)
+                                }
                             },
-                            onPlayThrough = { onLoopScene(false); com.rm.acidulous.engine.EngineSync.play(index, clipMode) },
-                            onSettings = { dialog = Dialog.SceneSettings(index) },
-                            onRename = { dialog = Dialog.RenameScene(index) },
-                            onInsertAfter = { editor.editSong { it.addScene(afterIndex = index) } },
-                            onDuplicate = { editor.editSong { it.duplicateScene(index) } },
-                            onDelete = { editor.editSong { it.deleteScene(index) }; note = Note(deletedScene, editor.song) },
-                            onMoveLeft = { editor.editSong { it.moveScene(index, index - 1) } },
-                            onMoveRight = { editor.editSong { it.moveScene(index, index + 1) } },
-                            freezable = Freeze.scene(song, scene.id).size,
-                            frozen = song.tracks.count { it.clips[scene.id]?.frozen != null },
-                            onFreeze = { onFreeze(queue.openDeck, Freeze.scene(song, scene.id)) },
-                            onThaw = { onThaw(queue.openDeck, song.tracks.indices.map { Freeze.Target(it, scene.id) }) },
+                            onPlayThrough = {
+                                if (!open) otherTap() else { onLoopScene(false); com.rm.acidulous.engine.EngineSync.play(index, clipMode) }
+                            },
+                            onSettings = { bDialog(Dialog.SceneSettings(index, other = !open)) },
+                            onRename = { bDialog(Dialog.RenameScene(index, other = !open)) },
+                            onInsertAfter = { bEdit { it.addScene(afterIndex = index) } },
+                            onDuplicate = { bEdit { it.duplicateScene(index) } },
+                            onDelete = {
+                                ed?.let { e ->
+                                    if (!open) queue.focus(true)
+                                    e.editSong { it.deleteScene(index) }
+                                    note = if (open) Note(deletedScene, e.song) else Note(deletedScene, e.song, by = e)
+                                }
+                            },
+                            onMoveLeft = { bEdit { it.moveScene(index, index - 1) } },
+                            onMoveRight = { bEdit { it.moveScene(index, index + 1) } },
+                            freezable = if (editable) Freeze.scene(bSong, scene.id).size else 0,
+                            frozen = if (editable) bSong.tracks.count { it.clips[scene.id]?.frozen != null } else 0,
+                            onFreeze = { if (!open) queue.focus(true); bDeck()?.let { onFreeze(it, Freeze.scene(bSong, scene.id)) } },
+                            onThaw = { if (!open) queue.focus(true); bDeck()?.let { onThaw(it, bSong.tracks.indices.map { Freeze.Target(it, scene.id) }) } },
                         )
                     }
                     // A slim column with just "+", the scene row's height.
-                    if (showAddScene) {
+                    if (open && showAddScene) {
                         val addScene = { editor.editSong { it.addScene() } }
                         Box(
                             Modifier.width(ADD_SCENE_W).height(cell.sceneH).padding(vertical = 3.dp, horizontal = 2.dp)
@@ -1010,72 +1107,95 @@ fun MainScreen(
                         ) { Text("+", color = Acid.colors.textMid, fontSize = AcidText.body, maxLines = 1) }
                     }
                     // Past the right edge in clip mode: queue a song to mix in beside this one.
-                    if (clipMode && showAddScene && !queue.active && queue.loading == null) OutlinedButton(
+                    if (open && clipMode && showAddScene && !queue.active && queue.loading == null) OutlinedButton(
                         onClick = { dialog = Dialog.QueueSong },
                         modifier = Modifier.width(cell.cellW).height(cell.sceneH.coerceAtMost(SCENE_H * AddButtonMax)).padding(3.dp),
                         contentPadding = PaddingValues(4.dp),
                     ) { Text(stringResource(Res.string.queue_add_cell), fontSize = AcidText.label, maxLines = 1) }
                 }
-                song.tracks.forEachIndexed { trackIndex, track ->
+                bSong.tracks.forEachIndexed { trackIndex, track ->
                     Row(Modifier.rowEnd()) {
-                        for (sceneIndex in shownScenes) {
-                            val scene = song.scenes[sceneIndex]
+                        for (sceneIndex in sceneRange) {
+                            val scene = bSong.scenes[sceneIndex]
                             val clip = track.clips[scene.id]
-                            val launch = launches.getOrElse(trackIndex) { LaunchState.idle }
-                            val live = if (clipMode) launch.scene == sceneIndex else atScene == sceneIndex
+                            val launch = ls.getOrElse(trackIndex) { LaunchState.idle }
+                            val live = when {
+                                !open -> launch.playing && launch.scene == sceneIndex
+                                clipMode -> launch.scene == sceneIndex
+                                else -> atScene == sceneIndex
+                            }
+                            val sounding = if (open) playing && live else live
                             ClipCell(
                                 clip = clip,
                                 name = stringResource(Res.string.a11y_cell, track.name, scene.name),
-                                ticksPerBar = song.signatureOf(scene).ticksPerBar,
+                                ticksPerBar = bSong.signatureOf(scene).ticksPerBar,
                                 colour = trackColour(trackIndex, track.colour),
-                                playing = playing && live,
+                                playing = sounding,
                                 // Whether it draws a playhead is decided in
                                 // composition and rarely changes. Where the
                                 // head is changes all the time and is read in
                                 // the draw, so it costs no recomposition.
-                                progress = if (playing && live && clip != null && !clip.mute &&
-                                    song.clipLengthTicks(scene.id, clip) > 0
+                                progress = if (sounding && clip != null && !clip.mute &&
+                                    bSong.clipLengthTicks(scene.id, clip) > 0
                                 ) {
                                     {
-                                        val len = song.clipLengthTicks(scene.id, clip)
-                                        // In clip mode each track has its own
-                                        // tick.
-                                        val at = if (clipMode) launchNow().getOrElse(trackIndex) { LaunchState.idle }.tickInCycle else positionNow().tickInIteration
+                                        val len = bSong.clipLengthTicks(scene.id, clip)
+                                        // In clip mode, and on the other
+                                        // song, each track has its own tick.
+                                        val at = if (open && !clipMode) positionNow().tickInIteration
+                                            else lsNow().getOrElse(trackIndex) { LaunchState.idle }.tickInCycle
                                         (at % len).toFloat() / len
                                     }
                                 } else {
                                     null
                                 },
-                                onOpen = { onOpenClip(trackIndex, scene.id, com.rm.acidulous.model.SongDeck.OPEN) },
-                                onSettings = { dialog = Dialog.ClipSettings(trackIndex, scene.id) },
-                                focusKey = "cell $trackIndex ${scene.id}",
+                                onOpen = {
+                                    if (open) {
+                                        onOpenClip(trackIndex, scene.id, com.rm.acidulous.model.SongDeck.OPEN)
+                                    } else if (editable) {
+                                        queue.focus(true)
+                                        queue.queued?.let { onOpenClip(trackIndex, scene.id, it.id) }
+                                    }
+                                },
+                                onSettings = { bDialog(Dialog.ClipSettings(trackIndex, scene.id, other = !open)) },
+                                focusKey = if (open) "cell $trackIndex ${scene.id}" else "other $trackIndex ${scene.id}",
                                 frozen = clip?.frozen != null,
-                                stale = clip != null && Freeze.stale(song, scene.id, clip),
+                                stale = clip != null && Freeze.stale(bSong, scene.id, clip),
                                 audioLanes = clip?.audioLaneCount() ?: 0,
                                 audioStale = clip != null && !track.followsTempo() &&
-                                    song.takeTempoDiffers(scene.id, clip),
+                                    bSong.takeTempoDiffers(scene.id, clip),
                                 clipMode = clipMode,
                                 queued = clipMode && launch.pending == sceneIndex,
                                 stopping = clipMode && launch.stopping && launch.scene == sceneIndex,
-                                loopPhase = if (clipMode) looper?.phaseOf(trackIndex, scene.id) else null,
+                                loopPhase = if (clipMode && editable) bLooper?.phaseOf(trackIndex, scene.id) else null,
                                 onCancelLaunch = {
-                                    val undo = looperUndo.remove(trackIndex to scene.id)
-                                    if (undo != null) undo() else NativeEngine.cancelLaunch(trackIndex)
+                                    val undo = bUndo.remove(trackIndex to scene.id)
+                                    when {
+                                        undo != null -> undo()
+                                        open -> NativeEngine.cancelLaunch(trackIndex)
+                                        else -> queue.cancelLaunch(trackIndex)
+                                    }
                                 },
                                 onLaunch = {
+                                    if (!open) queue.focus(true)
                                     // An empty cell, or one looping, goes to the
                                     // looper.
-                                    val undo = looper?.tap(song, trackIndex, scene, sceneIndex, launch, playing)
+                                    val deckPlaying = if (open) playing else NativeEngine.deckIsPlaying(1)
+                                    val undo = if (editable) bLooper?.tap(bSong, trackIndex, scene, sceneIndex, launch, deckPlaying) else null
                                     if (undo != null) {
-                                        looperUndo[trackIndex to scene.id] = undo
+                                        bUndo[trackIndex to scene.id] = undo
                                     } else if (clip != null) {
-                                        NativeEngine.launchClip(trackIndex, scene.engineId)
-                                        // The clip first, then the transport.
-                                        // start() resets the launcher, and a
-                                        // waiting tap is picked up on the first
-                                        // block, so the first clip you touch
-                                        // sounds immediately.
-                                        if (!openPlaying()) com.rm.acidulous.engine.EngineSync.play(0, clipMode)
+                                        if (open) {
+                                            NativeEngine.launchClip(trackIndex, scene.engineId)
+                                            // The clip first, then the transport.
+                                            // start() resets the launcher, and a
+                                            // waiting tap is picked up on the first
+                                            // block, so the first clip you touch
+                                            // sounds immediately.
+                                            if (!openPlaying()) com.rm.acidulous.engine.EngineSync.play(0, clipMode)
+                                        } else {
+                                            queue.launchClip(trackIndex, scene.engineId)
+                                        }
                                     }
                                 },
                             )
@@ -1084,65 +1204,13 @@ fun MainScreen(
                 }
             }
             }
-            // The other song's block and the divider or band before it. Its
-            // block's children go in the Row around it. Shown in song mode
-            // too, so switching modes doesn't move the grid or build a block.
-            val kept = other
-            val otherBlock: @Composable (Modifier) -> Unit = { scenesModifier ->
-                if (kept != null) OtherBlock(
-                    song = kept, editable = otherEditor != null, clipMode = clipMode,
-                    jumpScene = queue.jumpScene,
-                    onJump = { index ->
-                        val q = queue.queued
-                        when {
-                            q == null -> {}
-                            // Started by hand in clip mode: it becomes the open song and plays this scene
-                            // next. The old one, if it plays, stops at the end of its scene and unloads.
-                            NativeEngine.deckIsPlaying(1) -> {
-                                val endOld = openPlaying()
-                                queue.complete()
-                                NativeEngine.queuedScene = index
-                                if (endOld) NativeEngine.deckSetStopAtEnd(1, true)
-                            }
-                            // Nothing to change from: it becomes the open song and starts here.
-                            !openPlaying() -> {
-                                queue.complete()
-                                onLoopScene(q.song.loopSong)
-                                com.rm.acidulous.engine.EngineSync.play(index, false)
-                            }
-                            else -> queue.jumpTo(index)
-                        }
-                    },
-                    scenesModifier = scenesModifier,
-                    launchStates = otherLaunched, launchTicks = otherNow,
-                    onFocus = { queue.focus(true) },
-                    onDialog = { dialog = it },
-                    onEdit = { edit -> otherEditor?.editSong(edit) },
-                    onDeleteTrack = { index ->
-                        otherEditor?.let { ed ->
-                            ed.editSong { it.deleteTrack(index) }
-                            note = Note(deletedTrack, ed.song, by = ed)
-                        }
-                    },
-                    onDeleteScene = { index ->
-                        otherEditor?.let { ed ->
-                            ed.editSong { it.deleteScene(index) }
-                            note = Note(deletedScene, ed.song, by = ed)
-                        }
-                    },
-                    onLaunchClip = { track, sceneId -> queue.launchClip(track, sceneId) },
-                    onLaunchScene = { sceneId -> queue.launchScene(sceneId) },
-                    onCancelLaunch = { track -> queue.cancelLaunch(track) },
-                    onOpenClip = { track, sceneId -> queue.queued?.let { onOpenClip(track, sceneId, it.id) } },
-                    looper = otherLooper,
-                    onFreeze = { targets -> queue.queuedDeck?.let { onFreeze(it, targets) } },
-                    onThaw = { targets -> queue.queuedDeck?.let { onThaw(it, targets) } },
-                )
-            }
+            // The divider or band between the two songs, naming the one
+            // that isn't open. Its edge beside the focused song's block is lit.
+            val focusSlot = if (queue.focusQueued && kept != null) otherSlot else openSlot
             val divider: @Composable (band: Boolean, size: Dp) -> Unit = { band, size ->
                 if (kept != null) DeckDivider(
                     song = kept, dirty = otherEditor?.dirty == true, height = size, band = band,
-                    focusLeft = !queue.focusQueued, focusRight = queue.focusQueued,
+                    focusLeft = focusSlot == 0, focusRight = focusSlot == 1,
                     queued = queue.queued != null, handedOver = queue.handedOver,
                     onHandOver = { bars -> queue.handOver(bars) },
                     onSave = { queue.saveQueued(); note = Note(savedWord, null, 2000L) },
@@ -1151,73 +1219,110 @@ fun MainScreen(
                     onDrop = { queuedSong -> dialog = Dialog.Drop(queuedSong, if (queuedSong) kept.name else song.name.ifEmpty { untitled }) },
                 )
             }
-            // The open song's block is first in the same place whether or not
-            // a second song is loaded.
+            // A place left empty when a song unloads: a band to queue the
+            // next song into it, which slides shut after a few bars.
+            val bandSlot = vacant.takeIf { it >= 0 && !hasSong(it) && kept == null }
+            val emptyBand: @Composable (Modifier) -> Unit = { m ->
+                Box(
+                    m.clipToBounds().background(Acid.colors.panelAlt)
+                        .clickable { dialog = Dialog.QueueSong }
+                        .button(stringResource(Res.string.queue_slot), onClick = { dialog = Dialog.QueueSong }, keyFocus = false),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(Res.string.queue_slot), color = Acid.colors.textMid, fontSize = AcidText.label,
+                        maxLines = 4, overflow = TextOverflow.Clip, textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(4.dp),
+                    )
+                }
+            }
+            // Scene and track scrolls by engine deck, so they stay with the song whichever slot it's in.
+            val deckH = arrayOf(hScroll, otherScroll)
+            val deckV = arrayOf(vScroll, otherVScroll)
             if (stack) {
                 // One above the other, each song's block scrolling both ways
                 // on its own, the band with the other song's name between.
+                // Each place's height slides when a song comes or goes.
                 val addH = cell.cellH.coerceAtMost(CELL_H * AddButtonMax)
-                val heights = if (other == null || gridH <= 0) null else with(LocalDensity.current) {
-                    val needA = cell.sceneH + cell.cellH * song.tracks.size + addH
-                    val needB = cell.sceneH + cell.cellH * other.tracks.size + (if (otherEditor != null) addH else 0.dp) + StackBottomRoom
-                    stackHeights(gridH.toDp().value, DECK_BAND_H.value, needA.value, needB.value)
+                fun need(slot: Int): Float {
+                    val s = (if (slot == openSlot) song else kept) ?: return 0f
+                    val add = if (slot == openSlot || otherEditor != null) addH else 0.dp
+                    return (cell.sceneH + cell.cellH * s.tracks.size + add + (if (slot == 1) StackBottomRoom else 0.dp)).value
                 }
+                val gridDp = with(LocalDensity.current) { gridH.toDp().value }
+                val band = DECK_BAND_H.value
+                val targets: Pair<Float, Float>? = when {
+                    gridH <= 0 -> null
+                    kept != null -> stackHeights(gridDp, band, need(0), need(1))
+                    bandSlot == 0 -> band to (gridDp - band)
+                    bandSlot == 1 -> (gridDp - band) to band
+                    openSlot == 0 -> gridDp to 0f
+                    else -> 0f to gridDp
+                }
+                // Animated by deck, so a song keeps its height when its slot is renumbered (see SongQueue.settle).
+                val slide = androidx.compose.animation.core.tween<Dp>(SLOT_SLIDE_MS)
+                fun target(deck: Int) = ((if (queue.slotOf(deck) == 0) targets?.first else targets?.second) ?: 0f).dp
+                val deckHeight = arrayOf(
+                    androidx.compose.animation.core.animateDpAsState(target(0), slide),
+                    androidx.compose.animation.core.animateDpAsState(target(1), slide),
+                )
                 Column(Modifier.fillMaxSize()) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .then(if (heights != null) Modifier.height(heights.first.dp) else Modifier.weight(1f))
-                            .verticalScrollWithBar(vScroll)
-                            .onTouch { queue.focus(false) },
-                    ) {
-                        trackColumn()
-                        sceneColumn(
-                            when {
-                                talkBack -> Modifier
-                                stacked -> Modifier.fadeEnd(hScroll).horizontalScrollWithBar(hScroll)
-                                else -> Modifier.horizontalScrollWithBar(hScroll)
-                            },
-                        )
-                    }
-                    if (kept != null) {
-                        divider(true, DECK_BAND_H)
-                        Column(
-                            Modifier.fillMaxWidth().height((heights?.second ?: 0f).dp)
-                                .verticalScrollWithBar(otherVScroll)
-                                .onTouch { queue.focus(true) },
-                        ) {
-                            Row { otherBlock(Modifier.fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll)) }
-                            Spacer(Modifier.height(StackBottomRoom))
+                    for (slot in 0..1) {
+                        val deck = queue.deckIn(slot)
+                        val h = deckHeight[deck].value
+                        if (slot == 1 && kept != null) divider(true, DECK_BAND_H)
+                        key(deck) {
+                            if (hasSong(slot)) {
+                                val place = Modifier.fillMaxWidth().then(if (targets != null) Modifier.height(h) else Modifier.weight(1f))
+                                val scenes = when {
+                                    talkBack && slot == openSlot -> Modifier
+                                    stacked -> Modifier.fadeEnd(deckH[deck]).horizontalScrollWithBar(deckH[deck])
+                                    else -> Modifier.horizontalScrollWithBar(deckH[deck])
+                                }
+                                Column(place.verticalScrollWithBar(deckV[deck]).onTouch { queue.focus(queue.playingDeck != deck) }) {
+                                    Row { songBlock(slot, scenes) }
+                                    if (kept != null && slot == 1) Spacer(Modifier.height(StackBottomRoom))
+                                }
+                            } else if (h > 0.5.dp) {
+                                emptyBand(Modifier.fillMaxWidth().height(h))
+                            }
                         }
                     }
                 }
             } else {
-                // Two songs: the open one's block, the divider, the other's
-                // block, all scrolling together. On a phone a block fills
-                // most of the width, so the next one peeks in.
+                // Two songs: slot 0's block, the divider, slot 1's block, all
+                // scrolling together. On a phone a block fills most of the
+                // width, so the next one peeks in.
                 val blockMin = if (large || gridW <= 0) 0.dp else with(LocalDensity.current) { (gridW * PhoneBlockShare).toDp() }
                 val tall = cell.sceneH + cell.cellH * (maxOf(song.tracks.size, kept?.tracks?.size ?: 0) + 1)
-                // Side by side (see deckSplit), each block in half the width scrolling its own scenes.
-                Row(if (other == null || split) Modifier.fillMaxWidth() else Modifier.horizontalScrollWithBar(hScroll)) {
-                    Row(
-                        when {
-                            other == null -> Modifier
-                            split -> Modifier.weight(1f)
-                            else -> Modifier
-                        }.onTouch { queue.focus(false) },
-                    ) {
-                        trackColumn()
-                        sceneColumn(
-                            when {
-                                other == null -> if (talkBack) Modifier else Modifier.horizontalScrollWithBar(hScroll)
-                                split -> Modifier.weight(1f).fadeEnd(hScroll).horizontalScrollWithBar(hScroll)
-                                else -> Modifier
-                            },
-                        )
+                val bandW by androidx.compose.animation.core.animateDpAsState(
+                    if (bandSlot != null) DIVIDER_MIN else 0.dp, androidx.compose.animation.core.tween(SLOT_SLIDE_MS),
+                )
+                // Which place the band shows in while it slides shut.
+                var lastBand by remember { mutableIntStateOf(-1) }
+                if (bandSlot != null) lastBand = bandSlot
+                val sideScenes = (0..1).map { deck ->
+                    when {
+                        kept == null -> if (talkBack) Modifier else Modifier.horizontalScrollWithBar(deckH[deck])
+                        split -> Modifier.fadeEnd(deckH[deck]).horizontalScrollWithBar(deckH[deck])
+                        else -> Modifier
                     }
-                    if (kept != null) {
-                        divider(false, tall)
-                        Row((if (split) Modifier.weight(1f) else Modifier).widthIn(min = blockMin).onTouch { queue.focus(true) }) {
-                            otherBlock(if (split) Modifier.weight(1f).fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll) else Modifier)
+                }
+                // Side by side (see deckSplit), each block in half the width scrolling its own scenes.
+                Row(if (kept == null || split) Modifier.fillMaxWidth() else Modifier.horizontalScrollWithBar(hScroll)) {
+                    for (slot in 0..1) {
+                        val deck = queue.deckIn(slot)
+                        if (slot == 1 && kept != null) divider(false, tall)
+                        key(deck) {
+                            if (hasSong(slot)) {
+                                val place = (if (kept == null || split) Modifier.weight(1f) else Modifier)
+                                    .then(if (kept != null && slot == 1) Modifier.widthIn(min = blockMin) else Modifier)
+                                Row(place.onTouch { queue.focus(queue.playingDeck != deck) }) {
+                                    songBlock(slot, if (split) Modifier.weight(1f).then(sideScenes[deck]) else sideScenes[deck])
+                                }
+                            } else if (lastBand == slot && bandW > 0.5.dp) {
+                                emptyBand(Modifier.width(bandW).height(tall))
+                            }
                         }
                     }
                 }
@@ -2179,6 +2284,9 @@ private fun stepPlayedTrack(song: Song, by: Int): Int? {
 /** How much of a phone's width each song's block takes at least, with two songs on the grid. */
 private const val PhoneBlockShare = 0.88f
 
+/** How long a song's place takes to open or close on the grid. */
+private const val SLOT_SLIDE_MS = 250
+
 /**
  * Whether two songs on a tablet go side by side, half the width each with
  * their own scene scroll: when the open song's block, the divider and the
@@ -2391,154 +2499,6 @@ private fun DeckDivider(
                 Text("▾", color = Acid.colors.accent, fontSize = 20.sp)
                 // In the mark's box so the menu opens beside it, not at the divider's top or bottom edge.
                 menuItems()
-            }
-        }
-    }
-}
-
-/**
- * The other deck's song beside the open one: its track names, scene headers
- * and clips. In clip mode they launch on its own deck; in song mode a scene
- * tap changes into the song from that scene. Its windows open with `other`
- * set, so they act on its song. A song playing out ([editable] false) can
- * only be launched.
- */
-@Composable
-private fun OtherBlock(
-    song: Song, editable: Boolean,
-    /** As the open song's grid: clips launch in clip mode, and open in song mode. */
-    clipMode: Boolean,
-    /** Song mode: the scene a change into this song waits to start at, or -1. */
-    jumpScene: Int,
-    /** Song mode: a scene tapped, to change into this song from there. */
-    onJump: (Int) -> Unit,
-    /** On its scenes, for a block with its own scroll beside the open song's. */
-    scenesModifier: Modifier = Modifier,
-    /** Each track's launch without its tick; [launchTicks] with it, read as the playheads draw. */
-    launchStates: List<LaunchState>, launchTicks: () -> List<LaunchState>,
-    onFocus: () -> Unit,
-    onDialog: (Dialog) -> Unit,
-    onEdit: ((Song) -> Song) -> Unit,
-    onDeleteTrack: (Int) -> Unit, onDeleteScene: (Int) -> Unit,
-    onLaunchClip: (track: Int, sceneId: Long) -> Unit,
-    onLaunchScene: (Long) -> Unit,
-    onCancelLaunch: (Int) -> Unit,
-    onOpenClip: (track: Int, sceneId: String) -> Unit,
-    /** Empty cells record into themselves, as on the open song. Null for a song playing out. */
-    looper: Looper?,
-    onFreeze: (List<Freeze.Target>) -> Unit,
-    onThaw: (List<Freeze.Target>) -> Unit,
-) {
-    val cell = LocalSongCell.current
-    fun open(d: Dialog) { if (editable) { onFocus(); onDialog(d) } }
-    // What a looper tap did, by cell, so its double tap can undo it.
-    val looperUndo = remember { mutableMapOf<Pair<Int, String>, () -> Unit>() }
-    fun edit(f: (Song) -> Song) { if (editable) { onFocus(); onEdit(f) } }
-    Column(Modifier.width(cell.trackW)) {
-        // Where the open song has the mode switch.
-        Spacer(Modifier.height(cell.sceneH))
-        song.tracks.forEachIndexed { index, track ->
-            TrackHeader(
-                name = track.name, machine = track.machine.type, colour = trackColour(index, track.colour),
-                onChangeMachine = { open(Dialog.PickMachine(index, other = true)) },
-                onSettings = { open(Dialog.TrackSettings(index, other = true)) },
-                onRename = { open(Dialog.RenameTrack(index, other = true)) },
-                onDuplicate = { edit { it.duplicateTrack(index) } },
-                onDelete = { if (editable) { onFocus(); onDeleteTrack(index) } },
-                freezable = if (editable) Freeze.track(song, index).size else 0,
-                frozen = if (editable) song.scenes.count { track.clips[it.id]?.frozen != null } else 0,
-                onFreeze = { onFocus(); onFreeze(Freeze.track(song, index)) },
-                onThaw = { onFocus(); onThaw(song.scenes.map { Freeze.Target(index, it.id) }) },
-            )
-        }
-        if (editable) OutlinedButton(
-            onClick = { open(Dialog.PickMachine(null, other = true)) },
-            modifier = Modifier.width(cell.trackW).height(cell.cellH.coerceAtMost(CELL_H * AddButtonMax)).padding(3.dp),
-            contentPadding = PaddingValues(4.dp),
-        ) { Text(stringResource(Res.string.main_add_track), fontSize = AcidText.label, maxLines = 1) }
-    }
-    Column(scenesModifier) {
-        Row {
-            song.scenes.forEachIndexed { index, scene ->
-                // Live when some track is sounding a clip from it, as on the open song's launcher.
-                val onThis = song.tracks.indices.firstOrNull { t ->
-                    launchStates.getOrElse(t) { LaunchState.idle }.let { it.playing && it.scene == index }
-                }
-                val bars = song.barsOf(scene)
-                val cycleTicks = if (onThis == null) 0 else {
-                    (song.tracks[onThis].clips[scene.id]?.bars ?: bars) * song.signatureOf(scene).ticksPerBar * scene.repeat
-                }
-                val launch = { onFocus(); if (clipMode) onLaunchScene(scene.engineId) else onJump(index) }
-                SceneHeader(
-                    index = index, name = scene.name, repeat = scene.repeat, bars = bars,
-                    isFirst = index == 0, isLast = index == song.scenes.lastIndex,
-                    hasTempo = scene.tempo != null,
-                    rampMark = scene.ramp?.let { r -> if (r.toBpm < (scene.tempo?.bpm ?: song.tempo)) "↘" else "↗" },
-                    progress = if (onThis != null && cycleTicks > 0) {
-                        { launchTicks().getOrElse(onThis) { LaunchState.idle }.tickInCycle.toFloat() / cycleTicks }
-                    } else {
-                        null
-                    },
-                    repeatIdx = null, holding = false, finishing = false,
-                    queued = if (clipMode) launchStates.any { it.pending == index } else jumpScene == index,
-                    onAudition = launch, onLoopThis = launch, onPlayThrough = launch,
-                    onSettings = { open(Dialog.SceneSettings(index, other = true)) },
-                    onRename = { open(Dialog.RenameScene(index, other = true)) },
-                    onInsertAfter = { edit { it.addScene(afterIndex = index) } },
-                    onDuplicate = { edit { it.duplicateScene(index) } },
-                    onDelete = { if (editable) { onFocus(); onDeleteScene(index) } },
-                    onMoveLeft = { edit { it.moveScene(index, index - 1) } },
-                    onMoveRight = { edit { it.moveScene(index, index + 1) } },
-                    freezable = if (editable) Freeze.scene(song, scene.id).size else 0,
-                    frozen = if (editable) song.tracks.count { it.clips[scene.id]?.frozen != null } else 0,
-                    onFreeze = { onFocus(); onFreeze(Freeze.scene(song, scene.id)) },
-                    onThaw = { onFocus(); onThaw(song.tracks.indices.map { Freeze.Target(it, scene.id) }) },
-                )
-            }
-        }
-        song.tracks.forEachIndexed { trackIndex, track ->
-            Row(Modifier.rowEnd()) {
-                song.scenes.forEachIndexed { sceneIndex, scene ->
-                    val clip = track.clips[scene.id]
-                    val launch = launchStates.getOrElse(trackIndex) { LaunchState.idle }
-                    val live = launch.playing && launch.scene == sceneIndex
-                    ClipCell(
-                        clip = clip,
-                        name = stringResource(Res.string.a11y_cell, track.name, scene.name),
-                        ticksPerBar = song.signatureOf(scene).ticksPerBar,
-                        colour = trackColour(trackIndex, track.colour),
-                        playing = live,
-                        progress = if (live && clip != null && !clip.mute && song.clipLengthTicks(scene.id, clip) > 0) {
-                            {
-                                val len = song.clipLengthTicks(scene.id, clip)
-                                (launchTicks().getOrElse(trackIndex) { LaunchState.idle }.tickInCycle % len).toFloat() / len
-                            }
-                        } else {
-                            null
-                        },
-                        onOpen = { if (editable) { onFocus(); onOpenClip(trackIndex, scene.id) } },
-                        onSettings = { open(Dialog.ClipSettings(trackIndex, scene.id, other = true)) },
-                        focusKey = "other $trackIndex ${scene.id}",
-                        frozen = clip?.frozen != null,
-                        stale = clip != null && Freeze.stale(song, scene.id, clip),
-                        audioLanes = clip?.audioLaneCount() ?: 0,
-                        audioStale = clip != null && !track.followsTempo() && song.takeTempoDiffers(scene.id, clip),
-                        clipMode = clipMode,
-                        queued = clipMode && launch.pending == sceneIndex,
-                        stopping = clipMode && launch.stopping && launch.scene == sceneIndex,
-                        loopPhase = if (editable && clipMode) looper?.phaseOf(trackIndex, scene.id) else null,
-                        onCancelLaunch = {
-                            val undo = looperUndo.remove(trackIndex to scene.id)
-                            if (undo != null) undo() else onCancelLaunch(trackIndex)
-                        },
-                        onLaunch = {
-                            onFocus()
-                            val undo = if (editable) looper?.tap(song, trackIndex, scene, sceneIndex, launch, NativeEngine.deckIsPlaying(1)) else null
-                            if (undo != null) looperUndo[trackIndex to scene.id] = undo
-                            else if (clip != null) onLaunchClip(trackIndex, scene.engineId)
-                        },
-                    )
-                }
             }
         }
     }

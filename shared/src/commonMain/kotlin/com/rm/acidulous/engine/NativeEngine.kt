@@ -990,11 +990,8 @@ object NativeEngine {
     /** The song tempo of [deck]'s song. The deck that leads plays at it. */
     fun deckSetTempo(deck: Int, bpm: Float) = EngineNative.nativeDeckSetTempo(dk(deck), bpm)
 
-    /**
-     * The set's crossfader, [x] 0 all the open song, 1 all the queued one,
-     * 0.5 both at unity. The engine's runs from engine deck 0 to deck 1.
-     */
-    fun setCrossfader(x: Float) = EngineNative.nativeSetCrossfader(if (playingDeck == 0) x else 1f - x)
+    /** The set's crossfader, [x] 0 all engine deck 0, 1 all deck 1, 0.5 both at unity. */
+    fun setCrossfader(x: Float) = EngineNative.nativeSetCrossfader(x)
 
     /** Engine deck [deck]'s song fader on the set mix: [volume] a gain, 1 for 0 dB. */
     fun setSongFader(deck: Int, volume: Float, mute: Boolean) = EngineNative.nativeSetSongFader(deck, volume, mute)

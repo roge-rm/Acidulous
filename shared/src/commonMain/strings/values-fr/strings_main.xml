@@ -161,6 +161,8 @@
     <!-- A tempo glide over a number of bars: "glide 4 bars". -->
     <string name="queue_glide">glisser sur %s</string>
     <string name="queue_add_cell">+ suivant</string>
+    <!-- The place a song just left on the grid, until it closes. -->
+    <string name="queue_slot">+ morceau suivant</string>
     <string name="deck_hand_over">Passer le tempo</string>
     <string name="deck_hand_over_glide">Passer le tempo, glisser sur %s</string>
     <string name="deck_save">Sauver les changements</string>

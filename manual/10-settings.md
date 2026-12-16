@@ -87,7 +87,7 @@ Whatever the bottom screen shows leaves the top one: with **keys** (or **pads**)
 
 On **mix**, every strip has pan and both sends as knobs, and the master shows its two sends. When the tracks don't fit across, the mixer goes to normal size. With two songs loaded, the song strips, the crossfader and **rec** come first. On **fx**, the chips **sends**, **master** and the track's name pick what is shown: the two sends, the master's inserts or that track's inserts. Tap the track's chip again for the next track. On a small bottom screen they show one at a time, and the numbers at the right pick which. **hold**, **pad** and **live**, left of **fx**, open the perform pages here. They're the same pages as on the top screen, so what you hold on one shows on the other.
 
-**decks** has both songs' scenes, a row each, with the crossfader under them, so the top screen can stay on one song's grid. Tap a scene to start it on its song, as on the grid. In song mode only the open song's row plays, since the other one waits for its change.
+**decks** has both songs' scenes, a row each with A on top as on the grid, and the crossfader under them, so the top screen can stay on one song's grid. Tap a scene to start it on its song, as on the grid. In song mode only the open song's row plays, since the other one waits for its change.
 
 The keys and a controller follow the screen you touched last, and play the same track on either. To move them without touching, press **L3** (the left stick) or **Ctrl+Tab** (**Alt+O**). While you type in a box on the bottom screen, the keys stay there until you're done.
 

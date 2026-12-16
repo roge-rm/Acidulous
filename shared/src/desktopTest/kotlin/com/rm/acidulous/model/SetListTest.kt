@@ -131,6 +131,28 @@ class SetListTest {
     }
 
     @Test
+    fun aSetsNextSongLoadsIntoThePlaceTheOldOneLeft() = inTempRoot { dir ->
+        val r = Rig(dir, listOf("A", "B", "C", "D"))
+        r.play()
+        assertEquals(1, r.queue.queued!!.deck)
+        // B opens on deck 1, where it was queued. A plays out on deck 0 and C waits for it.
+        r.change()
+        assertEquals(1, r.queue.playingDeck)
+        r.next()
+        assertEquals("A", r.queue.otherName)
+        // A goes and C takes its deck in the same step, so the place is never empty.
+        r.quiet()
+        assertEquals("C", r.queue.otherName)
+        assertEquals(0, r.queue.queued!!.deck)
+        r.change()
+        assertEquals(0, r.queue.playingDeck)
+        r.next()
+        r.quiet()
+        assertEquals("D", r.queue.otherName)
+        assertEquals(1, r.queue.queued!!.deck)
+    }
+
+    @Test
     fun aSetsTransposeIsNotAChangeToTheSong() = inTempRoot { dir ->
         val r = Rig(dir, listOf("A", "B"))
         val list = r.list.copy(songs = r.list.songs.mapIndexed { i, e -> if (i == 1) e.copy(transpose = 3) else e })
