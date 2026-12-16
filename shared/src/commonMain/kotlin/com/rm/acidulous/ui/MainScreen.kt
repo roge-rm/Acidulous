@@ -1139,7 +1139,7 @@ fun MainScreen(
                 val addH = cell.cellH.coerceAtMost(CELL_H * AddButtonMax)
                 val heights = if (other == null || gridH <= 0) null else with(LocalDensity.current) {
                     val needA = cell.sceneH + cell.cellH * song.tracks.size + addH
-                    val needB = cell.sceneH + cell.cellH * other.tracks.size + (if (otherEditor != null) addH else 0.dp)
+                    val needB = cell.sceneH + cell.cellH * other.tracks.size + (if (otherEditor != null) addH else 0.dp) + StackBottomRoom
                     stackHeights(gridH.toDp().value, DECK_BAND_H.value, needA.value, needB.value)
                 }
                 Column(Modifier.fillMaxSize()) {
@@ -1161,12 +1161,13 @@ fun MainScreen(
                     if (kept != null) {
                         KeepBuilt(other != null) { divider(true, DECK_BAND_H) }
                         KeepBuilt(other != null) {
-                            Row(
+                            Column(
                                 Modifier.fillMaxWidth().height((heights?.second ?: 0f).dp)
                                     .verticalScrollWithBar(otherVScroll)
                                     .onTouch { queue.focus(true) },
                             ) {
-                                otherBlock(Modifier.fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll))
+                                Row { otherBlock(Modifier.fadeEnd(otherScroll).horizontalScrollWithBar(otherScroll)) }
+                                Spacer(Modifier.height(StackBottomRoom))
                             }
                         }
                     }
@@ -1183,7 +1184,7 @@ fun MainScreen(
                         when {
                             other == null -> Modifier
                             split -> Modifier.weight(1f)
-                            else -> Modifier.widthIn(min = blockMin)
+                            else -> Modifier
                         }.onTouch { if (UiPrefs.clipMode) queue.focus(false) },
                     ) {
                         trackColumn()
@@ -2233,6 +2234,9 @@ internal fun stackHeights(gridH: Float, band: Float, needA: Float, needB: Float)
     return a to b
 }
 
+/** Room under the lower stacked song's last row, so its + track clears the crossfader row below. */
+private val StackBottomRoom = 12.dp
+
 /** The band between two stacked songs: name, tempo, key and the menu in one row. */
 internal val DECK_BAND_H = 40.dp
 
@@ -2367,9 +2371,12 @@ private fun DeckDivider(
                 Modifier.padding(top = 6.dp).fillMaxWidth().height(36.dp)
                     .clip(RoundedCornerShape(4.dp)).background(Acid.colors.raised),
                 contentAlignment = Alignment.Center,
-            ) { Text("▾", color = Acid.colors.accent, fontSize = 20.sp) }
+            ) {
+                Text("▾", color = Acid.colors.accent, fontSize = 20.sp)
+                // In the mark's box so the menu opens beside it, not at the divider's top or bottom edge.
+                menuItems()
+            }
         }
-        menuItems()
     }
 }
 

@@ -1330,7 +1330,7 @@ private fun MasterStrip(
             val send = master.sendAt(slot)
             GridChip(if (send.isEmpty) stringResource(Res.string.mixer_send, slot + 1) else send.type.lowercase(), !send.isEmpty && !send.bypass, c.teal,
                      modifier.let { if (send.isEmpty) it else it.onLongPress { sendFlip(slot) }.holdMark() },
-                     height = chipH,
+                     height = chipH, fontSize = if (compact) AcidText.caption else AcidText.body,
                      short = if (send.isEmpty) stringResource(Res.string.mixer_send_short, slot + 1) else shortFx(send.type),
                      said = stringResource(Res.string.a11y_send_slot, slot + 1, send.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
                      actions = if (send.isEmpty) emptyList() else listOf(action(stringResource(Res.string.a11y_slot_switch)) { sendFlip(slot) })) { editing = slot }
@@ -1339,6 +1339,7 @@ private fun MasterStrip(
             val fx = master.insertAt(slot)
             GridChip(if (fx.isEmpty) stringResource(Res.string.mixer_fx_slot, slot + 1) else fx.type.lowercase(), !fx.isEmpty && !fx.bypass, c.accent,
                      modifier.let { if (fx.isEmpty) it else it.onLongPress { insertFlip(slot) }.holdMark() }, height = 26.dp,
+                     fontSize = if (compact) AcidText.caption else AcidText.body,
                      short = if (fx.isEmpty) null else shortFx(fx.type),
                      said = stringResource(Res.string.a11y_insert, stringResource(Res.string.a11y_master), slot + 1, fx.type.ifEmpty { stringResource(Res.string.a11y_slot_empty) }),
                      actions = if (fx.isEmpty) emptyList() else listOf(action(stringResource(Res.string.a11y_slot_switch)) { insertFlip(slot) })) { editingInsert = slot }
@@ -1505,7 +1506,7 @@ private val COMPACT_STRIP_W = 96.dp
 private val COMPACT_FADER_W = 22.dp
 private val COMPACT_CHIP_W = 22.dp
 /** The compact master, wide enough for its chips three across. */
-private val COMPACT_MASTER_W = 108.dp
+private val COMPACT_MASTER_W = 112.dp
 /** A compact strip less its knob column: padding, name, two gaps and the mute and solo row. */
 private val COMPACT_CHROME = 8.dp + 16.dp + 3.dp * 2 + 28.dp
 /** A knob's label and value lines, compact. */

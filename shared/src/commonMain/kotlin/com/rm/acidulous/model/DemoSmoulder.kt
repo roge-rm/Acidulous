@@ -111,14 +111,14 @@ object DemoSmoulder {
             val o = b * BAR
             out += Note(o, 40, C_MUTED, 60)
             out += Note(o + S, 40, C_MUTED, 44)
-            out += Note(o + Q, 40, C_SLAP, 84)
+            out += Note(o + Q, 40, C_SLAP, 66)
             out += Note(o + Q + E, 40, C_MUTED, 50)
-            out += Note(o + 2 * Q + E, 60, C_OPEN, 84)
-            out += Note(o + 2 * Q + 3 * S, 60, C_OPEN, 76)
-            out += Note(o + 3 * Q, 40, C_SLAP, 74)
-            out += Note(o + 3 * Q + E, 60, if (b % 2 == 0) C_HIGH else C_OPEN, 88)
+            out += Note(o + 2 * Q + E, 60, C_OPEN, 66)
+            out += Note(o + 2 * Q + 3 * S, 60, C_OPEN, 60)
+            out += Note(o + 3 * Q, 40, C_SLAP, 60)
+            out += Note(o + 3 * Q + E, 60, if (b % 2 == 0) C_HIGH else C_OPEN, 68)
             out += Note(o + 3 * S, 40, BONGO, 64, chance = 50)
-            if (b % 2 == 1) out += Note(o + 2 * Q, 80, C_BASS, 72)
+            if (b % 2 == 1) out += Note(o + 2 * Q, 80, C_BASS, 60)
         }
         return out
     }
