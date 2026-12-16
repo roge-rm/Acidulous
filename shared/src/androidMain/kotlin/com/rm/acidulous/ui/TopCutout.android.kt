@@ -2,6 +2,7 @@ package com.rm.acidulous.ui
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,8 +43,11 @@ actual fun rememberTopCutout(): TopCutout? {
             seen = holeOf(view)
         }
     }
-    return remember(top, bottom, left, right, size, view, seen) {
-        if (top <= 0) return@remember null
+    // While the status bar shows, the app starts below it (see AppContentInsets)
+    // and so below the hole too.
+    val statusBar = WindowInsets.statusBars.getTop(density)
+    return remember(top, bottom, left, right, size, view, seen, statusBar) {
+        if (top <= 0 || statusBar >= top) return@remember null
         val blocked = TopCutout(0, size.width, top)
         val cutout = ViewCompat.getRootWindowInsets(view)?.displayCutout ?: return@remember blocked
         var l = Int.MAX_VALUE

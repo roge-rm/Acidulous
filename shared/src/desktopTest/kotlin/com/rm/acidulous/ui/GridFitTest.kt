@@ -71,6 +71,17 @@ class GridFitTest {
         assertFalse(stackDecks(TwoSongs.Auto, ScreenShape.Square))
     }
 
+    // The Fire HD 8 is 1280 x 800 px at 213 dpi, about 961 x 601 dp, and
+    // with its status and navigation bars showing about 961 x 529.
+    @Test fun autoIsSideBySideOnTheFireSideways() {
+        for (h in listOf(601f, 529f)) {
+            assertEquals(ScreenShape.Wide, shapeOf(961f, h))
+            assertFalse(stackDecks(TwoSongs.Auto, shapeOf(961f, h)))
+        }
+        assertEquals(ScreenShape.Tall, shapeOf(601f, 961f))
+        assertTrue(stackDecks(TwoSongs.Auto, shapeOf(601f, 961f)))
+    }
+
     @Test fun theChoiceOverridesTheShape() {
         for (shape in ScreenShape.entries) {
             assertTrue(stackDecks(TwoSongs.Stacked, shape))

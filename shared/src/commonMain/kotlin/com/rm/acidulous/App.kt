@@ -111,10 +111,10 @@ fun AppRoot(onLightTheme: (Boolean) -> Unit = {}) {
             modifier = Modifier.fillMaxSize()
                 .then(androidx.compose.ui.Modifier.onFocusChanged { com.rm.acidulous.ui.KeyHub.anyFocused = it.hasFocus }),
             containerColor = com.rm.acidulous.ui.theme.Acid.colors.bg,
-            // The bars are hidden, so their insets aren't space the app has
-            // to give up. A camera cutout is, but only the sides and bottom
-            // are taken here, because each screen's header lays itself out
-            // around the hole in the top strip (see ui/Cutout.kt).
+            // The bars are hidden, so their insets are only space the app
+            // gives up while they show. A camera cutout is, but only the
+            // sides and bottom are taken here, because each screen's header
+            // lays itself out around the hole in the top strip (see ui/Cutout.kt).
             contentWindowInsets = com.rm.acidulous.ui.AppContentInsets,
         ) { innerPadding ->
             App(Modifier.padding(innerPadding))
@@ -153,7 +153,10 @@ fun ScaledTheme(
     /** The smallest long edge the content can be laid out in. */
     minLongEdgeDp: Float = com.rm.acidulous.ui.MinLongEdgeDp,
     content: @Composable () -> Unit,
-) {
+) = com.rm.acidulous.ui.MeasuredWindow { ScaledThemeInside(chosenScale, minLongEdgeDp, content) }
+
+@Composable
+private fun ScaledThemeInside(chosenScale: Float, minLongEdgeDp: Float, content: @Composable () -> Unit) {
     // One density above everything.
     //
     // The interface scale multiplies the density rather than each size, so

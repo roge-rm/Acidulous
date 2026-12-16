@@ -321,7 +321,7 @@ object EngineSync {
         }
         for (rack in song.tracks.size until RACKS) {
             if (m.mounted[rack] != null) {
-                NativeEngine.unmountMachine(rack)
+                NativeEngine.unmountMachine(m.base + rack)
                 m.mounted[rack] = null
             }
         }
@@ -1489,7 +1489,7 @@ object EngineSync {
             val spec = com.rm.acidulous.model.NexusPatch
                 .decode(track!!.machine.settings["nexus"]).encode()
             load(m) {
-                val error = NativeEngine.loadNexusPatch(rack, spec)
+                val error = NativeEngine.loadNexusPatch(m.base + rack, spec)
                 if (m.shown) patchStatus = error
                 if (m.shown) nexusWarnings[rack] = error
                 if (error.isNotEmpty()) Log.w(TAG, "rack $rack patch: $error")

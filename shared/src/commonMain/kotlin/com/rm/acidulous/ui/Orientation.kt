@@ -1,5 +1,6 @@
 package com.rm.acidulous.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
@@ -29,12 +30,18 @@ enum class ScreenShape { Tall, Wide, Square }
 fun screenShape(): ScreenShape {
     val size = LocalWindowInfo.current.containerSize
     if (size.width <= 0 || size.height <= 0) return ScreenShape.Tall
-    val long = maxOf(size.width, size.height).toFloat()
-    val short = minOf(size.width, size.height)
-    val shortDp = with(androidx.compose.ui.platform.LocalDensity.current) { short.toDp() }
+    return with(androidx.compose.ui.platform.LocalDensity.current) {
+        shapeOf(size.width.toDp().value, size.height.toDp().value)
+    }
+}
+
+/** The shape of a window [widthDp] by [heightDp]: see [screenShape]. */
+fun shapeOf(widthDp: Float, heightDp: Float): ScreenShape {
+    val long = maxOf(widthDp, heightDp)
+    val short = minOf(widthDp, heightDp)
     return when {
-        long / short < SquareRatio && shortDp < SquareShortMax -> ScreenShape.Square
-        size.width > size.height -> ScreenShape.Wide
+        long / short < SquareRatio && short < SquareShortMax.value -> ScreenShape.Square
+        widthDp > heightDp -> ScreenShape.Wide
         else -> ScreenShape.Tall
     }
 }
@@ -56,3 +63,31 @@ fun largeScreen(): Boolean {
 }
 
 private val LargeShortMin = 600.dp
+
+/**
+ * Gives [content] the size it's actually laid out in as the window size.
+ *
+ * On Android the window size comes from WindowMetricsCalculator, which on
+ * the Fire HD 8 (Android 9) still gave the old size after a rotation the
+ * activity handles itself, so sideways got the upright layout and the other
+ * way round. The size the root is measured at is always the current one.
+ */
+@Composable
+fun MeasuredWindow(content: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(androidx.compose.ui.Modifier.fillMaxSize()) {
+        val outer = LocalWindowInfo.current
+        val measured = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+            androidx.compose.ui.unit.IntSize(constraints.maxWidth, constraints.maxHeight)
+        } else {
+            outer.containerSize
+        }
+        val info = androidx.compose.runtime.remember(outer, measured) {
+            object : androidx.compose.ui.platform.WindowInfo {
+                override val isWindowFocused get() = outer.isWindowFocused
+                override val keyboardModifiers get() = outer.keyboardModifiers
+                override val containerSize get() = measured
+            }
+        }
+        androidx.compose.runtime.CompositionLocalProvider(LocalWindowInfo provides info) { content() }
+    }
+}
