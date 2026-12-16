@@ -42,6 +42,7 @@ import com.rm.acidulous.res.*
 fun HelpDialog(onDismiss: () -> Unit) {
     var reading by remember { mutableStateOf<ManualSection?>(null) }
     var page by remember { mutableStateOf<ManualSection?>(null) }
+    var about by remember { mutableStateOf(false) }
 
     PlainDialog(title = stringResource(Res.string.help_title), onDismiss = onDismiss, dismissLabel = stringResource(Res.string.done)) {
         WindowWidth(600.dp)
@@ -55,8 +56,14 @@ fun HelpDialog(onDismiss: () -> Unit) {
                     ) { reading = section }
                 }
             }
+            // Last, who made it and its licences.
+            ListSection(stringResource(Res.string.help_app)) {
+                DialogRow(mark = "›", name = stringResource(Res.string.about_title), under = com.rm.acidulous.AppHost.current.versionLong.orEmpty()) { about = true }
+            }
         }
     }
+
+    if (about) AboutDialog(onDismiss = { about = false })
 
     reading?.let { section ->
         PlainDialog(section.title, onDismiss = { reading = null }, dismissLabel = stringResource(Res.string.help_back), spacing = 0.dp) {

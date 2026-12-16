@@ -23,7 +23,7 @@ en-tête, puis la scène suivante commence.
   Touchez-le pour voir plutôt le temps qui reste, ou le temps depuis que vous
   avez appuyé sur jouer, et touchez encore pour revenir.
 - Si quelque chose continue de sonner, maintenez jouer pour couper chaque note,
-  écho et queue. **Couper tout le son** dans **fichier** et **Panique** dans À propos… font la même chose.
+  écho et queue. **Ctrl+.** ou **Alt+P** au clavier et **Panique** dans À propos, à la fin de l’aide, font la même chose.
 - La lecture s’arrête d’elle-même quand un appel entre, qu’une autre appli se
   met à jouer ou qu’on débranche les écouteurs.
 - Si Acidulous se ferme sans prévenir, il le dit à la prochaine ouverture et
@@ -135,7 +135,9 @@ directement à la place libérée.
   même ligne. Stop arrête les deux.
 - Le séparateur montre le nom, le tempo et la tonalité du deuxième morceau.
   Touchez-le pour **Passer le tempo**, qui donne le tempo au deuxième
-  morceau, **Sauver les changements** et **Retirer**.
+  morceau, **Sauver les changements**, **Retirer** et **Enregistrer le set**.
+  À la verticale, la bande entre les morceaux nomme le morceau en dessous,
+  qui peut être le morceau ouvert.
 - Le morceau touché en dernier a une ligne de son côté du séparateur.
   Annuler, sauver, renommer, les fenêtres de piste, de scène et de clip,
   figer, boucler, armer une bande, enregistrer, exporter et le MIDI par canal
@@ -148,7 +150,9 @@ directement à la place libérée.
   enchaînement ne le bouge pas. Glissez sa poignée, et touchez-la deux fois pour la
   centrer. Au milieu, les deux sont à plein niveau. Il est aussi dans le
   mixage, avec un fader par morceau, et sur **direct**, et on peut l’affecter
-  à un contrôleur MIDI.
+  à un contrôleur MIDI. Quand un morceau est retiré et que l’autre prend la
+  place A, un fader affecté ne fait rien tant que vous ne l’avez pas passé
+  là où est le crossfader, pour que le niveau ne saute pas.
 - **Lâcher** dans le menu du séparateur termine l’un ou l’autre morceau :
   choisissez **À la prochaine ligne** ou **À la fin de la boucle**. Ses clips
   s’arrêtent là, leurs queues résonnent et il est retiré, avec la question de

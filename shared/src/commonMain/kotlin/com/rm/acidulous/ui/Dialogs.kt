@@ -491,6 +491,9 @@ fun TempoDialog(
     song: Song, onDismiss: () -> Unit,
     /** The tunings to choose from: built in and imported. */
     tunings: List<com.rm.acidulous.model.Tuning> = com.rm.acidulous.model.Tunings.builtIn,
+    /** The click, on or off. Turned as it's touched, like the other click settings. */
+    clickOn: Boolean = false,
+    onClick: (Boolean) -> Unit = {},
     onConfirm: (Song) -> Unit,
 ) {
     var bpm by remember { mutableStateOf(song.tempo) }
@@ -542,7 +545,7 @@ fun TempoDialog(
                 )
             },
             keyCard.takeIf { keyPage },
-            { ClickPage() },
+            { ClickPage(clickOn, onClick) },
             linkPage,
         ),
     )
@@ -1115,11 +1118,12 @@ private fun formatBpm(bpm: Float): String =
     if (kotlin.math.abs(bpm - bpm.toInt()) < 0.05f) "%.0f".format(bpm) else "%.1f".format(bpm)
 
 @Composable
-private fun ClickPage() {
+private fun ClickPage(clickOn: Boolean, onClick: (Boolean) -> Unit) {
     // These all apply as you touch them, since they belong to the device and
     // not the song, so Cancel doesn't undo them.
     WindowCards {
         WindowCard(stringResource(Res.string.click_card)) {
+            SwitchGrid(stringResource(Res.string.click_card), stringArrayResource(Res.array.off_on).toList(), if (clickOn) 1 else 0) { onClick(it == 1) }
             SwitchGrid(stringResource(Res.string.click_sound), stringArrayResource(Res.array.click_voices).toList(), UiPrefs.clickVoice, columns = 3) { UiPrefs.chooseClickVoice(it) }
             SwitchGrid(stringResource(Res.string.click_ticks_on), stringArrayResource(Res.array.click_divisions).toList(), UiPrefs.clickDivision, columns = 3) { UiPrefs.chooseClickDivision(it) }
             SwitchGrid(stringResource(Res.string.click_plays), stringArrayResource(Res.array.click_when).toList(), UiPrefs.clickWhen, columns = 1) { UiPrefs.chooseClickWhen(it) }

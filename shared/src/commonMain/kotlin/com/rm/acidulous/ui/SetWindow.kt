@@ -45,6 +45,18 @@ private sealed class SetAsk {
     class Change(val entryId: String) : SetAsk()
 }
 
+/** Starts or stops recording the set, the same as the mixer's rec button. Red while it records. */
+@Composable
+private fun RecordSetButton() {
+    val on = SetRecorder.recording
+    TextButton(onClick = { SetRecorder.toggle() }) {
+        Text(
+            stringResource(if (on) Res.string.set_record_stop else Res.string.set_record),
+            color = if (on) Acid.colors.red else Acid.colors.accent, fontSize = AcidText.body,
+        )
+    }
+}
+
 /**
  * The sets: a list of them and new, and inside one its songs in order. Rows
  * after the open song's can be moved, taken out and given their change; a
@@ -82,6 +94,7 @@ internal fun SetsDialog(
             spacing = 6.dp,
         ) {
             WindowWidth(600.dp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { RecordSetButton() }
             if (names.isEmpty()) Text(stringResource(Res.string.sets_none), color = Acid.colors.textDim, fontSize = AcidText.body)
             for (n in names) {
                 val playing = running?.list?.name == n
@@ -116,6 +129,7 @@ internal fun SetsDialog(
                     Text(stringResource(Res.string.sets_back), color = Acid.colors.accent, fontSize = AcidText.body)
                 }
                 Spacer(Modifier.weight(1f))
+                RecordSetButton()
                 TextButton(onClick = { ask = SetAsk.Rename }) {
                     Text(stringResource(Res.string.sets_rename), color = Acid.colors.accent, fontSize = AcidText.body)
                 }

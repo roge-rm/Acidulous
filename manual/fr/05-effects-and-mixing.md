@@ -371,7 +371,9 @@ Touchez le tempo dans l’en-tête du morceau pour ouvrir les réglages du morce
   change aucune note, ni une piste qui a sa propre gamme.
 - **accordage** : comment les notes sont accordées. Maintenez-le pour la liste.
 
-Les pages **clic** et **link** sont dans la même fenêtre.
+Les pages **clic** et **link** sont dans la même fenêtre. **clic** active et
+désactive le clic, ce que fait aussi un maintien sur enregistrer, et règle
+son son.
 
 ## Accordages
 

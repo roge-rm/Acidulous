@@ -258,3 +258,22 @@ class LoopArm(
         }
     }
 }
+
+/**
+ * What a looper tap did, by engine deck and cell (track, scene id), so a
+ * double tap undoes it. Kept by deck so an entry stays with its song while
+ * the songs swap roles, and cleared when a deck gets another song.
+ */
+internal class LooperUndos {
+    private val byDeck = arrayOf(mutableMapOf<Pair<Int, String>, () -> Unit>(), mutableMapOf())
+    private val songs = arrayOfNulls<String>(2)
+
+    /** [deck]'s entries, emptied first if its song is no longer [song]. */
+    fun of(deck: Int, song: String): MutableMap<Pair<Int, String>, () -> Unit> {
+        if (songs[deck] != song) {
+            byDeck[deck].clear()
+            songs[deck] = song
+        }
+        return byDeck[deck]
+    }
+}

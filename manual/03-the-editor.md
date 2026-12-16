@@ -201,7 +201,7 @@ including in the mixer: a track's fader goes to 0 dB, pan to the centre and
 sends to nothing, and the master fader, the limit drive and the mod depth go
 back to what a new song has.
 
-While **MIDI mapping** is on, holding a control clears its mapping instead.
+While mapping mode is on, holding a control clears its mapping instead.
 
 ## Automation
 

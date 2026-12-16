@@ -81,6 +81,9 @@
         <item>auto</item>
     </string-array>
     <string name="settings_recording">recording</string>
+    <!-- The sound window, opened on its record or library page. -->
+    <string name="settings_sound">sound</string>
+    <string name="settings_sound_open">open</string>
     <!-- Bits per sample for recordings and exports. -->
     <string name="settings_depth">depth</string>
     <!-- Bars of clicks before recording starts. -->

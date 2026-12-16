@@ -91,6 +91,8 @@ fun ExportOptionsDialog(
     /** What the frozen audio adds to a bundle, 0 for none (the switch is hidden). */
     frozenBytes: Long,
     onDismiss: () -> Unit,
+    /** Sends the song file through the share sheet instead. */
+    onShare: (() -> Unit)? = null,
     onExport: (ExportOptions) -> Unit,
 ) {
     // It opens on what it was last confirmed with. AAC only counts where there's an encoder.
@@ -138,6 +140,10 @@ fun ExportOptionsDialog(
                     SwitchGrid(stringResource(Res.string.export_frozen), stringArrayResource(Res.array.off_on).toList(), if (frozenAudio) 1 else 0) {
                         frozenAudio = it == 1
                     }
+                }
+                // The song file as it is, through the share sheet, with nothing to choose.
+                if (onShare != null) {
+                    SwitchGrid(stringResource(Res.string.export_song_file), listOf(stringResource(Res.string.export_share_song)), -1) { onShare() }
                 }
                 if (audio) {
                     SwitchGrid(stringResource(Res.string.export_what), ExportWhat.entries.map { stringResource(it.label) }, ExportWhat.entries.indexOf(what), columns = 1) {

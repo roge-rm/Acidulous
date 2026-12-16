@@ -61,7 +61,7 @@ fun MidiDialog(song: Song, onDismiss: () -> Unit, onRemoveSongMapping: (Mapping)
         pageNames = stringArrayResource(Res.array.midi_tabs).toList(),
         onSelectPage = { tab = it },
         pages = listOf(
-            { DevicesTab() },
+            { DevicesTab(onMap = { MidiHub.stopScan(); UiPrefs.chooseMapMode(true); onDismiss() }) },
             { InTab(trackNames, mpeHeld) },
             { ControlTab(song, onRemoveSongMapping) },
         ),
@@ -82,12 +82,18 @@ private fun Line(content: @Composable () -> Unit) =
 
 /** What's plugged in, and the Bluetooth scan for what isn't. */
 @Composable
-private fun DevicesTab() {
+private fun DevicesTab(onMap: () -> Unit) {
     val ports = MidiHub.ports
     val found = MidiHub.discovered
     val permissions = rememberPermissions { ok -> if (ok) MidiHub.scanBluetooth() }
 
     WindowCards {
+        // Mapping mode, first: on closes this window so the screen's controls can be tapped.
+        WindowCard(stringResource(Res.string.midi_map_card)) {
+            SwitchGrid(stringResource(Res.string.midi_mapping_mode), stringArrayResource(Res.array.off_on).toList(), if (UiPrefs.mapMode) 1 else 0) {
+                if (it == 1) onMap() else UiPrefs.chooseMapMode(false)
+            }
+        }
         if (!MidiHub.supported) {
             Text(stringResource(Res.string.midi_unsupported), color = Acid.colors.red, fontSize = AcidText.body)
         }
@@ -322,9 +328,8 @@ private fun MappingCard(song: Song, onRemoveSongMapping: (Mapping) -> Unit) {
     val resources = AppStrings
     val laneWord: (String) -> String = { resources.panelWord(it) }
     // The title says where the mapping gesture is, the one thing the screen
-    // can't show.
+    // can't show. Mapping mode itself is at the top of the devices tab.
     WindowCard(stringResource(Res.string.midi_mapping)) {
-        SwitchGrid(stringResource(Res.string.midi_mapping_mode), stringArrayResource(Res.array.off_on).toList(), if (UiPrefs.mapMode) 1 else 0) { UiPrefs.chooseMapMode(it == 1) }
         SwitchGrid(
             stringResource(Res.string.midi_device_mappings), listOf(stringResource(Res.string.midi_forget)), -1, enabled = listOf(device.isNotEmpty()),
         ) { confirmForget = true }

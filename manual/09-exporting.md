@@ -38,7 +38,7 @@ when you tap it.
 
 ## Recording the set
 
-**Record the set** in the file menu, or **rec** under the song strips in the
+**Record the set** in **Sets…** or in the menu between two songs, or **rec** under the song strips in the
 mixer, records what you hear to one WAV file: the set's output, after the
 crossfader and the set's limiter. It keeps going through song changes, drops,
 stops and starts until you choose **Stop recording the set** or tap the button
@@ -91,8 +91,8 @@ When an export finishes, **Share** sends it straight on through the phone's
 share sheet: email, Drive, a chat or another app. Stems go as all their files
 together.
 
-**Share song…** in the file menu sends the open song as a bundle, samples
-included, for someone else to open in Acidulous.
+**share** beside **song file** in the export window sends the open song as a
+bundle, samples included, for someone else to open in Acidulous.
 
 The other way works too. Open a MIDI file, a bundle, a shared voice or a sound
 with Acidulous, or share one to it, and it goes wherever **Import…** would have

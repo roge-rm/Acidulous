@@ -98,7 +98,6 @@ import com.rm.acidulous.model.durationSeconds
 import com.rm.acidulous.model.secondsAt
 import com.rm.acidulous.model.Song
 import com.rm.acidulous.model.SongStore
-import com.rm.acidulous.model.samplesInUse
 import com.rm.acidulous.model.clipLengthTicks
 import com.rm.acidulous.model.SongEditor
 import com.rm.acidulous.model.addScene
@@ -195,8 +194,6 @@ fun MainScreen(
     onExport: () -> Unit,
     /** A file from outside: a MIDI file, a song bundle, or a sound. */
     onImport: () -> Unit = {},
-    /** The open song as a bundle, through the share sheet. */
-    onShareSong: () -> Unit = {},
     onShareExport: (ExportState.Done) -> Unit = {},
     exportState: ExportState?,
     onExportCancel: () -> Unit,
@@ -293,9 +290,8 @@ fun MainScreen(
     }
     // The slide-up panel's two pages: the mixer, and the held effects.
     var panelPage by rememberSaveable { mutableStateOf(0) }
-    // What a looper tap did, by cell, so its double tap can undo it.
-    val looperUndo = remember { mutableMapOf<Pair<Int, String>, () -> Unit>() }
-    val otherLooperUndo = remember { mutableMapOf<Pair<Int, String>, () -> Unit>() }
+    // What a looper tap did, by deck and cell, so its double tap can undo it.
+    val looperUndos = remember { LooperUndos() }
     // What the perform pages are holding, kept here so a latch survives a tab
     // change. A stop releases everything in the engine, so here too.
     var panelH by remember { mutableStateOf(Dp.Unspecified) }
@@ -609,38 +605,27 @@ fun MainScreen(
             // the menu opens at the far left.
             Box {
                 HeaderTextButton(stringResource(Res.string.main_file), description = stringResource(Res.string.a11y_file_menu), color = Acid.colors.accent) { fileMenu = true }
-                // A scrollbar, because this menu is taller than a phone held
-                // sideways. See ui/Scrollbar.kt.
+                // A scrollbar, for a phone held sideways at a big size. See
+                // ui/Scrollbar.kt. Three groups: the song's files, the set, and
+                // the app.
                 val fileScroll = rememberScrollState()
                 DropdownMenu(expanded = fileMenu, onDismissRequest = { fileMenu = false }) {
                     ScaledMenu(fileScroll) {
+                        val rule: @Composable () -> Unit = {
+                            androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Acid.colors.textDim.copy(alpha = 0.4f))
+                        }
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_new_song)) }, onClick = { fileMenu = false; afterSaving { dialog = Dialog.NewSong } })
-                        DropdownMenuItem(text = { Text(stringResource(Res.string.main_save_as)) }, onClick = { fileMenu = false; dialog = Dialog.SaveAs })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_songs)) }, onClick = { fileMenu = false; dialog = Dialog.Songs })
-                        DropdownMenuItem(text = { Text(stringResource(Res.string.queue_menu)) }, onClick = { fileMenu = false; dialog = Dialog.QueueSong })
-                        DropdownMenuItem(text = { Text(stringResource(Res.string.sets_menu)) }, onClick = { fileMenu = false; dialog = Dialog.Sets })
-                        DropdownMenuItem(
-                            text = { Text(stringResource(if (SetRecorder.recording) Res.string.set_record_stop else Res.string.set_record)) },
-                            onClick = { fileMenu = false; SetRecorder.toggle() },
-                        )
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.main_save_as)) }, onClick = { fileMenu = false; dialog = Dialog.SaveAs })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_import)) }, onClick = { fileMenu = false; onImport() })
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_export)) }, onClick = { fileMenu = false; onExport() })
-                        DropdownMenuItem(text = { Text(stringResource(Res.string.main_share_song)) }, onClick = { fileMenu = false; onShareSong() })
+                        rule()
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.queue_menu)) }, onClick = { fileMenu = false; dialog = Dialog.QueueSong })
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.sets_menu)) }, onClick = { fileMenu = false; dialog = Dialog.Sets })
+                        rule()
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_midi)) }, onClick = { fileMenu = false; dialog = Dialog.Midi })
-                        DropdownMenuItem(text = { Text(stringResource(Res.string.main_sound)) }, onClick = { fileMenu = false; dialog = Dialog.Sound })
-                        DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.main_click).let { if (clickOn) stringResource(Res.string.main_item_on, it) else it }) },
-                            onClick = { fileMenu = false; onClick(!clickOn) },
-                        )
-                        DropdownMenuItem(text = { Text(stringResource(Res.string.main_stop_all)) }, onClick = { fileMenu = false; panicEverything() })
-                        DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.main_mapping).let { if (UiPrefs.mapMode) stringResource(Res.string.main_item_on, it) else it }) },
-                            onClick = { fileMenu = false; UiPrefs.chooseMapMode(!UiPrefs.mapMode) },
-                        )
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_settings)) }, onClick = { fileMenu = false; com.rm.acidulous.Incoming.window = com.rm.acidulous.AppWindow.Settings })
-                        // Help goes above About.
                         DropdownMenuItem(text = { Text(stringResource(Res.string.main_help)) }, onClick = { fileMenu = false; dialog = Dialog.Help })
-                        DropdownMenuItem(text = { Text(stringResource(Res.string.main_about)) }, onClick = { fileMenu = false; com.rm.acidulous.Incoming.window = com.rm.acidulous.AppWindow.About })
                     }
                 }
             }
@@ -675,6 +660,9 @@ fun MainScreen(
         // stacked, and its tracks when stacked.
         val otherScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
         val otherVScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+        // Both blocks and the divider in one row, on a phone side by side.
+        // Its own, so the open song's scenes keep their place under it.
+        val pairScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
         // Grid zoom, 0 for the default size. Like the roll's zoom it survives
         // rotation but isn't stored in UiPrefs.
         var gridZoom by rememberSaveable { mutableStateOf(0f) }
@@ -710,7 +698,8 @@ fun MainScreen(
             hadTwo = other != null
             vacant = if (other != null) -1 else queue.slotOf(queue.freeDeck)
         }
-        val bandBars by rememberUpdatedState((4 * song.signature.beats * 60_000f / song.tempo.coerceAtLeast(1f)).toLong())
+        // Read as the band counts, so a tempo or signature change on the way follows.
+        val bandSong by rememberUpdatedState(song)
         LaunchedEffect(vacant) {
             if (vacant < 0) {
                 // Shut, or never open: once it has slid away the song left is slot 0, so the next one comes in after it.
@@ -718,7 +707,15 @@ fun MainScreen(
                 queue.settle()
                 return@LaunchedEffect
             }
-            kotlinx.coroutines.delay(bandBars)
+            // VACANT_BARS bars of the song left, counted a step at a time at its tempo then.
+            var bars = 0f
+            var last = kotlin.time.TimeSource.Monotonic.markNow()
+            while (bars < VACANT_BARS) {
+                kotlinx.coroutines.delay(50)
+                val now = kotlin.time.TimeSource.Monotonic.markNow()
+                bars += barsIn((now - last).inWholeMicroseconds / 1000f, bandSong.tempo, bandSong.signature)
+                last = now
+            }
             // A set's next song, or one being read, is on its way into it.
             androidx.compose.runtime.snapshotFlow { queue.setWantsNext || queue.loading != null || queue.waitingName != null }.first { !it }
             vacant = -1
@@ -794,7 +791,13 @@ fun MainScreen(
         // scrolls on its own, a scroll or pan moves the focused song's block.
         val focusedDeck = if (queue.focusQueued && other != null) queue.freeDeck else queue.playingDeck
         val ownScroll = stack || split || other == null
-        val acrossScroll = rememberUpdatedState(if (ownScroll && focusedDeck == 1) otherScroll else hScroll)
+        val acrossScroll = rememberUpdatedState(if (!ownScroll) pairScroll else if (focusedDeck == 1) otherScroll else hScroll)
+        // The pair's row starts where slot 0's song was scrolled, so its scenes don't move.
+        LaunchedEffect(ownScroll) {
+            if (ownScroll) return@LaunchedEffect
+            androidx.compose.runtime.withFrameNanos { }
+            pairScroll.scrollTo((if (queue.deckIn(0) == 0) hScroll else otherScroll).value)
+        }
         val downScroll = rememberUpdatedState(if (stack && focusedDeck == 1) otherVScroll else vScroll)
         GridOverPanel(minGridPx, fillPanel, Acid.colors.panelAlt, Modifier.fillMaxWidth().weight(1f).onSizeChanged { areaPx = it.height }, grid = {
         Row(
@@ -931,7 +934,7 @@ fun MainScreen(
             val ls = if (open) launches else otherLaunched
             val lsNow = if (open) launchNow else otherNow
             val bLooper = if (open) looper else otherLooper
-            val bUndo = if (open) looperUndo else otherLooperUndo
+            val bUndo = looperUndos.of(queue.deckIn(slot), bSong.name)
             fun bDialog(d: Dialog) { if (editable) { if (!open) queue.focus(true); dialog = d } }
             fun bEdit(f: (Song) -> Song) { ed?.let { if (!open) queue.focus(true); it.editSong(f) } }
             fun bDeck(): com.rm.acidulous.model.SongDeck? = if (open) queue.openDeck else queue.queuedDeck
@@ -1204,12 +1207,17 @@ fun MainScreen(
                 }
             }
             }
-            // The divider or band between the two songs, naming the one
-            // that isn't open. Its edge beside the focused song's block is lit.
+            // The divider between the two songs, naming the one that isn't
+            // open, or the band between stacked songs, naming the one below
+            // it. Its edge beside the focused song's block is lit.
             val focusSlot = if (queue.focusQueued && kept != null) otherSlot else openSlot
             val divider: @Composable (band: Boolean, size: Dp) -> Unit = { band, size ->
+                val namesOpen = band && openSlot == 1
                 if (kept != null) DeckDivider(
-                    song = kept, dirty = otherEditor?.dirty == true, height = size, band = band,
+                    song = if (namesOpen) song else kept,
+                    dirty = if (namesOpen) editor.dirty else otherEditor?.dirty == true,
+                    otherName = kept.name, otherDirty = otherEditor?.dirty == true, leads = if (namesOpen) !queue.handedOver else queue.handedOver,
+                    height = size, band = band,
                     focusLeft = focusSlot == 0, focusRight = focusSlot == 1,
                     queued = queue.queued != null, handedOver = queue.handedOver,
                     onHandOver = { bars -> queue.handOver(bars) },
@@ -1309,7 +1317,7 @@ fun MainScreen(
                     }
                 }
                 // Side by side (see deckSplit), each block in half the width scrolling its own scenes.
-                Row(if (kept == null || split) Modifier.fillMaxWidth() else Modifier.horizontalScrollWithBar(hScroll)) {
+                Row(if (kept == null || split) Modifier.fillMaxWidth() else Modifier.horizontalScrollWithBar(pairScroll)) {
                     for (slot in 0..1) {
                         val deck = queue.deckIn(slot)
                         if (slot == 1 && kept != null) divider(false, tall)
@@ -1522,6 +1530,7 @@ fun MainScreen(
             TempoDialog(
                 if (leadQueued) q!!.song else song, onDismiss = { dialog = null },
                 tunings = remember { com.rm.acidulous.model.TuningStore.all(com.rm.acidulous.engine.EngineAssets.userRoot()) },
+                clickOn = clickOn, onClick = onClick,
             ) { edited ->
                 // The whole page comes back as one edit, so tempo, bar, swing and
                 // key are one undo.
@@ -1567,15 +1576,6 @@ fun MainScreen(
         Dialog.Midi -> MidiDialog(
             song, onDismiss = { dialog = null },
             onRemoveSongMapping = { m -> editor.editSong { it.copy(mappings = it.mappings - m) } },
-        )
-        // From the menu there's no machine waiting for a file, so it opens on
-        // the library. A machine opens it on record or library and supplies
-        // onPick.
-        Dialog.Sound -> RecorderDialog(
-            editor = editor,
-            onDismiss = { dialog = null },
-            startOn = RecorderPage.Library,
-            inUse = song.samplesInUse(),
         )
         Dialog.Help -> HelpDialog(onDismiss = { dialog = null })
         Dialog.Quantise -> QuantiseDialog(
@@ -1672,7 +1672,6 @@ private sealed class Dialog {
     class Replace(val name: String, val then: () -> Unit) : Dialog()
     object NewSong : Dialog()
     object Midi : Dialog()
-    object Sound : Dialog()
     object Help : Dialog()
     object Quantise : Dialog()
     /** Where the dropped song's clips stop: [queuedSong] or the open one, called [name]. */
@@ -2287,6 +2286,13 @@ private const val PhoneBlockShare = 0.88f
 /** How long a song's place takes to open or close on the grid. */
 private const val SLOT_SLIDE_MS = 250
 
+/** How many bars the band for queuing a song stays where a song left. */
+internal const val VACANT_BARS = 4f
+
+/** How many bars of [signature] go by in [ms] at [tempo] (quarter notes a minute). */
+internal fun barsIn(ms: Float, tempo: Float, signature: com.rm.acidulous.model.Signature): Float =
+    ms * tempo.coerceAtLeast(1f) / 60_000f * PPQN / signature.ticksPerBar
+
 /**
  * Whether two songs on a tablet go side by side, half the width each with
  * their own scene scroll: when the open song's block, the divider and the
@@ -2410,7 +2416,8 @@ private fun keyLabel(song: Song): String? = song.key?.let { k ->
 /**
  * Between the two songs' blocks: the other song's name, bpm and key, and its
  * menu. The edge beside the focused block is lit. As a [band] between stacked
- * blocks it's one row [height] tall, lit above or below.
+ * blocks it's one row [height] tall, lit above or below, and names the song
+ * below it, which may be the open one.
  */
 @Composable
 private fun DeckDivider(
@@ -2423,11 +2430,16 @@ private fun DeckDivider(
     /** Drop the queued song (true) or the open one, after asking where its clips stop. */
     onDrop: (queuedSong: Boolean) -> Unit,
     band: Boolean = false,
+    /** The other song's name, for its menu, when [song] is the open one (the band names the block below it). */
+    otherName: String = song.name,
+    otherDirty: Boolean = dirty,
+    /** [song] sets the tempo, so its tempo is lit. */
+    leads: Boolean = handedOver,
 ) {
     var menu by remember { mutableStateOf(false) }
     val accent = Acid.colors.accent
     val name = if (dirty) "${song.name} •" else song.name
-    val tempoColour = if (handedOver) Acid.colors.accent else Acid.colors.textMid
+    val tempoColour = if (leads) Acid.colors.accent else Acid.colors.textMid
     val menuItems: @Composable () -> Unit = {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (!handedOver) {
@@ -2437,10 +2449,15 @@ private fun DeckDivider(
                     onClick = { menu = false; onHandOver(n) },
                 )
             }
-            DropdownMenuItem(text = { Text(stringResource(Res.string.deck_drop, song.name)) }, onClick = { menu = false; onDrop(true) })
+            DropdownMenuItem(text = { Text(stringResource(Res.string.deck_drop, otherName)) }, onClick = { menu = false; onDrop(true) })
             DropdownMenuItem(text = { Text(stringResource(Res.string.deck_drop, openName)) }, onClick = { menu = false; onDrop(false) })
-            if (dirty) DropdownMenuItem(text = { Text(stringResource(Res.string.deck_save)) }, onClick = { menu = false; onSave() })
+            if (otherDirty) DropdownMenuItem(text = { Text(stringResource(Res.string.deck_save)) }, onClick = { menu = false; onSave() })
             DropdownMenuItem(text = { Text(stringResource(Res.string.queue_unload)) }, onClick = { menu = false; onUnload() })
+            // The set's recording, also in the sets window.
+            DropdownMenuItem(
+                text = { Text(stringResource(if (SetRecorder.recording) Res.string.set_record_stop else Res.string.set_record)) },
+                onClick = { menu = false; SetRecorder.toggle() },
+            )
         }
     }
     if (band) {
@@ -2451,7 +2468,7 @@ private fun DeckDivider(
                 if (focusRight) drawRect(accent, topLeft = Offset(0f, size.height - w), size = Size(size.width, w))
             }
                 .then(if (queued) Modifier.clickable { menu = true } else Modifier)
-                .button(stringResource(Res.string.a11y_deck_menu, song.name), onClick = if (queued) ({ menu = true }) else null, keyFocus = false)
+                .button(stringResource(Res.string.a11y_deck_menu, otherName), onClick = if (queued) ({ menu = true }) else null, keyFocus = false)
                 .padding(start = 10.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),

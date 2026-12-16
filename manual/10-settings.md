@@ -52,6 +52,8 @@
 
 ## record
 
+- **sound** - opens the recording window on **record** or **library**. See
+  Recording and samples.
 - **depth** - the bit depth for recordings and exports.
 - **count-in** - bars of clicks before recording starts.
 - **quantise** - moves what you play onto the clip's grid. **off** leaves notes

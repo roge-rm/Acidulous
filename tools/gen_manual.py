@@ -127,8 +127,8 @@ DESKTOP_SENTENCES = {
         "**MP3** - at the bitrate you choose. AAC is only on the phone.",
     "When an export finishes, **Share** sends it straight on through the phone's share sheet: email, Drive, a chat or another app. Stems go as all their files together.":
         "When an export finishes, **Share** opens the folder it was saved in, to send it on from there.",
-    "**Share song…** in the file menu sends the open song as a bundle, samples included, for someone else to open in Acidulous.":
-        "**Share song…** in the file menu saves the open song as a bundle, samples included, and opens its folder so you can send it to someone.",
+    "**share** beside **song file** in the export window sends the open song as a bundle, samples included, for someone else to open in Acidulous.":
+        "**share** beside **song file** in the export window saves the open song as a bundle, samples included, and opens its folder so you can send it to someone.",
     "The other way works too. Open a MIDI file, a bundle, a shared voice or a sound with Acidulous, or share one to it, and it goes wherever **Import…** would have put it; a voice goes to the voice page in **Sound**.":
         "",
     "dark, light, high contrast or follow the phone.":
@@ -204,8 +204,8 @@ FRENCH = {
             "**MP3** - au débit que vous choisissez. AAC n’existe que sur le téléphone.",
         "Quand une exportation est finie, **Partager** l’envoie tout de suite par le menu de partage du téléphone : courriel, Drive, une conversation ou une autre appli. Les pistes séparées partent avec tous leurs fichiers ensemble.":
             "Quand une exportation est finie, **Partager** ouvre le dossier où elle a été enregistrée, pour l’envoyer de là.",
-        "**Partager le morceau…** dans le menu fichier envoie le morceau ouvert en paquet, échantillons compris, pour que quelqu’un d’autre l’ouvre dans Acidulous.":
-            "**Partager le morceau…** dans le menu fichier enregistre le morceau ouvert en paquet, échantillons compris, et ouvre son dossier pour que vous puissiez l’envoyer.",
+        "**partager** à côté de **fichier du morceau** dans la fenêtre d’export envoie le morceau ouvert en paquet, échantillons compris, pour que quelqu’un d’autre l’ouvre dans Acidulous.":
+            "**partager** à côté de **fichier du morceau** dans la fenêtre d’export enregistre le morceau ouvert en paquet, échantillons compris, et ouvre son dossier pour que vous puissiez l’envoyer.",
         "L’inverse fonctionne aussi. Ouvrez un fichier MIDI, un paquet, une voix partagée ou un son avec Acidulous, ou partagez-le vers l’appli, et il va là où **Importer…** l’aurait mis; une voix va à la page voix dans **Son**.":
             "",
         "sombre, clair, contraste élevé ou comme le téléphone.":

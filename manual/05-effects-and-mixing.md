@@ -338,7 +338,8 @@ Tap the tempo in the song header to open the song's settings.
   with its own scale.
 - **tuning** - how the notes are tuned. Hold it for the list.
 
-The **click** and **link** pages are in the same window.
+The **click** and **link** pages are in the same window. **click** turns the
+click on and off, which holding record does too, and sets how it sounds.
 
 ## Tunings
 

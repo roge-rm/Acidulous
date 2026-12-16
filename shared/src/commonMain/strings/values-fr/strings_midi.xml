@@ -7,6 +7,7 @@
         <item>contrôle</item>
     </string-array>
     <string name="midi_unsupported">Cet appareil ne prend pas en charge le MIDI.</string>
+    <string name="midi_map_card">affectation</string>
     <!-- The marks are the ones the rows use: a cable, and Bluetooth. -->
     <string name="midi_inputs">entrées · ⎓ câble, ᛒ bluetooth</string>
     <!-- The same, where the app doesn't search for Bluetooth instruments itself (desktop). -->

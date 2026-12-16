@@ -513,6 +513,47 @@ class SongQueueTest {
     }
 
     @Test
+    fun aMappedCrossfaderPicksUpAfterTheSlotsSettle() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "B"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "A")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("B") }.getOrThrow()!!
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        queue.poll(main.song)
+        queue.poll(main.song)
+        // The hardware fader sits at 0.3, B's end is 1 while B is slot 1.
+        queue.controlCrossfader(0.3f)
+        assertEquals(0.3f, queue.crossfader, 1e-6f)
+        queue.settle()
+        assertEquals(0.7f, queue.crossfader, 1e-6f)
+        val engine = decks.engineFader
+        // The fader still says 0.3 and moves a little: ignored, B's level stays.
+        queue.controlCrossfader(0.3f)
+        queue.controlCrossfader(0.4f)
+        assertEquals(0.7f, queue.crossfader, 1e-6f)
+        assertEquals(engine, decks.engineFader, 1e-6f)
+        // It crosses 0.7 on the way up and takes over from there.
+        queue.controlCrossfader(0.75f)
+        assertEquals(0.75f, queue.crossfader, 1e-6f)
+        queue.controlCrossfader(0.5f)
+        assertEquals(0.5f, queue.crossfader, 1e-6f)
+    }
+
+    @Test
+    fun aMappedCrossfaderPicksUpWhenItComesClose() = withSongFile { dir, read ->
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "A")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        // Restored from a session, without the controller.
+        queue.restoreMix(SetMixSession(crossfader = 0.2f))
+        queue.controlCrossfader(0.9f)
+        assertEquals(0.2f, queue.crossfader, 1e-6f)
+        queue.controlCrossfader(0.21f)
+        assertEquals(0.21f, queue.crossfader, 1e-6f)
+    }
+
+    @Test
     fun songsStayOnTheirDecksAndTheNextGoesOnTheFreeOne() = withSongFile { dir, read ->
         for (n in listOf("B", "C", "D")) songFile(dir, Fixtures.song().copy(name = n))
         val decks = FakeDecks()

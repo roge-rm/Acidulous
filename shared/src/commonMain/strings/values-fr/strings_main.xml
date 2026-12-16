@@ -47,17 +47,10 @@
     <string name="main_songs">Morceaux…</string>
     <string name="main_import">Importer…</string>
     <string name="main_export">Exporter…</string>
-    <string name="main_share_song">Partager le morceau…</string>
     <string name="main_midi">MIDI…</string>
-    <string name="main_sound">Son…</string>
-    <string name="main_click">Clic</string>
-    <string name="main_stop_all">Couper tout le son</string>
-    <string name="main_mapping">Affectation MIDI</string>
-    <string name="main_item_on">%s ✓</string>
     <string name="main_mapping_exit">Affectation, touchez pour quitter</string>
     <string name="main_settings">Réglages…</string>
     <string name="main_help">Aide…</string>
-    <string name="main_about">À propos…</string>
     <string name="main_mode_clip">▶ clip</string>
     <string name="main_mode_song">☰ morceau</string>
 

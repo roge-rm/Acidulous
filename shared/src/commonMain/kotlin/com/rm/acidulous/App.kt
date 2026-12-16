@@ -50,6 +50,7 @@ import com.rm.acidulous.engine.Position
 import com.rm.acidulous.engine.Recorder
 import com.rm.acidulous.engine.uniqueIn
 import com.rm.acidulous.model.withImpulseChanged
+import com.rm.acidulous.model.samplesInUse
 import com.rm.acidulous.model.DemoSmoulder
 import com.rm.acidulous.model.DemoSong
 import com.rm.acidulous.model.Patch
@@ -2333,6 +2334,7 @@ fun App(modifier: Modifier = Modifier) {
                 else com.rm.acidulous.model.SongBundle.frozenBytes(song, EngineAssets.freezeRoot())
             },
             onDismiss = { exportAsk = false },
+            onShare = { exportAsk = false; shareSong() },
         ) { options ->
             exportAsk = false
             exportWanted = options
@@ -2568,7 +2570,6 @@ fun App(modifier: Modifier = Modifier) {
                 exportAsk = true
             },
             onImport = { importPicker(arrayOf("*/*")) },
-            onShareSong = { shareSong() },
             onShareExport = { done -> AppHost.current.share(done.uris.filterIsInstance<Doc>(), done.mime, done.fileName) },
             exportState = heldWhile(hidden, exportState),
             onExportCancel = { NativeEngine.cancelRender() },
@@ -2635,12 +2636,24 @@ fun App(modifier: Modifier = Modifier) {
     // finishes on a worker.
     presetChoice?.takeIf { !it.bottom || !bottomUp }?.let { com.rm.acidulous.ui.PresetChoiceWindow(it) { presetChoice = null } }
 
-    // Settings and About, from the song screen's menu or a Mac's app menu, over
+    // The page the sound window opens on, from Settings.
+    var soundPage by remember { mutableStateOf(com.rm.acidulous.ui.RecorderPage.Library) }
+    // Settings, Sound and About, from the song screen's menu or a Mac's app menu, over
     // whatever screen is showing. Not shown by the song screen, which is kept
     // hidden under the others, and a window it opens then gets none of its keys.
     when (Incoming.window) {
-        AppWindow.Settings -> com.rm.acidulous.ui.SettingsDialog(song.tracks.map { it.name }) { Incoming.window = null }
+        AppWindow.Settings -> com.rm.acidulous.ui.SettingsDialog(
+            song.tracks.map { it.name },
+            onSound = { page -> soundPage = page; Incoming.window = AppWindow.Sound },
+        ) { Incoming.window = null }
         AppWindow.About -> com.rm.acidulous.ui.AboutDialog(onDismiss = { Incoming.window = null })
+        // From Settings, so closing it goes back there. No machine is waiting for a file.
+        AppWindow.Sound -> com.rm.acidulous.ui.RecorderDialog(
+            editor = editor,
+            onDismiss = { Incoming.window = AppWindow.Settings },
+            startOn = soundPage,
+            inUse = song.samplesInUse(),
+        )
         null -> Unit
     }
 }
@@ -2688,7 +2701,7 @@ private fun fireMapping(
     val name = m.name ?: return
     // The set's controls aren't any song's.
     if (unit == com.rm.acidulous.model.Mappings.SET_UNIT) {
-        if (name == com.rm.acidulous.model.Mappings.CROSSFADER) AppState.queue.moveCrossfader(value / 127f)
+        if (name == com.rm.acidulous.model.Mappings.CROSSFADER) AppState.queue.controlCrossfader(value / 127f)
         return
     }
     // A mapping's own track is the open song's. Otherwise the app rack the

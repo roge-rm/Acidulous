@@ -60,6 +60,8 @@
 
 ## enregistrer
 
+- **son** - ouvre la fenêtre d’enregistrement sur **enregistrer** ou
+  **bibliothèque**. Voir Enregistrement et échantillons.
 - **résolution** - la résolution en bits des enregistrements et des
   exportations.
 - **décompte** - les mesures de clics avant le début de l’enregistrement.

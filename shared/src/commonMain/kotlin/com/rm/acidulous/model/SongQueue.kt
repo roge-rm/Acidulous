@@ -385,6 +385,8 @@ class SongQueue(
         if (topDeck == playingDeck || otherName != null || loading != null || waiting != null) return
         topDeck = playingDeck
         crossfader = 1f - crossfader
+        // A hardware fader stays where it was, now at the other end's meaning.
+        pickup = true
     }
 
     /** Counts queues and unloads, so a read that finishes after a newer one is dropped. */
@@ -493,7 +495,8 @@ class SongQueue(
 
     /** The set's mix from the last session, after the queued song came back with [restore]. */
     fun restoreMix(s: SetMixSession) {
-        moveCrossfaderToOther(s.crossfader.coerceIn(0f, 1f))
+        val x = s.crossfader.coerceIn(0f, 1f)
+        moveCrossfaderAlone(if (slotOf(playingDeck) == 0) x else 1f - x)
         moveFader(playingDeck, s.faderA)
         moveFader(freeDeck, if (twoSongs) s.faderB else SongFader())
         performTarget = when (s.performSong) {
@@ -793,6 +796,38 @@ class SongQueue(
     }
 
     /**
+     * Set when the crossfader moved without the controller (a [settle], the
+     * centring after a change, a restored session), so a mapped hardware
+     * fader no longer matches it. Its CCs are then ignored until it reaches or
+     * crosses the crossfader, and it takes over from there.
+     */
+    private var pickup = false
+    /** The last value a mapped controller sent while [pickup] was waiting. */
+    private var pickupLast: Float? = null
+
+    /** The crossfader from a mapped MIDI controller, [x] 0 slot 0's song to 1 slot 1's, with [pickup]. */
+    fun controlCrossfader(x: Float) {
+        val to = x.coerceIn(0f, 1f)
+        if (pickup) {
+            val prev = pickupLast
+            pickupLast = to
+            val near = kotlin.math.abs(to - crossfader) <= PICKUP_NEAR
+            val crossed = prev != null && (prev - crossfader) * (to - crossfader) <= 0f
+            if (!near && !crossed) return
+            pickup = false
+            pickupLast = null
+        }
+        moveCrossfader(to)
+    }
+
+    /** Engages [pickup] for a move the controller didn't make. */
+    private fun moveCrossfaderAlone(x: Float) {
+        moveCrossfader(x)
+        pickup = true
+        pickupLast = null
+    }
+
+    /**
      * The set was stopped: a change not yet done is off, and is armed again
      * on the next [poll], and a [jumpTo] is called off. A song playing out
      * stops and unloads.
@@ -997,7 +1032,7 @@ class SongQueue(
         host.clear(o.deck)
         deckEmptied(o.deck)
         applyPerform()
-        if (crossfaderToOther < 0.5f) moveCrossfader(0.5f)
+        if (crossfaderToOther < 0.5f) moveCrossfaderAlone(0.5f)
         if (o.dirty) asking += o.song
         waiting?.let { w ->
             waiting = null
@@ -1034,5 +1069,8 @@ class SongQueue(
             val sig = if (first != null) incoming.signatureOf(first) else incoming.signature
             return s.glideBars * sig.ticksPerBar.toLong()
         }
+
+        /** How close a controller's value has to come to the crossfader to pick it up: two CC steps. */
+        const val PICKUP_NEAR = 2f / 127f
     }
 }

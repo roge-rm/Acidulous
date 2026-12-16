@@ -75,7 +75,7 @@ where it moved; on everything else it's up or down. Drum machines ignore them.
 
 ## Mapping a controller
 
-Long-press redo to enter mapping mode. **MIDI mapping** in **file** does the same. A line at the bottom says mapping is on, and tapping it leaves. Controls that can be mapped are
+Long-press redo to enter mapping mode. So does **mode** under **mapping**, at the top of **MIDI…** in **file**. A line at the bottom says mapping is on, and tapping it leaves. Controls that can be mapped are
 highlighted. Tap one, then move a knob or press a key on your controller to link
 them. Knobs, faders, mixer controls, transport buttons and the set's crossfader can all be mapped to a
 CC or a note.

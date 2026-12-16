@@ -42,7 +42,7 @@ touchez.
 
 ## Enregistrer le set
 
-**Enregistrer le set** dans le menu fichier, ou **enr.** sous les tranches des
+**Enregistrer le set** dans **Listes…** ou dans le menu entre deux morceaux, ou **enr.** sous les tranches des
 morceaux dans le mixage, enregistre ce que vous entendez dans un seul fichier
 WAV : la sortie du set, après le crossfader et le limiteur du set. Il continue
 à travers les changements de morceau, les lâchers, les arrêts et les départs jusqu’à ce
@@ -99,7 +99,7 @@ Quand une exportation est finie, **Partager** l’envoie tout de suite par le
 menu de partage du téléphone : courriel, Drive, une conversation ou une autre
 appli. Les pistes séparées partent avec tous leurs fichiers ensemble.
 
-**Partager le morceau…** dans le menu fichier envoie le morceau ouvert en
+**partager** à côté de **fichier du morceau** dans la fenêtre d’export envoie le morceau ouvert en
 paquet, échantillons compris, pour que quelqu’un d’autre l’ouvre dans Acidulous.
 
 L’inverse fonctionne aussi. Ouvrez un fichier MIDI, un paquet, une voix partagée

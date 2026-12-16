@@ -2,6 +2,7 @@
     <!-- ui/HelpDialog.kt and ui/AboutDialog.kt. The manual itself is generated from manual/*.md. -->
     <string name="help_title">Help</string>
     <string name="help_manual">the manual</string>
+    <string name="help_app">the app</string>
     <string name="help_back">Back</string>
     <string name="help_in_detail">in detail</string>
 

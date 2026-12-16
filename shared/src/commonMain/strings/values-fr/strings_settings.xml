@@ -81,6 +81,8 @@
         <item>auto</item>
     </string-array>
     <string name="settings_recording">enregistrement</string>
+    <string name="settings_sound">son</string>
+    <string name="settings_sound_open">ouvrir</string>
     <!-- Bits per sample for recordings and exports. -->
     <string name="settings_depth">résolution</string>
     <!-- Bars of clicks before recording starts. -->

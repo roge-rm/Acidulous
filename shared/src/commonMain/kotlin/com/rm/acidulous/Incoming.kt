@@ -27,8 +27,8 @@ object Incoming {
     fun tempName(stem: String, ext: String): String =
         "$stem-${kotlin.random.Random.nextLong().toULong().toString(36)}.$ext"
 
-    /** Settings or About, asked for by a menu: the app shows it over any screen until it's closed. */
+    /** Settings, About or Sound, asked for by a menu or from Settings: the app shows it over any screen until it's closed. */
     var window by mutableStateOf<AppWindow?>(null)
 }
 
-enum class AppWindow { Settings, About }
+enum class AppWindow { Settings, About, Sound }
