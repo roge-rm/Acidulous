@@ -370,7 +370,13 @@ class CompanionActivity : ComponentActivity() {
             // Top resumed without the window's focus: a dialog of ours has it, and its touches don't pass here.
             !(topResumed && !hasWindowFocus())
 
-    private fun holdsFocus(): Boolean = topResumed || hasWindowFocus()
+    /**
+     * Whether the keys come here. From Android 10 each display keeps its own
+     * focused window, so this window keeps its focus after the main screen
+     * takes the keys; being the top resumed activity is what counts there.
+     */
+    private fun holdsFocus(): Boolean =
+        if (android.os.Build.VERSION.SDK_INT >= 29) topResumed else hasWindowFocus()
 
     /** Gives focus back to the main screen if this one has it. [why] is for the log. */
     internal fun handBack(why: String) {
