@@ -526,6 +526,9 @@ class GestureHold {
     private var editor: SongEditor? = null
     private var id = 0
     private var onSong = false
+    // Each part's latest change, for one drag that sets several values (the mod step bars).
+    private val parts = LinkedHashMap<String, (Track) -> Track>()
+    private val songParts = LinkedHashMap<String, (Song) -> Song>()
 
     val active: Boolean get() = id != 0
 
@@ -543,6 +546,35 @@ class GestureHold {
         onSong = true
     }
 
+    /**
+     * Sets [part]'s change in this gesture and keeps the changes made to its
+     * other parts, so a drag across several values keeps every one it set.
+     * With one part it's [update].
+     */
+    fun updatePart(part: String, pushNow: Boolean = false, f: (Track) -> Track) {
+        if (onSong || editor == null) return
+        parts[part] = f
+        val all = parts.values.toList()
+        update(pushNow) { t -> all.fold(t) { acc, g -> g(acc) } }
+    }
+
+    /** [updatePart] for a change to the clip in [sceneId]. */
+    fun updateClipPart(part: String, sceneId: String, pushNow: Boolean = false, f: (Clip) -> Clip) {
+        val e = editor ?: return
+        updatePart(part, pushNow) { track ->
+            val current = track.clips[sceneId] ?: e.song.emptyClipFor(sceneId)
+            track.copy(clips = track.clips + (sceneId to f(current)))
+        }
+    }
+
+    /** [updatePart] for a song gesture. */
+    fun updateSongPart(part: String, f: (Song) -> Song) {
+        if (!onSong || editor == null) return
+        songParts[part] = f
+        val all = songParts.values.toList()
+        updateSong { s -> all.fold(s) { acc, g -> g(acc) } }
+    }
+
     fun update(pushNow: Boolean = false, f: (Track) -> Track) {
         if (!onSong) editor?.updateGesture(id, pushNow, f)
     }
@@ -558,16 +590,21 @@ class GestureHold {
     fun end() {
         val e = editor ?: return
         if (onSong) e.endSongGesture(id) else e.endGesture(id)
-        editor = null
-        id = 0
+        forget()
     }
 
     /** Takes a track gesture's change back. A song gesture just ends. */
     fun cancel() {
         val e = editor ?: return
         if (onSong) e.endSongGesture(id) else e.cancelGesture(id)
+        forget()
+    }
+
+    private fun forget() {
         editor = null
         id = 0
+        parts.clear()
+        songParts.clear()
     }
 }
 

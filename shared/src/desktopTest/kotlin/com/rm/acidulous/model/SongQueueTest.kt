@@ -502,6 +502,66 @@ class SongQueueTest {
     }
 
     @Test
+    fun aCrossfaderLeftAHairOffCentreCountsAsCentred() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }
+        // Dragged back to the centre by hand, a few pixels towards the old song.
+        queue.moveCrossfader(0.49f)
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        queue.poll(main.song)
+        queue.poll(main.song)
+        assertFalse(queue.twoSongs)
+        // Next is alone, a hair down: the crossfader centres and goes.
+        assertEquals(0.5f, queue.crossfader)
+        assertFalse(queue.showsCrossfader)
+        assertEquals(0.5f, decks.engineFader)
+        // Moved by hand with one song, it shows once it's past a hair from the centre.
+        queue.moveCrossfaderToOther(0.5f + SongQueue.CENTRE_NEAR / 2)
+        assertFalse(queue.showsCrossfader)
+        queue.moveCrossfaderToOther(0.6f)
+        assertTrue(queue.showsCrossfader)
+    }
+
+    @Test
+    fun theOpenSongGoesOnTopWhileTheOldOnePlaysOut() = withSongFile { dir, read ->
+        for (n in listOf("B", "C")) songFile(dir, Fixtures.song().copy(name = n))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "A")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("B") }.getOrThrow()!!
+        // Nothing to do while B is only queued.
+        queue.openOnTop()
+        assertEquals(0, queue.slotOf(queue.playingDeck))
+        queue.moveCrossfader(0.8f)
+        // B starts; A plays out its tails on deck 0.
+        decks.quiet[0] = false
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        queue.poll(main.song)
+        assertEquals(1, queue.playingDeck)
+        assertTrue(queue.twoSongs)
+        assertEquals(1, queue.slotOf(queue.playingDeck))
+        val engineBefore = decks.engineFader
+        queue.openOnTop()
+        // B is place A now and A, playing out, is place B; the crossfader sounds the same.
+        assertEquals(0, queue.slotOf(queue.playingDeck))
+        assertEquals("B", queue.nameIn(0, "B"))
+        assertEquals("A", queue.nameIn(1, "B"))
+        assertEquals(0.2f, queue.crossfader, 1e-6f)
+        assertEquals(engineBefore, decks.engineFader, 1e-6f)
+        // A unloads; the next song comes in after B, below.
+        decks.quiet[0] = true
+        queue.poll(main.song)
+        assertFalse(queue.twoSongs)
+        queue.settle()
+        assertEquals(1, queue.deckIn(0))
+        val c = runBlocking { queue.queue("C") }.getOrThrow()!!
+        assertEquals(1, queue.slotOf(c.deck))
+    }
+
+    @Test
     fun theSongLeftAloneBecomesSlotZeroAndTheNextComesInAfterIt() = withSongFile { dir, read ->
         for (n in listOf("B", "C")) songFile(dir, Fixtures.song().copy(name = n))
         val decks = FakeDecks()

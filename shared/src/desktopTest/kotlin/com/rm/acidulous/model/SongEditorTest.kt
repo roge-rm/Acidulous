@@ -381,4 +381,46 @@ class SongEditorTest {
         e.undoSong()
         assertFalse(e.song.tracks[0].clips[verse]!!.mute)
     }
+
+    @Test
+    fun aDragAcrossSeveralValuesKeepsEveryOneAsOneUndoStep() {
+        val e = Spy().editor
+        val before = e.song.tracks[0]
+        val h = GestureHold()
+        // As the mod step bars: one gesture, each step its own part, the first moved twice.
+        h.begin(e, 0)
+        h.updatePart("step1") { t -> t.withParam("step1", 0.2f) }
+        h.updatePart("step2") { t -> t.withParam("step2", 0.4f) }
+        h.updatePart("step1") { t -> t.withParam("step1", 0.3f) }
+        h.updatePart("step3") { t -> t.withParam("step3", 0.6f) }
+        h.end()
+        val p = e.song.tracks[0].machine.params
+        assertEquals(0.3f, p["step1"])
+        assertEquals(0.4f, p["step2"])
+        assertEquals(0.6f, p["step3"])
+        e.undo(0)
+        assertSame(before, e.song.tracks[0])
+        // A gesture begun after keeps none of the last one's parts.
+        h.begin(e, 0)
+        h.updatePart("step2") { t -> t.withParam("step2", 0.9f) }
+        h.end()
+        assertEquals(null, e.song.tracks[0].machine.params["step1"])
+        assertEquals(0.9f, e.song.tracks[0].machine.params["step2"])
+    }
+
+    @Test
+    fun aSongDragAcrossSeveralValuesKeepsEveryOne() {
+        val e = Spy().editor
+        val before = e.song
+        val h = GestureHold()
+        h.beginSong(e)
+        h.updateSongPart("tempo") { s -> s.copy(tempo = 140f) }
+        h.updateSongPart("volume") { s -> s.copy(master = s.master.copy(volume = 0.2f)) }
+        h.updateSongPart("tempo") { s -> s.copy(tempo = 141f) }
+        h.end()
+        assertEquals(141f, e.song.tempo)
+        assertEquals(0.2f, e.song.master.volume)
+        e.undoSong()
+        assertSame(before, e.song)
+    }
 }

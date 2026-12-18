@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -281,11 +282,20 @@ fun MainScreen(
         val gone = (d as? Dialog.OfSong)?.other == true && queue.queued == null
         if (!gone && dialog == null) dialog = d
     }
-    // A window on song B closes when the song goes, so it doesn't open on the next one queued.
-    val queuedNow = queue.queued
-    LaunchedEffect(queuedNow) {
-        if (queuedNow == null && (bottomDialog as? Dialog.OfSong)?.other == true) bottomDialog = null
+    // With deck B on the bottom, the song that just started comes up top at once and the one
+    // playing out goes down to the bottom.
+    LaunchedEffect(bottomB, queue.playingDeck, queue.queued == null) {
+        if (bottomB) queue.openOnTop()
     }
+    // A window on song B, top or bottom, closes when the song goes or another takes its place,
+    // so it doesn't open on the next one queued. One opened on a song playing out closes at once.
+    val queuedNow = queue.queued
+    fun closeOtherWindows() {
+        if ((bottomDialog as? Dialog.OfSong)?.other == true) bottomDialog = null
+        if ((dialog as? Dialog.OfSong)?.other == true) dialog = null
+    }
+    LaunchedEffect(queuedNow) { closeOtherWindows() }
+    LaunchedEffect(dialog, bottomDialog) { if (queue.queued == null) closeOtherWindows() }
     val fEditor = if (focusOther) otherEditor!! else editor
     val fSong = if (focusOther) other!! else song
     // The header, readout, save, rename and undo up top: the focused song's, or with deck B
@@ -1514,7 +1524,9 @@ fun MainScreen(
             // A place left empty when a song unloads: a band to queue the
             // next song into it, which slides shut after a few bars.
             val bandSlot = vacant.takeIf { it >= 0 && !hasSong(it) && kept == null && !bottomB }
-            val emptyBand: @Composable (Modifier) -> Unit = { m ->
+            // [side] is the band between blocks side by side, whose width slides: its words keep
+            // the open band's width and are cut off, rather than wrapping a letter a line.
+            val emptyBand: @Composable (Modifier, Boolean) -> Unit = { m, side ->
                 Box(
                     m.clipToBounds().background(Acid.colors.panelAlt)
                         .clickable { dialog = Dialog.QueueSong }
@@ -1524,7 +1536,7 @@ fun MainScreen(
                     Text(
                         stringResource(Res.string.queue_slot), color = Acid.colors.textMid, fontSize = AcidText.label,
                         maxLines = 4, overflow = TextOverflow.Clip, textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(4.dp),
+                        modifier = (if (side) Modifier.requiredWidth(DIVIDER_MIN) else Modifier).padding(4.dp),
                     )
                 }
             }
@@ -1576,7 +1588,7 @@ fun MainScreen(
                                     if (kept != null && slot == 1) Spacer(Modifier.height(StackBottomRoom))
                                 }
                             } else if (h > 0.5.dp) {
-                                emptyBand(Modifier.fillMaxWidth().height(h))
+                                emptyBand(Modifier.fillMaxWidth().height(h), false)
                             }
                         }
                     }
@@ -1613,7 +1625,7 @@ fun MainScreen(
                                     songBlock(slot, if (split) Modifier.weight(1f).then(sideScenes[deck]) else sideScenes[deck])
                                 }
                             } else if (lastBand == slot && bandW > 0.5.dp) {
-                                emptyBand(Modifier.width(bandW).height(tall))
+                                emptyBand(Modifier.width(bandW).height(tall), true)
                             }
                         }
                     }
