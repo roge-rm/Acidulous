@@ -132,6 +132,7 @@
     <!-- The second screen's pages: the mixer, and a machine's panel. -->
     <string name="second_mix">mix</string>
     <string name="second_deck_b">platine B</string>
+    <string name="second_other_song">afficher l’autre morceau</string>
     <string name="second_panel">panneau</string>
     <string name="second_grid">grille</string>
     <string name="second_piano">piano</string>

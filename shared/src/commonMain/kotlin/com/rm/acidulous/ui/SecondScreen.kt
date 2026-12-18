@@ -178,7 +178,7 @@ private fun SecondScreen() {
         is Screen.Patch -> AppState.queue.deckOf(s.song)
         Screen.Main -> AppState.playedDeck
     }
-    val mixDeck = if (UiPrefs.clipMode) AppState.queue.focusedDeck else AppState.queue.openDeck
+    val mixDeck = AppState.queue.focusedDeck
     val song = trackDeck.shownSong() ?: AppState.song.value
     val editor = trackDeck.editor ?: AppState.editor
     val mixSong = mixDeck.shownSong() ?: AppState.song.value
@@ -230,6 +230,22 @@ private fun SecondScreenPages(
                 )
             } else if (home && page == DECK_B_PAGE) Box(Modifier.weight(1f)) {
                 AppState.deckB.value?.Header(28.dp)
+            } else if (home && page !in 2..3 && queue.twoSongs) {
+                // With two songs, ⇄ in the corner (or a tap on the name) shows the
+                // other one here and makes it the touched song everywhere. ⇄ comes
+                // first so it stays put when the name changes.
+                val swap = stringResource(Res.string.second_other_song)
+                Row(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .clickable(onClickLabel = swap) { queue.focus(!queue.focusQueued) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("⇄", color = c.accent, fontSize = 17.sp, modifier = Modifier.padding(end = 10.dp))
+                    Text(
+                        mixSong.name, color = c.textHi, fontSize = 15.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             } else Text(
                 if (home && page !in 2..3 || track == null) mixSong.name else track.name,
                 color = c.textHi, fontSize = 15.sp, maxLines = 1,

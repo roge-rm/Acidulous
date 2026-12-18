@@ -150,10 +150,14 @@ fun MixerPanel(
     if (fill) {
         val high = if (constraints.hasBoundedHeight) maxHeight else 300.dp
         // When the strips won't fit across at this scale, the mixer is drawn
-        // at normal size instead, so the row doesn't scroll.
+        // at normal size instead, so the row doesn't scroll. With two songs
+        // loaded both go by whichever has more strips, so showing the other
+        // song doesn't change the size.
         val scale = LocalUiScale.current
         val base = LocalBaseDensity.current
-        if (fillStripW(song, maxWidth) < KNOB_STRIP_MIN && scale > 1f && base != null) {
+        val queue = com.rm.acidulous.AppState.queue
+        val sized = if (setStrips) listOfNotNull(song, com.rm.acidulous.AppState.song.value, queue.otherSong) else listOf(song)
+        if (sized.any { fillStripW(it, maxWidth) < KNOB_STRIP_MIN } && scale > 1f && base != null) {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * 1f, base.fontScale),
                 LocalUiScale provides 1f,
