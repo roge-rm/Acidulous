@@ -1,0 +1,117 @@
+# Venue - the track played in a room, from a recording of how the room
+# answers a click.
+#
+# `set impulse` picks the room: "factory:" and one of ours, small-room,
+# wooden-hall, stone-church, metal-plate or closet. No impulse is the wooden
+# hall, as a new Venue has. `predelay` is how far you are from the walls,
+# `lowcut` and `highcut` take the ends off what comes back, `width` spreads it
+# and `mix` is how much of it you hear. `length`, `decay` and `stretch` shape
+# the recording itself before it's played: `length` keeps only its start,
+# `decay` fades it sooner and `stretch` makes the room bigger or smaller.
+#
+# Families: room (the five rooms as they come), close (small spaces for drums
+# and voices), far (big rooms, well back), shaped (rooms cut, faded or
+# stretched).
+
+machine fx.Venue
+
+patch Init family=room
+
+patch "Small Room" family=room
+  # A plain room, close enough that it thickens the track more than it echoes.
+  set impulse "factory:small-room"
+  predelay       4 ms
+  mix            0.25
+
+patch "Wooden Hall" family=room
+  # The hall with its boom taken out and a little distance, so it sits under a
+  # mix instead of in front of it.
+  set impulse "factory:wooden-hall"
+  predelay       15 ms
+  lowcut         120 Hz
+  mix            0.3
+
+patch "Stone Church" family=room
+  # Long and hard. The predelay keeps the first note clear of its own echo.
+  set impulse "factory:stone-church"
+  predelay       30 ms
+  lowcut         150 Hz
+  highcut        9000 Hz
+  mix            0.35
+
+patch "Metal Plate" family=room
+  # A bright, dense plate with no room sound to it, good on snares and voices.
+  set impulse "factory:metal-plate"
+  predelay       10 ms
+  lowcut         200 Hz
+  mix            0.25
+
+patch Closet family=room
+  # Coats and boxes: short, dull and very close.
+  set impulse "factory:closet"
+  mix            0.3
+
+patch "Drum Room" family=close
+  # The small room wide and up, with the low end left dry so kicks stay tight.
+  set impulse "factory:small-room"
+  lowcut         300 Hz
+  width          1.4
+  mix            0.4
+
+patch Cupboard family=close
+  # The closet as an effect: most of the track in it, narrow.
+  set impulse "factory:closet"
+  highcut        6000 Hz
+  width          0.5
+  mix            0.55
+
+patch "Vocal Plate" family=close
+  # The plate kept off the low notes and the sibilance, a short way back.
+  set impulse "factory:metal-plate"
+  predelay       35 ms
+  lowcut         400 Hz
+  highcut        7000 Hz
+  mix            0.22
+
+patch "Back Of The Hall" family=far
+  # The hall from the last row: late, dark and mostly room.
+  set impulse "factory:wooden-hall"
+  predelay       60 ms
+  highcut        5000 Hz
+  mix            0.55
+
+patch "Far Church" family=far
+  # The church with the track at the altar and you at the door.
+  set impulse "factory:stone-church"
+  predelay       90 ms
+  lowcut         100 Hz
+  highcut        4500 Hz
+  mix            0.6
+
+patch "Short Church" family=shaped
+  # The church's first second and a half: its colour without the wash.
+  set impulse "factory:stone-church"
+  length         1.5 s
+  predelay       12 ms
+  mix            0.35
+
+patch "Big Hall" family=shaped
+  # The hall half as big again, a little further off.
+  set impulse "factory:wooden-hall"
+  stretch        1.5
+  predelay       25 ms
+  lowcut         120 Hz
+  mix            0.35
+
+patch "Tight Plate" family=shaped
+  # The plate faded fast, so it adds sheen without a tail.
+  set impulse "factory:metal-plate"
+  decay          0.6 s
+  lowcut         250 Hz
+  mix            0.3
+
+patch "Tiny Room" family=shaped
+  # The small room shrunk to a box, all colour and no echo.
+  set impulse "factory:small-room"
+  stretch        0.6
+  mix            0.35

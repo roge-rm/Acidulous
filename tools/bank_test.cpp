@@ -290,9 +290,10 @@ std::vector<float> renderEffect(const std::string &type, const std::vector<float
     if (!fx) return {};
     fx->prepare(static_cast<int32_t>(kSr));
     fx->reset();
-    acidulous::audition::applyEffectSettings(fx.get(), settings);
     for (size_t i = 0; i < norm.size(); ++i) fx->params().set(static_cast<int32_t>(i), norm[i]);
     fx->params().jumpAll();
+    // After the knobs, since a Venue's room is shaped by them.
+    acidulous::audition::applyEffectSettings(fx.get(), settings);
 
     std::vector<float> src = effectSource(type);
     const auto frames = static_cast<int64_t>(src.size() / 2);
