@@ -55,4 +55,29 @@ class PanelBandsTest {
         assertEquals(400, p.widest)
         assertEquals(listOf(350, 150, 150, 350), p.cards.map { it.width })
     }
+
+    @Test fun `cards that fit keep their size`() {
+        val needs = listOf(4, 6, 3).map { CardNeed(it, 64, 80) }
+        val (scale, p) = fitBands(needs, 640, 380, gap = 6, padW = 12, padH = 26)
+        assertEquals(1f, scale)
+        assertEquals(planBands(needs, 640, 380, 6, 12, 26), p)
+    }
+
+    @Test fun `cards too wide are drawn smaller until they fit`() {
+        val needs = List(8) { CardNeed(6, 64, 80) }
+        val (scale, p) = fitBands(needs, 640, 380, gap = 6, padW = 12, padH = 26)
+        assertTrue(scale < 1f && scale >= 0.5f)
+        // The plan fits the room as the cards see it, and only just.
+        assertTrue(p.widest <= (640 / scale).toInt())
+        assertEquals((640 / scale).toInt(), p.contentW)
+        val bigger = scale + 0.02f
+        assertTrue(planBands(needs, (640 / bigger).toInt(), (380 / bigger).toInt(), 6, 12, 26).widest > (640 / bigger).toInt())
+    }
+
+    @Test fun `past the smallest scale the panel scrolls`() {
+        val needs = List(40) { CardNeed(6, 64, 80) }
+        val (scale, p) = fitBands(needs, 640, 380, gap = 6, padW = 12, padH = 26)
+        assertEquals(0.5f, scale)
+        assertTrue(p.contentW > 1280)
+    }
 }

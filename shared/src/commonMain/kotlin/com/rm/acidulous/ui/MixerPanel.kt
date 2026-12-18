@@ -24,6 +24,7 @@ import com.rm.acidulous.model.MAX_GROUPS
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
@@ -276,13 +277,26 @@ fun MixerPanel(
  * the colour the grid marks the focused song with.
  */
 @Composable
-private fun SongNamed(name: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun SongNamed(
+    name: String, modifier: Modifier = Modifier, scroll: androidx.compose.foundation.ScrollState? = null,
+    content: @Composable () -> Unit,
+) {
     val head = SET_HEAD_H
     androidx.compose.ui.layout.Layout(
         modifier = modifier,
         content = {
-            Text(name, color = Acid.colors.accent, fontSize = AcidText.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 2.dp))
+            // With [scroll], a drag along the name row scrolls the strips under it,
+            // which is easier than finding a gap between their controls.
+            Box(
+                Modifier.fillMaxSize().then(
+                    if (scroll == null) Modifier
+                    else Modifier.scrollable(scroll, androidx.compose.foundation.gestures.Orientation.Horizontal, reverseDirection = true),
+                ),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(name, color = Acid.colors.accent, fontSize = AcidText.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 2.dp))
+            }
             content()
         },
     ) { measurables, constraints ->
@@ -293,9 +307,9 @@ private fun SongNamed(name: String, modifier: Modifier = Modifier, content: @Com
                 maxHeight = if (constraints.hasBoundedHeight) (constraints.maxHeight - headPx).coerceAtLeast(0) else constraints.maxHeight,
             ),
         )
-        val title = measurables[0].measure(androidx.compose.ui.unit.Constraints(maxWidth = body.width, maxHeight = headPx))
+        val title = measurables[0].measure(androidx.compose.ui.unit.Constraints.fixed(body.width, headPx))
         layout(body.width, headPx + body.height) {
-            title.place(0, (headPx - title.height) / 2)
+            title.place(0, 0)
             body.place(0, headPx)
         }
     }
@@ -379,7 +393,7 @@ private fun FillMixer(
             MasterStrip(song, editor, masterPeak, clickOn, onClick, fullH = h, stripW = MASTER_FILL_W, knobDial = dial)
         }
         if (songStrips) {
-            SongNamed(song.name.ifEmpty { stringResource(Res.string.main_untitled) }, Modifier.weight(1f)) {
+            SongNamed(song.name.ifEmpty { stringResource(Res.string.main_untitled) }, Modifier.weight(1f), scroll) {
                 Row(Modifier.fillMaxWidth().fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(FILL_GAP)) { ownStrips(tall) }
             }
         } else {
@@ -678,7 +692,8 @@ private fun GroupStrip(
             Text(
                 group.name, color = c.accent, fontSize = AcidText.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 lineHeight = if (knobs) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                modifier = Modifier.weight(1f).onLongPress { deleting = true }.holdMark().clickable { renaming = true },
+                // The end padding keeps the name clear of the hold mark, which sits in its last 9 dp.
+                modifier = Modifier.weight(1f).onLongPress { deleting = true }.holdMark().clickable { renaming = true }.padding(end = 10.dp),
             )
             Text("✕", color = c.textDim, fontSize = AcidText.label, modifier = Modifier.clickable { deleting = true }.padding(horizontal = 3.dp))
         }

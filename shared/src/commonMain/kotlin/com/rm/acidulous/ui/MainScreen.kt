@@ -330,6 +330,14 @@ fun MainScreen(
         }
     }
     var fileMenu by remember { mutableStateOf(false) }
+    // The other song's menu, on the divider or band (top) and on song B's header (bottom). Kept
+    // here so it stays open when the screen turns and the divider becomes a band or back.
+    val deckMenu = remember { mutableStateOf(false) }
+    val deckBMenu = remember { mutableStateOf(false) }
+    // Nothing queued, nothing to show it for, so it doesn't come back open later.
+    LaunchedEffect(queue.queued == null) {
+        if (queue.queued == null) { deckMenu.value = false; deckBMenu.value = false }
+    }
     var showMixer by remember { mutableStateOf(false) }
     // The track just picked with L2/R2 and a count, so picking it again flashes again.
     var picked by remember { mutableStateOf(-1 to 0) }
@@ -1488,6 +1496,7 @@ fun MainScreen(
                     openName = song.name.ifEmpty { untitled },
                     onDrop = { queuedSong -> put(Dialog.Drop(queuedSong, if (queuedSong) pair.name else song.name.ifEmpty { untitled })) },
                     header = undoOf != null, undoOf = undoOf,
+                    menuOpen = if (undoOf != null) deckBMenu else deckMenu,
                 )
             }
             val divider: @Composable (band: Boolean, size: Dp) -> Unit = { band, size ->
@@ -2536,8 +2545,11 @@ private fun DeckDivider(
      */
     header: Boolean = false,
     undoOf: SongEditor? = null,
+    /** Whether the menu is open, for a caller that keeps it across layouts. */
+    menuOpen: androidx.compose.runtime.MutableState<Boolean>? = null,
 ) {
-    var menu by remember { mutableStateOf(false) }
+    val ownMenu = remember { mutableStateOf(false) }
+    var menu by (menuOpen ?: ownMenu)
     val accent = Acid.colors.accent
     val name = if (dirty) "${song.name} •" else song.name
     val tempoColour = if (leads) Acid.colors.accent else Acid.colors.textMid

@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layoutId
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.rm.acidulous.ui.theme.Acid
 
 /**
@@ -176,8 +178,9 @@ private val CellAir = 6.dp
  * The cards of one section filling the room. Every knob is drawn at the
  * panel's usual dial. A card's cells are the size of its biggest control,
  * as many lines of them as its band's height holds, and the cards go in
- * bands down the room, see [planBands]. When they don't fit the width the
- * panel scrolls sideways.
+ * bands down the room, see [planBands]. When they don't fit the width
+ * they're drawn smaller until they do, see [fitBands], and only past that
+ * does the panel scroll sideways.
  *
  * Each card reports its need while it's measured, and the next frame lays
  * out by it. A need only grows while the card keeps its control count, so
@@ -209,19 +212,25 @@ internal fun GridCards(content: @Composable () -> Unit) {
             else others[i]?.let { CardNeed(1, (it.width - padW).coerceAtLeast(0), (it.height - padH).coerceAtLeast(0)) }
         }
         val ready = needs.all { it != null }
-        val plan = planBands(needs.map { it ?: CardNeed(1, 0, 0) }, viewW, h, gap, padW, padH)
+        val cardNeeds = needs.map { it ?: CardNeed(1, 0, 0) }
+        val (scale, plan) = if (ready) fitBands(cardNeeds, viewW, h, gap, padW, padH)
+        else 1f to planBands(cardNeeds, viewW, h, gap, padW, padH)
+        // The room as the cards see it, bigger than the screen's when they're drawn smaller.
+        val roomW = (viewW / scale).toInt()
+        val roomH = (h / scale).toInt()
         val placed = kids.mapIndexed { i, k ->
             val shape = plan.cards[i]
             if (k.layoutId is GridKey) {
                 k.measure(Constraints.fixed(shape.width.coerceAtLeast(0), plan.bandH))
             } else {
-                k.measure(Constraints(maxWidth = viewW.coerceAtLeast(0), maxHeight = h)).also {
+                k.measure(Constraints(maxWidth = roomW.coerceAtLeast(0), maxHeight = roomH)).also {
                     val size = IntSize(it.width, it.height)
                     if (others[i] != size) others[i] = size
                 }
             }
         }
-        layout(if (ready) plan.contentW else viewW, h) {
+        val contentW = if (plan.contentW <= roomW) viewW else (plan.contentW * scale).roundToInt()
+        layout(if (ready) contentW else viewW, h) {
             // Until every card has reported, the layout would be wrong for a frame, so it waits.
             if (!ready) return@layout
             var x = 0
@@ -229,11 +238,45 @@ internal fun GridCards(content: @Composable () -> Unit) {
             placed.forEachIndexed { i, p ->
                 val shape = plan.cards[i]
                 if (shape.band != band) { band = shape.band; x = 0 }
-                p.place(x, band * (plan.bandH + gap))
+                val y = band * (plan.bandH + gap)
+                if (scale >= 1f) p.place(x, y)
+                else p.placeWithLayer((x * scale).roundToInt(), (y * scale).roundToInt()) {
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0f)
+                }
                 x += shape.width + gap
             }
         }
     }
+}
+
+/** The smallest [fitBands] draws the cards at; past that the panel scrolls sideways. */
+private const val MIN_FIT_SCALE = 0.5f
+
+/**
+ * [planBands] for a room [width] x [height], drawing the cards smaller when no
+ * number of bands fits the width at full size. Returns the biggest scale whose
+ * plan fits, down to [MIN_FIT_SCALE], and that plan, laid out in a room as
+ * much bigger as the scale is smaller.
+ */
+internal fun fitBands(cards: List<CardNeed>, width: Int, height: Int, gap: Int, padW: Int, padH: Int): Pair<Float, BandPlan> {
+    fun at(s: Float): BandPlan = planBands(cards, (width / s).toInt(), (height / s).toInt(), gap, padW, padH)
+    fun fits(s: Float, p: BandPlan) = p.widest <= (width / s).toInt()
+    val full = at(1f)
+    if (fits(1f, full) || width <= 0 || height <= 0) return 1f to full
+    val least = at(MIN_FIT_SCALE)
+    if (!fits(MIN_FIT_SCALE, least)) return MIN_FIT_SCALE to least
+    // Fitting only gets easier as the scale drops, so halve the gap a few times.
+    var lo = MIN_FIT_SCALE
+    var loPlan = least
+    var hi = 1f
+    repeat(8) {
+        val mid = (lo + hi) / 2
+        val p = at(mid)
+        if (fits(mid, p)) { lo = mid; loPlan = p } else hi = mid
+    }
+    return lo to loPlan
 }
 
 /** A card's identity in [GridCards], and what it measures by. */
