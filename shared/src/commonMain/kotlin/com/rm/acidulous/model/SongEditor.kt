@@ -16,6 +16,12 @@ import androidx.compose.runtime.setValue
  * than cumulative, and only [endGesture] writes an undo step. [onChange] says
  * whether the caller should push to the engine now (taps, gesture ends) or
  * may throttle (mid-gesture).
+ *
+ * Several gestures can be open at once, one per finger, each with its own id
+ * (or a [GestureHold]). Gestures on the same track, or on the song, compose:
+ * the track as it was when the first of them began is kept, and each update
+ * applies every open gesture's latest change to it in the order they began.
+ * The undo step is written when the last of them ends.
  */
 class SongEditor(
     initial: Song,
@@ -56,11 +62,36 @@ class SongEditor(
     private var historyChanges by androidx.compose.runtime.mutableIntStateOf(0)
     private val songUndo = ArrayDeque<Song>()
     private val songRedo = ArrayDeque<Song>()
-    private var gesture: Gesture? = null
     /** Each track as the current take last left it, by track id; see [recorded]. */
     private val takes = HashMap<String, Track>()
 
-    private class Gesture(val trackIndex: Int, val base: Track)
+    /** One gesture's latest change; [f] is null until its first update. */
+    private class Step<T>(val id: Int) {
+        var f: ((T) -> T)? = null
+        var done = false
+    }
+
+    /**
+     * Gestures open together on one track or on the song. [root] is the value
+     * before the first of them, [last] the result of their changes when last applied.
+     */
+    private class Overlap<T>(var root: T) {
+        val steps = ArrayList<Step<T>>()
+        var last: T? = null
+        fun result(): T {
+            var v = root
+            for (s in steps) s.f?.let { v = it(v) }
+            last = v
+            return v
+        }
+        val open: Boolean get() = steps.any { !it.done }
+    }
+
+    /** Open track gestures by track id, so they follow the track if others move. */
+    private val trackOverlaps = HashMap<String, Overlap<Track>>()
+    /** Which track each open gesture id is on. */
+    private val gestureTracks = HashMap<Int, String>()
+    private var songOverlap: Overlap<Song>? = null
 
     /** Renames the open song without an undo step: the file is renamed with it, which undo can't bring back. */
     fun rename(name: String) {
@@ -77,10 +108,16 @@ class SongEditor(
         histories.clear()
         songUndo.clear()
         songRedo.clear()
-        gesture = null
+        dropGestures()
         takes.clear()
         historyChanges++
         onChange(song, push)
+    }
+
+    private fun dropGestures() {
+        trackOverlaps.clear()
+        gestureTracks.clear()
+        songOverlap = null
     }
 
     /**
@@ -97,7 +134,7 @@ class SongEditor(
         songUndo.addAll(other.songUndo)
         songRedo.clear()
         songRedo.addAll(other.songRedo)
-        gesture = null
+        dropGestures()
         takes.clear()
         historyChanges++
         onChange(song, push)
@@ -120,35 +157,69 @@ class SongEditor(
         // The master is shared by all tracks, so it's a song edit, same as
         // the mixer's own faders.
         if (unit == "master") {
+            // Under an open song gesture too, so its next update keeps this.
+            songOverlap?.let { it.root = it.root.withMasterParam(name, v01) }
             song = song.withMasterParam(name, v01)
             onChange(song, false)
             return
         }
-        val before = song.tracks.getOrNull(trackIndex) ?: return
         val slot = effectSlotOf(unit) ?: modifierSlotOf(unit)
-        val after = when {
-            unit == "machine" -> before.withParam(name, v01)
-            unit.startsWith("effect") && slot != null -> before.withEffectParam(slot, name, v01)
-            unit.startsWith("mod") && slot != null -> before.withModifierParam(slot, name, v01)
-            unit == "channel" -> before.withMixerParam(name, v01)
-            else -> before
+        quietly(trackIndex, pushNow = false) { before ->
+            when {
+                unit == "machine" -> before.withParam(name, v01)
+                unit.startsWith("effect") && slot != null -> before.withEffectParam(slot, name, v01)
+                unit.startsWith("mod") && slot != null -> before.withModifierParam(slot, name, v01)
+                unit == "channel" -> before.withMixerParam(name, v01)
+                else -> before
+            }
         }
-        if (after === before) return
-        commit(trackIndex, after, pushNow = false)
+    }
+
+    /**
+     * Changes a track without an undo step. Under open gestures on the track
+     * the change goes under them, so their next update keeps it.
+     */
+    private fun quietly(trackIndex: Int, pushNow: Boolean, f: (Track) -> Track) {
+        val before = song.tracks.getOrNull(trackIndex) ?: return
+        val o = trackOverlaps[before.id]
+        if (o == null) {
+            val after = f(before)
+            if (after !== before) commit(trackIndex, after, pushNow)
+            return
+        }
+        val root = f(o.root)
+        if (root === o.root) return
+        o.root = root
+        commit(trackIndex, o.result(), pushNow)
     }
 
     // --- Track-scoped edits (undoable) ---------------------------------------------
 
+    /**
+     * [f] changes the track as it is. While gestures are open on the track
+     * (a tap with one finger, a drag with another) [f] goes under them and
+     * the undo step is the track without the drags.
+     */
     fun edit(trackIndex: Int, push: Boolean = true, f: (Track) -> Track) {
         val before = song.tracks.getOrNull(trackIndex) ?: return
-        val after = f(before)
-        if (after === before) return
-        val h = historyFor(before.id)
-        h.undo.addLast(before)
+        val o = trackOverlaps[before.id]
+        val was = o?.root ?: before
+        val after = f(was)
+        if (after === was) return
+        pushUndo(before.id, was)
+        historyChanges++
+        if (o == null) commit(trackIndex, after, pushNow = push)
+        else {
+            o.root = after
+            commit(trackIndex, o.result(), pushNow = push)
+        }
+    }
+
+    private fun pushUndo(trackId: String, track: Track) {
+        val h = historyFor(trackId)
+        h.undo.addLast(track)
         if (h.undo.size > MAX_HISTORY) h.undo.removeFirst()
         h.redo.clear()
-        historyChanges++
-        commit(trackIndex, after, pushNow = push)
     }
 
     /**
@@ -161,9 +232,10 @@ class SongEditor(
     fun recorded(trackIndex: Int, track: Track, push: Boolean = false) {
         val before = song.tracks.getOrNull(trackIndex) ?: return
         if (track === before) return
-        if (takes[before.id] === before) commit(trackIndex, track, pushNow = push)
+        if (takes[before.id] === before) quietly(trackIndex, push) { track }
         else edit(trackIndex, push) { track }
-        takes[track.id] = track
+        // What's there now, which under an open gesture isn't [track] itself.
+        song.tracks.getOrNull(trackIndex)?.let { takes[it.id] = it }
     }
 
     /** The take is over, so the next recorded notes start a new undo step. */
@@ -177,16 +249,14 @@ class SongEditor(
 
     /** The open song and every song and track its undo and redo can bring back. */
     fun withHistory(): List<Song> =
-        listOf(song, song.copy(tracks = histories.values.flatMap { it.undo + it.redo } + takes.values)) +
-            songUndo + songRedo
+        listOf(song, song.copy(tracks = histories.values.flatMap { it.undo + it.redo } + takes.values + trackOverlaps.values.map { it.root })) +
+            songUndo + songRedo + listOfNotNull(songOverlap?.root)
 
     /** Changes a clip without an undo step, for work the app does by itself. */
-    fun editClipQuietly(trackIndex: Int, sceneId: String, f: (Clip) -> Clip) {
-        val before = song.tracks.getOrNull(trackIndex) ?: return
+    fun editClipQuietly(trackIndex: Int, sceneId: String, f: (Clip) -> Clip) = quietly(trackIndex, pushNow = true) { before ->
         val current = before.clips[sceneId] ?: song.emptyClipFor(sceneId)
         val next = f(current)
-        if (next === current) return
-        commit(trackIndex, before.copy(clips = before.clips + (sceneId to next)), pushNow = true)
+        if (next === current) before else before.copy(clips = before.clips + (sceneId to next))
     }
 
     // Each reads historyChanges first, which is always true, so a caller in
@@ -194,8 +264,10 @@ class SongEditor(
     fun canUndo(trackIndex: Int): Boolean = historyChanges >= 0 && song.tracks.getOrNull(trackIndex)?.let { histories[it.id]?.undo?.isNotEmpty() } == true
     fun canRedo(trackIndex: Int): Boolean = historyChanges >= 0 && song.tracks.getOrNull(trackIndex)?.let { histories[it.id]?.redo?.isNotEmpty() } == true
 
+    // Undo and redo wait while a finger is still on the track.
     fun undo(trackIndex: Int) {
         val current = song.tracks.getOrNull(trackIndex) ?: return
+        if (current.id in trackOverlaps) return
         val h = histories[current.id] ?: return
         val previous = h.undo.removeLastOrNull() ?: return
         h.redo.addLast(current)
@@ -205,6 +277,7 @@ class SongEditor(
 
     fun redo(trackIndex: Int) {
         val current = song.tracks.getOrNull(trackIndex) ?: return
+        if (current.id in trackOverlaps) return
         val h = histories[current.id] ?: return
         val next = h.redo.removeLastOrNull() ?: return
         h.undo.addLast(current)
@@ -214,15 +287,23 @@ class SongEditor(
 
     // --- Gestures ---------------------------------------------------------------------
 
-    fun beginGesture(trackIndex: Int) {
-        val base = song.tracks.getOrNull(trackIndex) ?: return
-        gesture = Gesture(trackIndex, base)
+    /** Opens a gesture on a track and returns its id, or 0 if there's no such track. */
+    fun beginGesture(trackIndex: Int): Int {
+        val track = song.tracks.getOrNull(trackIndex) ?: return 0
+        val id = nextId++
+        trackOverlaps.getOrPut(track.id) { Overlap(track) }.steps += Step(id)
+        gestureTracks[id] = track.id
+        return id
     }
 
     /** [f] is applied to the gesture's base track, so it must describe the total change so far. */
-    fun updateGesture(pushNow: Boolean = false, f: (Track) -> Track) {
-        val g = gesture ?: return
-        commit(g.trackIndex, f(g.base), pushNow)
+    fun updateGesture(id: Int, pushNow: Boolean = false, f: (Track) -> Track) {
+        val trackId = gestureTracks[id] ?: return
+        val o = trackOverlaps[trackId] ?: return
+        val step = o.steps.firstOrNull { it.id == id } ?: return
+        step.f = f
+        val i = song.tracks.indexOfFirst { it.id == trackId }
+        if (i >= 0) commit(i, o.result(), pushNow)
     }
 
     /**
@@ -230,41 +311,88 @@ class SongEditor(
      * Otherwise the drag throttle would hold back the last step until the
      * gesture ends, and that's the step being listened to.
      */
-    fun updateGestureClip(sceneId: String, pushNow: Boolean = false, f: (Clip) -> Clip) = updateGesture(pushNow) { track ->
+    fun updateGestureClip(id: Int, sceneId: String, pushNow: Boolean = false, f: (Clip) -> Clip) = updateGesture(id, pushNow) { track ->
         val current = track.clips[sceneId] ?: song.emptyClipFor(sceneId)
         track.copy(clips = track.clips + (sceneId to f(current)))
     }
 
-    fun endGesture() {
-        val g = gesture ?: return
-        gesture = null
-        val after = song.tracks.getOrNull(g.trackIndex) ?: return
-        if (after === g.base) return
-        val h = historyFor(g.base.id)
-        h.undo.addLast(g.base)
-        if (h.undo.size > MAX_HISTORY) h.undo.removeFirst()
-        h.redo.clear()
+    /** Keeps the gesture's change. The undo step is written when the last gesture open on the track ends. */
+    fun endGesture(id: Int) {
+        val trackId = gestureTracks.remove(id) ?: return
+        val o = trackOverlaps[trackId] ?: return
+        val step = o.steps.firstOrNull { it.id == id } ?: return
+        step.done = true
+        if (o.open) {
+            if (step.f != null) onChange(song, true)
+            return
+        }
+        trackOverlaps.remove(trackId)
+        val after = song.tracks.firstOrNull { it.id == trackId } ?: return
+        if (after === o.root) return
+        pushUndo(trackId, o.root)
         historyChanges++
         onChange(song, true)
     }
 
-    fun cancelGesture() {
-        val g = gesture ?: return
-        gesture = null
-        commit(g.trackIndex, g.base, pushNow = true)
+    /** Takes back this gesture's change only; other gestures on the track keep theirs. */
+    fun cancelGesture(id: Int) {
+        val trackId = gestureTracks.remove(id) ?: return
+        val o = trackOverlaps[trackId] ?: return
+        o.steps.removeAll { it.id == id }
+        val i = song.tracks.indexOfFirst { it.id == trackId }
+        if (i >= 0) commit(i, o.result(), pushNow = true)
+        if (o.open) return
+        trackOverlaps.remove(trackId)
+        val after = song.tracks.firstOrNull { it.id == trackId } ?: return
+        if (after === o.root) return
+        pushUndo(trackId, o.root)
+        historyChanges++
+        onChange(song, true)
     }
 
     // --- Song-scoped edits (structure), with their own history -------------------------
 
+    /**
+     * [f] goes under any open drags: a track being dragged takes it on the
+     * track as it was before the drag, and an open song gesture takes it on
+     * its base too. The undo step is the song without the drags.
+     */
     fun editSong(f: (Song) -> Song) {
-        val next = f(song)
-        if (next === song) return
-        songUndo.addLast(song)
+        val base = withTrackRoots(song)
+        val made = f(base)
+        if (made === base) return
+        val o = songOverlap
+        songUndo.addLast(if (o == null) base else mergeTracks(o.root, o.last ?: o.root, base))
         if (songUndo.size > MAX_HISTORY) songUndo.removeFirst()
         songRedo.clear()
         historyChanges++
-        song = next
+        if (o != null) {
+            o.root = f(o.root)
+            o.result()
+        }
+        song = withTrackDrags(made)
         onChange(song, true)
+    }
+
+    /** [s] with each track under an open gesture as it was before the gesture. */
+    private fun withTrackRoots(s: Song): Song {
+        if (trackOverlaps.isEmpty()) return s
+        val tracks = s.tracks.map { trackOverlaps[it.id]?.root ?: it }
+        return if (tracks.indices.all { tracks[it] === s.tracks[it] }) s else s.copy(tracks = tracks)
+    }
+
+    /** Takes [s]'s tracks as the new roots of their open gestures and puts the gestures back on top. */
+    private fun withTrackDrags(s: Song): Song {
+        if (trackOverlaps.isEmpty()) return s
+        val now = song.tracks.associateBy { it.id }
+        val tracks = s.tracks.map { t ->
+            val o = trackOverlaps[t.id] ?: return@map t
+            // Left alone, it stays as the drag has it now.
+            if (t === o.root) return@map now[t.id] ?: o.result()
+            o.root = t
+            o.result()
+        }
+        return if (tracks.indices.all { tracks[it] === s.tracks[it] }) s else s.copy(tracks = tracks)
     }
 
     /** A clip changed as a song-level edit, so the song's undo takes it back. */
@@ -276,27 +404,54 @@ class SongEditor(
         else s.copy(tracks = s.tracks.toMutableList().also { it[trackIndex] = track.copy(clips = track.clips + (sceneId to next)) })
     }
 
-    // A continuous song-level edit (a master fader drag): one undo step at the end.
-    private var songGesture: Song? = null
+    // A continuous song-level edit (a master fader drag): one undo step when the last one open ends.
 
-    fun beginSongGesture() { songGesture = song }
+    fun beginSongGesture(): Int {
+        val id = nextId++
+        (songOverlap ?: Overlap(song).also { songOverlap = it }).steps += Step(id)
+        return id
+    }
 
-    /** [f] is applied to the gesture's base song, so describe the total change so far. */
-    fun updateSongGesture(f: (Song) -> Song) {
-        val base = songGesture ?: return
-        song = f(base)
+    /**
+     * [f] is applied to the gesture's base song, so describe the total change so far.
+     * Tracks [f] leaves alone stay as they are now, so track edits made during
+     * the drag are kept.
+     */
+    fun updateSongGesture(id: Int, f: (Song) -> Song) {
+        val o = songOverlap ?: return
+        val step = o.steps.firstOrNull { it.id == id && !it.done } ?: return
+        step.f = f
+        song = mergeTracks(o.result(), o.root, song)
         onChange(song, false)
     }
 
-    fun endSongGesture() {
-        val base = songGesture ?: return
-        songGesture = null
-        if (song === base) return
-        songUndo.addLast(base)
+    fun endSongGesture(id: Int) {
+        val o = songOverlap ?: return
+        val step = o.steps.firstOrNull { it.id == id && !it.done } ?: return
+        step.done = true
+        if (o.open) {
+            if (step.f != null) onChange(song, true)
+            return
+        }
+        songOverlap = null
+        val last = o.last ?: return
+        if (last === o.root) return
+        songUndo.addLast(mergeTracks(o.root, last, song))
         if (songUndo.size > MAX_HISTORY) songUndo.removeFirst()
         songRedo.clear()
         historyChanges++
         onChange(song, true)
+    }
+
+    /**
+     * [made] with each track [from] left as it was taken from [now] instead.
+     * Kept as [made] if the track lists don't line up.
+     */
+    private fun mergeTracks(made: Song, from: Song, now: Song): Song {
+        val n = made.tracks.size
+        if (from.tracks.size != n || now.tracks.size != n) return made
+        val tracks = List(n) { i -> if (made.tracks[i] === from.tracks[i]) now.tracks[i] else made.tracks[i] }
+        return if (tracks.indices.all { tracks[it] === made.tracks[it] }) made else made.copy(tracks = tracks)
     }
 
     /** [song], read so a composable showing part of it follows edits, undo and redo. */
@@ -305,7 +460,11 @@ class SongEditor(
     fun canUndoSong(): Boolean = historyChanges >= 0 && songUndo.isNotEmpty()
     fun canRedoSong(): Boolean = historyChanges >= 0 && songRedo.isNotEmpty()
 
+    // Song undo and redo wait while any gesture is open, since they restore every track.
+    private val dragging: Boolean get() = songOverlap != null || trackOverlaps.isNotEmpty()
+
     fun undoSong() {
+        if (dragging) return
         val previous = songUndo.removeLastOrNull() ?: return
         songRedo.addLast(song)
         historyChanges++
@@ -314,6 +473,7 @@ class SongEditor(
     }
 
     fun redoSong() {
+        if (dragging) return
         val next = songRedo.removeLastOrNull() ?: return
         songUndo.addLast(song)
         historyChanges++
@@ -351,5 +511,70 @@ class SongEditor(
 
     private companion object {
         const val MAX_HISTORY = 200
+        /** Gesture ids, unique across editors so one ended on the wrong editor does nothing. UI thread only. */
+        var nextId = 1
     }
+}
+
+/**
+ * One control's open gesture, for controls whose start, change and end come
+ * as separate calls. Each control that drags keeps its own, so two fingers on
+ * two controls never share one. It remembers which editor it began on, and
+ * beginning again ends what it still held.
+ */
+class GestureHold {
+    private var editor: SongEditor? = null
+    private var id = 0
+    private var onSong = false
+
+    val active: Boolean get() = id != 0
+
+    fun begin(editor: SongEditor, trackIndex: Int) {
+        end()
+        this.editor = editor
+        id = editor.beginGesture(trackIndex)
+        onSong = false
+    }
+
+    fun beginSong(editor: SongEditor) {
+        end()
+        this.editor = editor
+        id = editor.beginSongGesture()
+        onSong = true
+    }
+
+    fun update(pushNow: Boolean = false, f: (Track) -> Track) {
+        if (!onSong) editor?.updateGesture(id, pushNow, f)
+    }
+
+    fun updateClip(sceneId: String, pushNow: Boolean = false, f: (Clip) -> Clip) {
+        if (!onSong) editor?.updateGestureClip(id, sceneId, pushNow, f)
+    }
+
+    fun updateSong(f: (Song) -> Song) {
+        if (onSong) editor?.updateSongGesture(id, f)
+    }
+
+    fun end() {
+        val e = editor ?: return
+        if (onSong) e.endSongGesture(id) else e.endGesture(id)
+        editor = null
+        id = 0
+    }
+
+    /** Takes a track gesture's change back. A song gesture just ends. */
+    fun cancel() {
+        val e = editor ?: return
+        if (onSong) e.endSongGesture(id) else e.cancelGesture(id)
+        editor = null
+        id = 0
+    }
+}
+
+/** A [GestureHold] per control, by name, for a panel of several controls. */
+class GestureHolds {
+    private val holds = HashMap<String, GestureHold>()
+    operator fun get(name: String): GestureHold = holds.getOrPut(name) { GestureHold() }
+
+    fun endAll() = holds.values.forEach { it.end() }
 }

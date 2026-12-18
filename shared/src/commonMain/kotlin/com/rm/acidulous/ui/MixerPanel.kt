@@ -440,6 +440,7 @@ private fun MixerRows(
     shown: OpenStrip?, onShow: ((OpenStrip?) -> Unit)?,
     songStrips: Boolean = false,
 ) {
+    val holds = rememberGestureHolds()
     val deck = songDeck()
     val c = Acid.colors
     // In a window, unless the screen shows it beside the mixer.
@@ -473,9 +474,10 @@ private fun MixerRows(
         if (songStrips) SongRows(com.rm.acidulous.AppState.queue)
         song.tracks.forEachIndexed { index, track ->
             val m = track.mixer
+            val trackHolds = rememberGestureHolds()
             fun gesture(name: String, v01: Float, update: (Mixer) -> Mixer) {
                 NativeEngine.setParam(deck.rack(index), "channel", name, v01)
-                editor.updateGesture { t -> t.copy(mixer = update(t.mixer)) }
+                trackHolds[name].update { t -> t.copy(mixer = update(t.mixer)) }
             }
             fun tap(update: (Mixer) -> Mixer) = editor.edit(index) { t -> t.copy(mixer = update(t.mixer)) }
             fun map(name: String) = MapTargets.param(index, "channel", name)
@@ -489,9 +491,9 @@ private fun MixerRows(
                 MiniSlider(
                     value = EngineParams.volume01(m.volume), accent = trackColour(index, track.colour),
                     modifier = Modifier.fillMaxWidth().height(ROW_SLIDER_H).mappable(map("gain")),
-                    onStart = { editor.beginGesture(index) },
+                    onStart = { trackHolds["gain"].begin(editor, index) },
                     onChange = { v -> gesture("gain", v) { it.copy(volume = EngineParams.volumeFrom01(v)) } },
-                    onEnd = { editor.endGesture() },
+                    onEnd = { trackHolds["gain"].end() },
                     onReset = { NativeEngine.setParam(deck.rack(index), "channel", "gain", EngineParams.volume01(MIXER_DEFAULT.volume)); tap { it.copy(volume = MIXER_DEFAULT.volume) } },
                     name = stringResource(Res.string.a11y_volume, track.name),
                     readout = EngineParams::volumeDbText,
@@ -504,12 +506,12 @@ private fun MixerRows(
                 MiniSlider(
                     value = EngineParams.volume01(group.volume), accent = c.accent,
                     modifier = Modifier.fillMaxWidth().height(ROW_SLIDER_H).mappable(MapTargets.param(0, "master", "g${n}gain")),
-                    onStart = { editor.beginSongGesture() },
+                    onStart = { holds["g${n}gain"].beginSong(editor) },
                     onChange = { v ->
                         NativeEngine.setParam(deck.base, "master", "g${n}gain", v)
-                        editor.updateSongGesture { s -> s.withGroupVolume(g, EngineParams.volumeFrom01(v)) }
+                        holds["g${n}gain"].updateSong { s -> s.withGroupVolume(g, EngineParams.volumeFrom01(v)) }
                     },
-                    onEnd = { editor.endSongGesture() },
+                    onEnd = { holds["g${n}gain"].end() },
                     onReset = { backMaster(editor, deck.base, "g${n}gain", EngineParams.volume01(GROUP_DEFAULT.volume)) { it.withGroupVolume(g, GROUP_DEFAULT.volume) } },
                     name = stringResource(Res.string.a11y_volume, group.name),
                     readout = EngineParams::volumeDbText,
@@ -520,12 +522,12 @@ private fun MixerRows(
             MiniSlider(
                 value = EngineParams.volume01(song.master.volume), accent = c.knobPointer,
                 modifier = Modifier.fillMaxWidth().height(ROW_SLIDER_H).mappable(MapTargets.param(0, "master", "volume")),
-                onStart = { editor.beginSongGesture() },
+                onStart = { holds["volume"].beginSong(editor) },
                 onChange = { v ->
                     NativeEngine.setParam(deck.base, "master", "volume", v)
-                    editor.updateSongGesture { s -> s.copy(master = s.master.copy(volume = EngineParams.volumeFrom01(v))) }
+                    holds["volume"].updateSong { s -> s.copy(master = s.master.copy(volume = EngineParams.volumeFrom01(v))) }
                 },
-                onEnd = { editor.endSongGesture() },
+                onEnd = { holds["volume"].end() },
                 onReset = { backMaster(editor, deck.base, "volume", EngineParams.volume01(MASTER_DEFAULT.volume)) { it.copy(master = it.master.copy(volume = MASTER_DEFAULT.volume)) } },
                 name = stringResource(Res.string.a11y_volume, stringResource(Res.string.a11y_master)),
                 readout = EngineParams::volumeDbText,
@@ -618,6 +620,7 @@ private fun GroupStrip(
     /** Pan and what's routed here beside the fader, and the inserts side by side, as a compact channel strip. Needs [knobDial]. */
     compact: Boolean = false,
 ) {
+    val holds = rememberGestureHolds()
     val deck = songDeck()
     val c = Acid.colors
     val knobs = knobDial != Dp.Unspecified
@@ -662,12 +665,12 @@ private fun GroupStrip(
         Knob(
             stringResource(Res.string.mixer_pan), EngineParams.pan01(group.pan), panShort(group.pan),
             Modifier.mappable(MapTargets.param(0, "master", "g${n}pan")), size = knobDial, accent = c.accent, compact = true,
-            onStart = { editor.beginSongGesture() },
+            onStart = { holds["g${n}pan"].beginSong(editor) },
             onChange = { v ->
                 NativeEngine.setParam(deck.base, "master", "g${n}pan", v)
-                editor.updateSongGesture { s -> s.withGroupPan(g, EngineParams.panFrom01(v)) }
+                holds["g${n}pan"].updateSong { s -> s.withGroupPan(g, EngineParams.panFrom01(v)) }
             },
-            onEnd = { editor.endSongGesture() },
+            onEnd = { holds["g${n}pan"].end() },
             onReset = { backMaster(editor, deck.base, "g${n}pan", EngineParams.pan01(GROUP_DEFAULT.pan)) { it.withGroupPan(g, GROUP_DEFAULT.pan) } },
         )
     }
@@ -707,12 +710,12 @@ private fun GroupStrip(
                 value = EngineParams.volume01(group.volume),
                 modifier = Modifier.width(if (knobs) fillFaderW(stripW) else 36.dp).fillMaxHeight().mappable(MapTargets.param(0, "master", "g${n}gain")),
                 accent = c.accent,
-                onStart = { editor.beginSongGesture() },
+                onStart = { holds["g${n}gain"].beginSong(editor) },
                 onChange = { v ->
                     NativeEngine.setParam(deck.base, "master", "g${n}gain", v)
-                    editor.updateSongGesture { s -> s.withGroupVolume(g, EngineParams.volumeFrom01(v)) }
+                    holds["g${n}gain"].updateSong { s -> s.withGroupVolume(g, EngineParams.volumeFrom01(v)) }
                 },
-                onEnd = { editor.endSongGesture() },
+                onEnd = { holds["g${n}gain"].end() },
                 onReset = { backMaster(editor, deck.base, "g${n}gain", EngineParams.volume01(GROUP_DEFAULT.volume)) { it.withGroupVolume(g, GROUP_DEFAULT.volume) } },
                 name = stringResource(Res.string.a11y_volume, group.name),
                 readout = EngineParams::volumeDbText,
@@ -731,12 +734,12 @@ private fun GroupStrip(
                 readout = PAN_READOUT,
                 onReset = { backMaster(editor, deck.base, "g${n}pan", EngineParams.pan01(GROUP_DEFAULT.pan)) { it.withGroupPan(g, GROUP_DEFAULT.pan) } },
                 modifier = Modifier.width(STRIP_W - 8.dp).height(36.dp).mappable(MapTargets.param(0, "master", "g${n}pan")),
-                onStart = { editor.beginSongGesture() },
+                onStart = { holds["g${n}pan"].beginSong(editor) },
                 onChange = { v ->
                     NativeEngine.setParam(deck.base, "master", "g${n}pan", v)
-                    editor.updateSongGesture { s -> s.withGroupPan(g, EngineParams.panFrom01(v)) }
+                    holds["g${n}pan"].updateSong { s -> s.withGroupPan(g, EngineParams.panFrom01(v)) }
                 },
-                onEnd = { editor.endSongGesture() },
+                onEnd = { holds["g${n}pan"].end() },
             )
         }
         // What's routed here, in the space a channel uses for its sends.
@@ -932,6 +935,7 @@ private fun ChannelStrip(
     /** Knobs in a column beside the fader and the MIDI tag on the name line, for a short mixer like a phone's sideways. Needs [knobDial]. */
     compact: Boolean = false,
 ) {
+    val holds = rememberGestureHolds()
     val deck = songDeck()
     val c = Acid.colors
     val knobs = knobDial != Dp.Unspecified
@@ -940,7 +944,7 @@ private fun ChannelStrip(
     fun live(name: String, v01: Float) = NativeEngine.setParam(deck.rack(index), "channel", name, v01)
     fun gesture(name: String, v01: Float, update: (Mixer) -> Mixer) {
         live(name, v01)
-        editor.updateGesture { t -> t.copy(mixer = update(t.mixer)) }
+        holds[name].update { t -> t.copy(mixer = update(t.mixer)) }
     }
     fun tap(update: (Mixer) -> Mixer) = editor.edit(index) { t -> t.copy(mixer = update(t.mixer)) }
     fun map(name: String) = MapTargets.param(index, "channel", name)
@@ -985,23 +989,23 @@ private fun ChannelStrip(
         Knob(
             stringResource(Res.string.mixer_pan), EngineParams.pan01(m.pan), panShort(m.pan), Modifier.mappable(map("pan")), size = knobDial, compact = true,
             accent = c.accent,
-            onStart = { editor.beginGesture(index) },
+            onStart = { holds["pan"].begin(editor, index) },
             onChange = { v -> gesture("pan", v) { it.copy(pan = EngineParams.panFrom01(v)) } },
-            onEnd = { editor.endGesture() },
+            onEnd = { holds["pan"].end() },
             onReset = { back("pan", EngineParams.pan01(MIXER_DEFAULT.pan)) { it.copy(pan = MIXER_DEFAULT.pan) } },
         )
         Knob(
             sendA, m.sendReverb, "${(m.sendReverb * 100).roundToInt()}", Modifier.mappable(map("sendreverb")), size = knobDial, compact = true,
-            onStart = { editor.beginGesture(index) },
+            onStart = { holds["sendreverb"].begin(editor, index) },
             onChange = { v -> gesture("sendreverb", v) { it.copy(sendReverb = v) } },
-            onEnd = { editor.endGesture() },
+            onEnd = { holds["sendreverb"].end() },
             onReset = { back("sendreverb", MIXER_DEFAULT.sendReverb) { it.copy(sendReverb = MIXER_DEFAULT.sendReverb) } },
         )
         Knob(
             sendB, m.sendDelay, "${(m.sendDelay * 100).roundToInt()}", Modifier.mappable(map("senddelay")), size = knobDial, compact = true,
-            onStart = { editor.beginGesture(index) },
+            onStart = { holds["senddelay"].begin(editor, index) },
             onChange = { v -> gesture("senddelay", v) { it.copy(sendDelay = v) } },
-            onEnd = { editor.endGesture() },
+            onEnd = { holds["senddelay"].end() },
             onReset = { back("senddelay", MIXER_DEFAULT.sendDelay) { it.copy(sendDelay = MIXER_DEFAULT.sendDelay) } },
         )
     }
@@ -1069,9 +1073,9 @@ private fun ChannelStrip(
                 value = EngineParams.volume01(m.volume),
                 modifier = Modifier.width(if (compact) COMPACT_FADER_W else if (knobs) fillFaderW(stripW) else 36.dp).fillMaxHeight().mappable(map("gain")),
                 accent = colour,
-                onStart = { editor.beginGesture(index) },
+                onStart = { holds["gain"].begin(editor, index) },
                 onChange = { v -> gesture("gain", v) { it.copy(volume = EngineParams.volumeFrom01(v)) } },
-                onEnd = { editor.endGesture() },
+                onEnd = { holds["gain"].end() },
                 onReset = { back("gain", EngineParams.volume01(MIXER_DEFAULT.volume)) { it.copy(volume = MIXER_DEFAULT.volume) } },
                 name = stringResource(Res.string.a11y_volume, track.name),
                 readout = EngineParams::volumeDbText,
@@ -1087,9 +1091,9 @@ private fun ChannelStrip(
             MiniSlider(
                 value = EngineParams.pan01(m.pan), centered = true,
                 modifier = Modifier.width(STRIP_W - 8.dp).height(36.dp).mappable(map("pan")),
-                onStart = { editor.beginGesture(index) },
+                onStart = { holds["pan"].begin(editor, index) },
                 onChange = { v -> gesture("pan", v) { it.copy(pan = EngineParams.panFrom01(v)) } },
-                onEnd = { editor.endGesture() },
+                onEnd = { holds["pan"].end() },
                 onReset = { back("pan", EngineParams.pan01(MIXER_DEFAULT.pan)) { it.copy(pan = MIXER_DEFAULT.pan) } },
                 name = stringResource(Res.string.a11y_pan, track.name),
                 state = panSaid(m.pan),
@@ -1100,9 +1104,9 @@ private fun ChannelStrip(
             MiniSlider(
                 value = m.sendReverb,
                 modifier = Modifier.width(STRIP_W - 8.dp).height(36.dp).mappable(map("sendreverb")),
-                onStart = { editor.beginGesture(index) },
+                onStart = { holds["sendreverb"].begin(editor, index) },
                 onChange = { v -> gesture("sendreverb", v) { it.copy(sendReverb = v) } },
-                onEnd = { editor.endGesture() },
+                onEnd = { holds["sendreverb"].end() },
                 onReset = { back("sendreverb", MIXER_DEFAULT.sendReverb) { it.copy(sendReverb = MIXER_DEFAULT.sendReverb) } },
                 name = stringResource(Res.string.a11y_send, track.name, sendNames.getOrElse(0) { stringResource(Res.string.mixer_send, 1) }),
                 readout = EngineParams::percentText,
@@ -1112,9 +1116,9 @@ private fun ChannelStrip(
             MiniSlider(
                 value = m.sendDelay,
                 modifier = Modifier.width(STRIP_W - 8.dp).height(36.dp).mappable(map("senddelay")),
-                onStart = { editor.beginGesture(index) },
+                onStart = { holds["senddelay"].begin(editor, index) },
                 onChange = { v -> gesture("senddelay", v) { it.copy(sendDelay = v) } },
-                onEnd = { editor.endGesture() },
+                onEnd = { holds["senddelay"].end() },
                 onReset = { back("senddelay", MIXER_DEFAULT.sendDelay) { it.copy(sendDelay = MIXER_DEFAULT.sendDelay) } },
                 name = stringResource(Res.string.a11y_send, track.name, sendNames.getOrElse(1) { stringResource(Res.string.mixer_send, 2) }),
                 readout = EngineParams::percentText,
@@ -1185,6 +1189,7 @@ private fun MasterStrip(
     /** The knob layout with lower send chips and only the integrated loudness, for a short mixer. Needs [knobDial]. */
     compact: Boolean = false,
 ) {
+    val holds = rememberGestureHolds()
     val deck = songDeck()
     val c = Acid.colors
     val knobs = knobDial != Dp.Unspecified
@@ -1192,7 +1197,7 @@ private fun MasterStrip(
     fun live(name: String, v01: Float) = NativeEngine.setParam(deck.base, "master", name, v01)
     fun gesture(name: String, v01: Float, update: (Song) -> Song) {
         live(name, v01)
-        editor.updateSongGesture(update)
+        holds[name].updateSong(update)
     }
     // The master is rack 0 by convention. It has no rack of its own, and a
     // mapping to it never follows the routing.
@@ -1243,9 +1248,9 @@ private fun MasterStrip(
                     value = EngineParams.volume01(master.volume),
                     modifier = Modifier.width(28.dp).fillMaxHeight().mappable(map("volume")),
                     accent = Acid.colors.knobPointer,
-                    onStart = { editor.beginSongGesture() },
+                    onStart = { holds["volume"].beginSong(editor) },
                     onChange = { v -> gesture("volume", v) { s -> s.copy(master = s.master.copy(volume = EngineParams.volumeFrom01(v))) } },
-                    onEnd = { editor.endSongGesture() },
+                    onEnd = { holds["volume"].end() },
                     onReset = { backMaster(editor, deck.base, "volume", EngineParams.volume01(MASTER_DEFAULT.volume)) { it.copy(master = it.master.copy(volume = MASTER_DEFAULT.volume)) } },
                     name = stringResource(Res.string.a11y_volume, stringResource(Res.string.a11y_master)),
                     readout = EngineParams::volumeDbText,
@@ -1258,9 +1263,9 @@ private fun MasterStrip(
                     Knob(
                         stringResource(Res.string.mixer_drive), master.limiter.drive, "${(master.limiter.drive * 100).roundToInt()}",
                         Modifier.mappable(map("limiterdrive")), size = knobDial, compact = true,
-                        onStart = { editor.beginSongGesture() },
+                        onStart = { holds["limiterdrive"].beginSong(editor) },
                         onChange = { v -> gesture("limiterdrive", v) { s -> s.copy(master = s.master.copy(limiter = s.master.limiter.copy(drive = v))) } },
-                        onEnd = { editor.endSongGesture() },
+                        onEnd = { holds["limiterdrive"].end() },
                         onReset = { backMaster(editor, deck.base, "limiterdrive", MASTER_DEFAULT.limiter.drive) { it.copy(master = it.master.copy(limiter = it.master.limiter.copy(drive = MASTER_DEFAULT.limiter.drive))) } },
                         said = stringResource(Res.string.a11y_limit_drive),
                     )
@@ -1289,9 +1294,9 @@ private fun MasterStrip(
                     value = EngineParams.volume01(master.volume),
                     modifier = Modifier.width(36.dp).fillMaxHeight().mappable(map("volume")),
                     accent = Acid.colors.knobPointer,
-                    onStart = { editor.beginSongGesture() },
+                    onStart = { holds["volume"].beginSong(editor) },
                     onChange = { v -> gesture("volume", v) { s -> s.copy(master = s.master.copy(volume = EngineParams.volumeFrom01(v))) } },
-                    onEnd = { editor.endSongGesture() },
+                    onEnd = { holds["volume"].end() },
                     onReset = { backMaster(editor, deck.base, "volume", EngineParams.volume01(MASTER_DEFAULT.volume)) { it.copy(master = it.master.copy(volume = MASTER_DEFAULT.volume)) } },
                     name = stringResource(Res.string.a11y_volume, stringResource(Res.string.a11y_master)),
                     readout = EngineParams::volumeDbText,
@@ -1299,9 +1304,9 @@ private fun MasterStrip(
             }
             Labeled(stringResource(Res.string.mixer_limit_drive)) {
                 MiniSlider(master.limiter.drive, Modifier.width(STRIP_W - 8.dp).height(20.dp).mappable(map("limiterdrive")),
-                    onStart = { editor.beginSongGesture() },
+                    onStart = { holds["limiterdrive"].beginSong(editor) },
                     onChange = { v -> gesture("limiterdrive", v) { s -> s.copy(master = s.master.copy(limiter = s.master.limiter.copy(drive = v))) } },
-                    onEnd = { editor.endSongGesture() },
+                    onEnd = { holds["limiterdrive"].end() },
                     onReset = { backMaster(editor, deck.base, "limiterdrive", MASTER_DEFAULT.limiter.drive) { it.copy(master = it.master.copy(limiter = it.master.limiter.copy(drive = MASTER_DEFAULT.limiter.drive))) } },
                     readout = EngineParams::percentText,
                     name = stringResource(Res.string.a11y_limit_drive))
@@ -1665,6 +1670,7 @@ fun SongSlotDialog(
     editor: SongEditor,
     onDismiss: () -> Unit,
 ) {
+    val holds = rememberGestureHolds()
     val deck = songDeck()
     val c = Acid.colors
     // The editor's song isn't state this window observes (it's in its own
@@ -1771,13 +1777,13 @@ fun SongSlotDialog(
                 SongSlotFace(
                     send.type, info,
                     value = { n -> send.params[n] ?: (info + modInfo).firstOrNull { it.name == n }?.defaultNormalized ?: 0f },
-                    start = { editor.beginSongGesture() },
-                    change = { n, nv ->
+                    start = { k -> holds[k].beginSong(editor) },
+                    change = { k, n, nv ->
                         NativeEngine.setParam(deck.base, unitOf(slot), n, nv, record = false)
-                        editor.updateSongGesture { s -> withParam(s, slot, n, nv) }
+                        holds[k].updateSong { s -> withParam(s, slot, n, nv) }
                         edits++
                     },
-                    end = { editor.endSongGesture() },
+                    end = { k -> holds[k].end() },
                     set = { n, nv ->
                         NativeEngine.setParam(deck.base, unitOf(slot), n, nv, record = false)
                         editor.editSong { s -> withParam(s, slot, n, nv) }

@@ -76,10 +76,11 @@ fun GenerateDialog(
         true
     }
 
+    val hold = remember { com.rm.acidulous.model.GestureHold() }
     DisposableEffect(Unit) {
-        editor.beginGesture(trackIndex)
+        hold.begin(editor, trackIndex)
         // Leaving any way other than OK (back, a tap outside) counts as Cancel.
-        onDispose { editor.cancelGesture() }
+        onDispose { hold.cancel() }
     }
 
     fun apply() {
@@ -100,7 +101,7 @@ fun GenerateDialog(
             }
             else -> Generate.mutate(base.notes, m.mutation, pitchClasses, clipTicks, base.grid, drums)
         }
-        editor.updateGestureClip(sceneId, pushNow = true) { it.copy(notes = notes.sortedBy { n -> n.tick }) }
+        hold.updateClip(sceneId, pushNow = true) { it.copy(notes = notes.sortedBy { n -> n.tick }) }
     }
 
     TabbedDialog(
@@ -110,7 +111,7 @@ fun GenerateDialog(
         dismissLabel = stringResource(Res.string.cancel),
         confirmLabel = stringResource(Res.string.ok),
         onConfirm = {
-            editor.endGesture()
+            hold.end()
             onDismiss()
         },
         pageNames = tabs,

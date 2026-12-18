@@ -99,10 +99,14 @@ fun DrumGrid(
     onPickHits: (Set<Pair<Int, Int>>) -> Unit = {},
     /** With accent on, new hits and taps on hits are accented. */
     accentOn: Boolean = false,
-    /** A paint drag: [onPaintBegin], then the whole set of ticks so far on the row, then [onPaintEnd]. */
-    onPaintBegin: () -> Unit = {},
-    onPaint: (note: Int, ticks: Set<Int>, set: Boolean) -> Unit = { _, _, _ -> },
-    onPaintEnd: () -> Unit = {},
+    /**
+     * A paint drag: [onPaintBegin], then the whole set of ticks so far on the
+     * row, then [onPaintEnd]. Each row passes its own hold, so two rows can be
+     * painted at once.
+     */
+    onPaintBegin: (com.rm.acidulous.model.GestureHold) -> Unit = {},
+    onPaint: (com.rm.acidulous.model.GestureHold, note: Int, ticks: Set<Int>, set: Boolean) -> Unit = { _, _, _, _ -> },
+    onPaintEnd: (com.rm.acidulous.model.GestureHold) -> Unit = {},
     /** The note of the voice picked, shared with the pads, lit in the gutter. */
     selectedNote: Int = -1,
     /** A tap on a row's name. */
@@ -264,6 +268,7 @@ fun DrumGrid(
                 val latestPaintBegin by rememberUpdatedState(onPaintBegin)
                 val latestPaint by rememberUpdatedState(onPaint)
                 val latestPaintEnd by rememberUpdatedState(onPaintEnd)
+                val paintHold = rememberGestureHold()
                 val latestRect by rememberUpdatedState<(Int, Int, Int) -> Unit>({ row, a, b ->
                     onPickHits(DrumEdit.inRectangle(clip.notes, voices.map { it.note }, rowIndex, row, firstTick, grid, a, b))
                 })
@@ -338,20 +343,20 @@ fun DrumGrid(
                                     val set = !latestHasHit(first)
                                     val painted = linkedSetOf(latestTick(first))
                                     var last = first
-                                    latestPaintBegin()
+                                    latestPaintBegin(paintHold)
                                     try {
-                                        latestPaint(voice.note, painted.toSet(), set)
+                                        latestPaint(paintHold, voice.note, painted.toSet(), set)
                                         horizontalDrag(slop.id) { change ->
                                             change.consume()
                                             val step = stepClamped(change.position.x, size.width, steps)
                                             if (step != last) {
                                                 for (s in DrumEdit.stepsBetween(last, step)) painted.add(latestTick(s))
                                                 last = step
-                                                latestPaint(voice.note, painted.toSet(), set)
+                                                latestPaint(paintHold, voice.note, painted.toSet(), set)
                                             }
                                         }
                                     } finally {
-                                        latestPaintEnd()
+                                        latestPaintEnd(paintHold)
                                     }
                                 }
                             }

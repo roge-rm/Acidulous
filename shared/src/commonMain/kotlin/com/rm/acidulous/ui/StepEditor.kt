@@ -52,9 +52,10 @@ fun StepEditor(
     /** Which bar to show; the Edit screen's header does the paging. */
     barIndex: Int,
     onSetStep: (tick: Int, note: Note?) -> Unit,          // null clears the step (one undo step)
-    onPitchGestureBegin: () -> Unit,
-    onPitchGesture: (tick: Int, note: Note) -> Unit,        // absolute from the gesture base
-    onPitchGestureEnd: () -> Unit,
+    // Each step has its own hold, so two steps can be dragged at once.
+    onPitchGestureBegin: (com.rm.acidulous.model.GestureHold) -> Unit,
+    onPitchGesture: (com.rm.acidulous.model.GestureHold, tick: Int, note: Note) -> Unit,        // absolute from the gesture base
+    onPitchGestureEnd: (com.rm.acidulous.model.GestureHold) -> Unit,
     /** Lock mode: a tap on a step's pitch selects the step for the knobs to lock. */
     lockMode: Boolean = false,
     /** How the running scale spells its notes; empty is chromatic. */
@@ -85,14 +86,15 @@ fun StepEditor(
                 val tick = bar * ticksPerBar + s * grid
                 val note = clip.notes.firstOrNull { it.tick == tick }
                 val active = s == activeStep
+                val hold = rememberGestureHold()
                 StepColumn(
                     index = s, note = note, defaultPitch = lastPitch, grid = grid, active = active, spelling = spelling,
                     onGate = { onSetStep(tick, if (note == null) Note(tick, (grid * 0.8f).toInt(), lastPitch, NoteDefaults.VELOCITY) else null) },
                     onAccent = { note?.let { n -> onSetStep(tick, n.copy(velocity = if (NoteDefaults.isAccent(n.velocity)) NoteDefaults.VELOCITY else NoteDefaults.ACCENT_ON)) } },
                     onSlide = { note?.let { n -> onSetStep(tick, n.copy(length = if (n.length > grid) (grid * 0.8f).toInt() else grid + grid / 2)) } },
-                    onPitchBegin = onPitchGestureBegin,
-                    onPitch = { pitch -> note?.let { n -> onPitchGesture(tick, n.copy(pitch = pitch.coerceIn(0, 127))) } },
-                    onPitchEnd = onPitchGestureEnd,
+                    onPitchBegin = { onPitchGestureBegin(hold) },
+                    onPitch = { pitch -> note?.let { n -> onPitchGesture(hold, tick, n.copy(pitch = pitch.coerceIn(0, 127))) } },
+                    onPitchEnd = { onPitchGestureEnd(hold) },
                     lockMode = lockMode, selected = tick in selectedTicks, locked = tick in lockedTicks,
                     onSelect = { onSelectStep(tick) },
                     modifier = Modifier.weight(1f),
@@ -161,8 +163,11 @@ private fun StepColumn(
                         val start = pitchState
                         cb.first()
                         val drag = RelativeDrag(start.toFloat(), DragMath.STEP_DP * density)
-                        dragAlong(down, { -it.y }) { delta, fine -> cb.second(drag.by(delta, fine).roundToInt()) }
-                        cb.third()
+                        try {
+                            dragAlong(down, { -it.y }) { delta, fine -> cb.second(drag.by(delta, fine).roundToInt()) }
+                        } finally {
+                            cb.third()
+                        }
                     }
                 },
             contentAlignment = Alignment.Center,

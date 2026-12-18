@@ -93,9 +93,13 @@ fun VerticalFader(
                 // Moves by how far the finger goes, so it doesn't jump to the touch.
                 val drag = RelativeDrag(current, size.height.toFloat())
                 active = true
-                dragAlong(down, { -it.y }) { delta, fine -> cb.second(drag.by(delta, fine).coerceIn(0f, 1f)) }
-                active = false
-                cb.third()
+                // Ends in finally, so a drag cut off (the fader leaving the screen) still closes its gesture.
+                try {
+                    dragAlong(down, { -it.y }) { delta, fine -> cb.second(drag.by(delta, fine).coerceIn(0f, 1f)) }
+                } finally {
+                    active = false
+                    cb.third()
+                }
             }
         },
     ) {
@@ -166,9 +170,12 @@ fun MiniSlider(
                 cb.first()
                 val drag = RelativeDrag(current, size.width.toFloat())
                 active = true
-                dragAlong(down, { it.x }) { delta, fine -> cb.second(drag.by(delta, fine).coerceIn(0f, 1f)) }
-                active = false
-                cb.third()
+                try {
+                    dragAlong(down, { it.x }) { delta, fine -> cb.second(drag.by(delta, fine).coerceIn(0f, 1f)) }
+                } finally {
+                    active = false
+                    cb.third()
+                }
             }
         },
     ) {

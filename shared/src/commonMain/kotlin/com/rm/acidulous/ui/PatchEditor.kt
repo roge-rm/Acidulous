@@ -422,20 +422,23 @@ fun PatchScreen(
                                 // finger travel turns it less the further in you zoom.
                                 val from = binding.value(name)
                                 var turning = false
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    val dy = (change.position.y - down.position.y) / (zoom * density)
-                                    if (!turning && abs(change.position.y - down.position.y) > viewConfiguration.touchSlop) {
-                                        turning = true
-                                        binding.start(name)
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        val dy = (change.position.y - down.position.y) / (zoom * density)
+                                        if (!turning && abs(change.position.y - down.position.y) > viewConfiguration.touchSlop) {
+                                            turning = true
+                                            binding.start(name)
+                                        }
+                                        if (turning) binding.change(name, (from - dy / KNOB_TRAVEL).coerceIn(0f, 1f))
+                                        change.consume()
+                                        if (!change.pressed) break
                                     }
-                                    if (turning) binding.change(name, (from - dy / KNOB_TRAVEL).coerceIn(0f, 1f))
-                                    change.consume()
-                                    if (!change.pressed) break
+                                } finally {
+                                    if (turning) binding.end(name)
                                 }
                                 if (turning) {
-                                    binding.end()
                                     lastKnobTap = null
                                 } else if (tap != null && tap.first == name && now - tap.second < DOUBLE_TAP_MS) {
                                     binding.reset(name)
@@ -449,23 +452,26 @@ fun PatchScreen(
                             val offset = start - Offset(node.x, node.y)
                             selection = Selection.Module(grabbed)
                             down.consume()
-                            editor.beginGesture(trackIndex)
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                val w = world(change.position) - offset
-                                editor.updateGesture { t ->
-                                    val p = NexusPatch.decode(t.machine.settings["nexus"])
-                                    t.withSetting("nexus", p.copy(modules = p.modules.map {
-                                        if (it.slot == grabbed) {
-                                            it.copy(x = (w.x / GRID).toInt() * GRID, y = (w.y / GRID).toInt() * GRID)
-                                        } else it
-                                    }).encode())
+                            val moving = editor.beginGesture(trackIndex)
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    val w = world(change.position) - offset
+                                    editor.updateGesture(moving) { t ->
+                                        val p = NexusPatch.decode(t.machine.settings["nexus"])
+                                        t.withSetting("nexus", p.copy(modules = p.modules.map {
+                                            if (it.slot == grabbed) {
+                                                it.copy(x = (w.x / GRID).toInt() * GRID, y = (w.y / GRID).toInt() * GRID)
+                                            } else it
+                                        }).encode())
+                                    }
+                                    change.consume()
+                                    if (!change.pressed) break
                                 }
-                                change.consume()
-                                if (!change.pressed) break
+                            } finally {
+                                editor.endGesture(moving)
                             }
-                            editor.endGesture()
                         } else {
                             // Empty canvas: pan, and pinch if a second finger lands.
                             selection = nearestCable(patchState, start)?.let { Selection.Cable(it) } ?: Selection.None

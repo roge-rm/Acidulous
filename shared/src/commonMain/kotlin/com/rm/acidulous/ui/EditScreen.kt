@@ -188,6 +188,10 @@ fun EditScreen(
     // The length and velocity the roll gives the next new note, for this
     // editor session.
     var lastNote by remember { mutableStateOf(LastNote()) }
+    // One per surface that drags, so a finger on each works at once.
+    val rollHold = rememberGestureHold()
+    val laneHold = rememberGestureHold()
+    val autoHold = rememberGestureHold()
     var scaleDialog by remember { mutableStateOf(false) }
     var generateDialog by remember { mutableStateOf(false) }
     var quantiseDialog by remember { mutableStateOf(false) }
@@ -837,13 +841,13 @@ fun EditScreen(
             pickedHits = gridPicked,
             onPickHits = { gridPicked = it },
             accentOn = accentOn,
-            onPaintBegin = { editor.beginGesture(trackIndex) },
-            onPaint = { note, ticks, set ->
-                editor.updateGestureClip(sceneId) { base ->
+            onPaintBegin = { hold -> hold.begin(editor, trackIndex) },
+            onPaint = { hold, note, ticks, set ->
+                hold.updateClip(sceneId) { base ->
                     base.copy(notes = DrumEdit.painted(base.notes, note, ticks, set, DrumEdit.newVelocity(accentOn)))
                 }
             },
-            onPaintEnd = { editor.endGesture() },
+            onPaintEnd = { hold -> hold.end() },
             selectedNote = (voices.minOfOrNull { it.note } ?: 0) + selectedPad,
             onVoice = { note -> preview(note); selectedPad = note - (voices.minOfOrNull { it.note } ?: 0) },
             modifier = Modifier.fillMaxWidth().weight(1f).then(lockEdge),
@@ -858,11 +862,11 @@ fun EditScreen(
                     c.copy(notes = (if (note != null) others + note else others).sortedBy { it.tick })
                 }
             },
-            onPitchGestureBegin = { editor.beginGesture(trackIndex) },
-            onPitchGesture = { tick, note ->
-                editor.updateGestureClip(sceneId) { base -> base.copy(notes = base.notes.map { if (it.tick == tick) note else it }) }
+            onPitchGestureBegin = { hold -> hold.begin(editor, trackIndex) },
+            onPitchGesture = { hold, tick, note ->
+                hold.updateClip(sceneId) { base -> base.copy(notes = base.notes.map { if (it.tick == tick) note else it }) }
             },
-            onPitchGestureEnd = { editor.endGesture() },
+            onPitchGestureEnd = { hold -> hold.end() },
             lockMode = lockMode,
             spelling = Scales.spellingFor(song, track),
             selectedTicks = lockTicks,
@@ -945,11 +949,11 @@ fun EditScreen(
                 }
             },
             onZoomEnd = { snapToBars() },
-            onGestureBegin = { editor.beginGesture(trackIndex) },
+            onGestureBegin = { rollHold.begin(editor, trackIndex) },
             drawLength = lastNote.lengthOr(clip.grid),
             onMove = { indices, dTick, dPitch ->
                 clip.notes.getOrNull(indices.minOrNull() ?: -1)?.let { lastNote = LastNote(it.length, it.velocity) }
-                editor.updateGestureClip(sceneId) { base ->
+                rollHold.updateClip(sceneId) { base ->
                     base.copy(notes = base.notes.mapIndexed { i, n ->
                         if (i in indices) n.copy(
                             tick = (n.tick + dTick).coerceIn(0, clipLen - 1),
@@ -964,16 +968,16 @@ fun EditScreen(
             onResize = { index, newLength ->
                 lastNote = lastNote.withLength(newLength)
                 clip.notes.getOrNull(index)?.let { lastNote = lastNote.withVelocity(it.velocity) }
-                editor.updateGestureClip(sceneId) { base ->
+                rollHold.updateClip(sceneId) { base ->
                     base.copy(notes = base.notes.mapIndexed { i, n -> if (i == index) n.copy(length = newLength) else n })
                 }
             },
             onDraw = { tick, pitch, length ->
                 val len = length.coerceAtMost((clipLen - tick).coerceAtLeast(1))
-                editor.updateGestureClip(sceneId) { base -> base.copy(notes = base.notes + Note(tick, len, pitch, lastNote.velocityOr())) }
+                rollHold.updateClip(sceneId) { base -> base.copy(notes = base.notes + Note(tick, len, pitch, lastNote.velocityOr())) }
                 lastNote = lastNote.withLength(len)
             },
-            onGestureEnd = { editor.endGesture() },
+            onGestureEnd = { rollHold.end() },
             // The slot the rows are shared over, see RowTarget. Measured here
             // because this is where the count is worked out.
             modifier = Modifier.fillMaxWidth().weight(1f)
@@ -1001,13 +1005,13 @@ fun EditScreen(
                 voices.firstOrNull { it.note == p }?.short
                     ?: noteName(p, Scales.spellingFor(song, track))
             },
-            onGestureBegin = { editor.beginGesture(trackIndex) },
+            onGestureBegin = { laneHold.begin(editor, trackIndex) },
             // Absolute, not relative: the gesture is applied to the base the
             // editor captured, so sweeping back over a note settles on the last
             // value instead of adding up.
             onSet = { values ->
                 if (noteProp == NoteProp.Velocity) values.values.lastOrNull()?.let { lastNote = lastNote.withVelocity((it * 127f).roundToInt()) }
-                editor.updateGestureClip(sceneId) { base ->
+                laneHold.updateClip(sceneId) { base ->
                     val notes = base.notes.toMutableList()
                     for ((i, v) in values) {
                         val n = notes.getOrNull(i) ?: continue
@@ -1032,7 +1036,7 @@ fun EditScreen(
                     base.copy(notes = notes)
                 }
             },
-            onGestureEnd = { editor.endGesture() },
+            onGestureEnd = { laneHold.end() },
             selection = if (steps) emptySet() else selection,
             collapsed = noteFolded,
             onToggleCollapse = {
@@ -1063,9 +1067,9 @@ fun EditScreen(
             shortOf = { com.rm.acidulous.model.laneShortLabel(track, it, laneWord) },
             selected = laneKey,
             onSelect = { laneKey = it },
-            onGestureBegin = { editor.beginGesture(trackIndex) },
+            onGestureBegin = { autoHold.begin(editor, trackIndex) },
             onDraw = { key, points ->
-                editor.updateGestureClip(sceneId) { base ->
+                autoHold.updateClip(sceneId) { base ->
                     // A pedal is up or down, so drawing snaps to one or the
                     // other, and only where it changes; a piano's pedal can
                     // be drawn part of the way down.
@@ -1077,7 +1081,7 @@ fun EditScreen(
                     base.copy(automation = base.automation + (key to lane))
                 }
             },
-            onGestureEnd = { editor.endGesture() },
+            onGestureEnd = { autoHold.end() },
             onClear = { key -> editor.editClip(trackIndex, sceneId) { c -> c.copy(automation = c.automation - key) } },
             collapsed = autoFolded,
             onToggleCollapse = {

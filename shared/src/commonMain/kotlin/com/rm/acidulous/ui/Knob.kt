@@ -190,8 +190,12 @@ fun Knob(
                     }
                     cb.first()
                     val drag = RelativeDrag(startValue, DragMath.KNOB_RANGE_DP * density)
-                    dragAlong(down, { -it.y }) { delta, fine -> cb.second(drag.by(delta, fine).coerceIn(0f, 1f)) }
-                    cb.third()
+                    // Ends in finally, so a turn cut off still closes its gesture.
+                    try {
+                        dragAlong(down, { -it.y }) { delta, fine -> cb.second(drag.by(delta, fine).coerceIn(0f, 1f)) }
+                    } finally {
+                        cb.third()
+                    }
                 }
             }
             .drawBehind {

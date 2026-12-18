@@ -293,17 +293,18 @@ private fun PadPageIn(song: Song, editor: SongEditor, track: Int, state: Perform
                     }
                 }
                 Caption(stringResource(Res.string.perform_feedback), Modifier.silent())
+                val feedbackHold = rememberGestureHold()
                 MiniSlider(
                     settings.feedback / 0.9f, Modifier.fillMaxWidth().height(if (fill) LocalChipH.current else 20.dp),
                     name = stringResource(Res.string.perform_feedback),
-                    onStart = { target?.beginSongGesture() },
+                    onStart = { target?.let { feedbackHold.beginSong(it) } },
                     onChange = { v ->
                         NativeEngine.setParam(out.rack, "perform", "feedback", v, record = false)
-                        target?.updateSongGesture { s ->
+                        feedbackHold.updateSong { s ->
                             s.copy(master = s.master.copy(perform = s.master.perform.copy(feedback = v * 0.9f)))
                         }
                     },
-                    onEnd = { target?.endSongGesture() },
+                    onEnd = { feedbackHold.end() },
                     onReset = {
                         val was = PerformSettings().feedback
                         NativeEngine.setParam(out.rack, "perform", "feedback", was / 0.9f, record = false)

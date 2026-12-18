@@ -494,7 +494,7 @@ private fun SlotFace(
                         // -7..7, so +2 showed "-5".
                         display = panelWords(labels)[(b.value(p.name) * (labels.size - 1))
                             .roundToInt().coerceIn(0, labels.size - 1)],
-                        onStart = { b.start(p.name) }, onChange = { v -> b.change(p.name, v) }, onEnd = { b.end() },
+                        onStart = { b.start(p.name) }, onChange = { v -> b.change(p.name, v) }, onEnd = { b.end(p.name) },
                         onReset = { b.reset(p.name) },
                         steps = labels.size,
                     )
@@ -1105,9 +1105,11 @@ internal fun SongSlotFace(
     type: String,
     info: List<ParamInfo>,
     value: (String) -> Float,
-    start: () -> Unit,
-    change: (String, Float) -> Unit,
-    end: () -> Unit,
+    /** Opens a gesture under a key, a control's name, so two controls can move at once. */
+    start: (String) -> Unit,
+    /** (key, name, value): moves [name] in the gesture opened under key. */
+    change: (String, String, Float) -> Unit,
+    end: (String) -> Unit,
     /** A tap on a switch: one song edit, no gesture. */
     set: (String, Float) -> Unit,
     /** The song's tracks for the slot's mod card, or null for no card. */
@@ -1132,13 +1134,13 @@ internal fun SongSlotFace(
                 fun at(i: Int) = if (n > 1) i.toFloat() / (n - 1) else 0f
                 CountKnob(
                     shortLabel, idx, 0 until n, labels[idx], accent, choices = labels,
-                    onStart = start, onEnd = end, pick = { i -> set(p.name, at(i)) },
-                ) { i -> change(p.name, at(i)) }
+                    onStart = { start(p.name) }, onEnd = { end(p.name) }, pick = { i -> set(p.name, at(i)) },
+                ) { i -> change(p.name, p.name, at(i)) }
             }
             else -> Knob(
                 label = shortLabel, value = v, accent = accent, modifier = panelKnobWidth(),
                 display = slotDisplay(type, p, v, value),
-                onStart = start, onChange = { nv -> change(p.name, nv) }, onEnd = end,
+                onStart = { start(p.name) }, onChange = { nv -> change(p.name, p.name, nv) }, onEnd = { end(p.name) },
             )
         }
     }
@@ -1158,7 +1160,7 @@ internal fun SongSlotFace(
                 }
             }
         }
-        if (modTracks != null) ModCard(type, modTracks, ModAccess(value, { start() }, change, end, set))
+        if (modTracks != null) ModCard(type, modTracks, ModAccess(value, start, change, end, set))
     }
     if (LocalPanelGrid.current) GridCards { cards(4) } else BusyCards(type, cards)
 }
@@ -1464,6 +1466,7 @@ private fun SongSlotCell(
     withParam: (com.rm.acidulous.model.Song, Int, String, Float) -> com.rm.acidulous.model.Song,
     withBypass: (com.rm.acidulous.model.Song, Int, Boolean) -> com.rm.acidulous.model.Song,
 ) {
+    val holds = rememberGestureHolds()
     val deck = songDeck()
     val fx = at(song, slot)
     val types = remember { NativeEngine.effectTypes }
@@ -1502,12 +1505,12 @@ private fun SongSlotCell(
             SongSlotFace(
                 fx.type, info,
                 value = { n -> fx.params[n] ?: (info + modInfo).firstOrNull { it.name == n }?.defaultNormalized ?: 0f },
-                start = { editor.beginSongGesture() },
-                change = { n, nv ->
+                start = { k -> holds[k].beginSong(editor) },
+                change = { k, n, nv ->
                     NativeEngine.setParam(deck.base, unitOf(slot), n, nv, record = false)
-                    editor.updateSongGesture { s -> withParam(s, slot, n, nv) }
+                    holds[k].updateSong { s -> withParam(s, slot, n, nv) }
                 },
-                end = { editor.endSongGesture() },
+                end = { k -> holds[k].end() },
                 set = { n, nv ->
                     NativeEngine.setParam(deck.base, unitOf(slot), n, nv, record = false)
                     editor.editSong { s -> withParam(s, slot, n, nv) }

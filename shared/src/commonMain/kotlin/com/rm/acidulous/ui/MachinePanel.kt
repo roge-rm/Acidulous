@@ -308,7 +308,13 @@ class ParamBinding(
     val info: List<ParamInfo>,
     private val editor: SongEditor,
     private val values: androidx.compose.runtime.MutableState<Map<String, Float>>,
-    private val dragging: androidx.compose.runtime.MutableState<String?>,
+    /** The controls being dragged now as (the gesture's key, the control), latest last. */
+    private val dragging: androidx.compose.runtime.MutableState<List<Pair<String, String>>>,
+    /**
+     * Each control's own gesture, so two can be turned at once. Kept outside
+     * the binding, so a drag carries on if the binding is made again under it.
+     */
+    private val holds: com.rm.acidulous.model.GestureHolds,
     /**
      * Every control's value when this panel opened, or null until the first
      * poll has returned. See [resetAll].
@@ -339,7 +345,7 @@ class ParamBinding(
      * returns whether it did. A parameter with an automation curve refuses,
      * since the two would fight, and its knob stays put.
      */
-    private fun lock(name: String, v: Float?, gesture: Boolean): Boolean {
+    private fun lock(name: String, v: Float?, gesture: Boolean, under: String = name): Boolean {
         if (!LockEdit.on(trackIndex)) return false
         val key = com.rm.acidulous.model.laneKey(unit, name)
         if (com.rm.acidulous.model.Locks.isDrawn(LockEdit.lanes[key])) return true
@@ -353,20 +359,28 @@ class ParamBinding(
                 else com.rm.acidulous.model.Locks.set(was, spans, v, ticks),
             )
         }
-        if (gesture) editor.updateGestureClip(LockEdit.sceneId, f = f) else editor.editClip(trackIndex, LockEdit.sceneId, f = f)
+        if (gesture) holds[under].updateClip(LockEdit.sceneId, f = f) else editor.editClip(trackIndex, LockEdit.sceneId, f = f)
         return true
     }
     fun display(name: String): String = info.firstOrNull { it.name == name }?.format(value(name)) ?: ""
     fun infoOf(name: String): ParamInfo? = info.firstOrNull { it.name == name }
 
-    fun start(name: String) { dragging.value = name; editor.beginGesture(trackIndex) }
-    fun change(name: String, v: Float) {
-        if (lock(name, v, gesture = true)) return
+    fun start(name: String) {
+        dragging.value = dragging.value.filter { it.first != name } + (name to name)
+        holds[name].begin(editor, trackIndex)
+    }
+    /** [under] is the control the gesture was started for, when one drag moves several (the mod steps). */
+    fun change(name: String, v: Float, under: String = name) {
+        if (under != name && (under to name) !in dragging.value) dragging.value = dragging.value + (under to name)
+        if (lock(name, v, gesture = true, under)) return
         values.value = values.value + (name to v)
         NativeEngine.setParam(rack, unit, name, v, record = true)
-        editor.updateGesture { t -> apply(t, name, v) }
+        holds[under].update { t -> apply(t, name, v) }
     }
-    fun end() { dragging.value = null; editor.endGesture() }
+    fun end(name: String) {
+        dragging.value = dragging.value.filter { it.first != name }
+        holds[name].end()
+    }
 
     /** A tap on a stepped control: one undo step, no gesture. */
     fun set(name: String, v: Float) {
@@ -434,7 +448,8 @@ class ParamBinding(
         return was != value(name)
     }
 
-    val draggingName: String? get() = dragging.value
+    /** The control dragged last of those being dragged now, for the tip. */
+    val draggingName: String? get() = dragging.value.lastOrNull()?.second
 }
 
 @Composable
@@ -453,20 +468,21 @@ fun rememberParamBinding(
             p.name to (NativeEngine.paramNormalized(deck.rack(trackIndex), unit, p.name).takeIf { it >= 0f } ?: p.defaultNormalized)
         })
     }
-    val dragging = remember { mutableStateOf<String?>(null) }
+    val dragging = remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    val holds = rememberGestureHolds()
     /**
      * Every value when this panel opened, for Cancel to go back to. Keyed
      * on the binding so reopening a panel takes a fresh reading.
      */
     val opened = remember(deck, editor, trackIndex, type, unit) { mutableStateOf<Map<String, Float>?>(values.value) }
     val binding = remember(deck, editor, trackIndex, type, unit) {
-        ParamBinding(trackIndex, info, editor, values, dragging, opened, unit, apply, deck)
+        ParamBinding(trackIndex, info, editor, values, dragging, holds, opened, unit, apply, deck)
     }
     LaunchedEffect(deck, editor, trackIndex, type, unit) {
         while (true) {
-            val d = dragging.value
+            val d = dragging.value.mapTo(HashSet()) { it.second }
             values.value = info.associate { p ->
-                p.name to (if (p.name == d) values.value[p.name] ?: p.defaultNormalized
+                p.name to (if (p.name in d) values.value[p.name] ?: p.defaultNormalized
                 else NativeEngine.paramNormalized(deck.rack(trackIndex), unit, p.name).takeIf { it >= 0f } ?: values.value[p.name] ?: p.defaultNormalized)
             }
             if (opened.value == null) opened.value = values.value
@@ -903,7 +919,7 @@ internal fun PanelKnob(b: ParamBinding, name: String, label: String = name, acce
         automated = key in AutomationMarks.lanes && key !in AutomationMarks.locks,
         locked = key in AutomationMarks.locks,
         modifier = Modifier.mappable(MapTargets.param(b.trackIndex, b.unit, name)).then(panelKnobWidth()),
-        onStart = { b.start(name) }, onChange = { v -> b.change(name, if (db != null) db.fromDial(v) else v) }, onEnd = { b.end() },
+        onStart = { b.start(name) }, onChange = { v -> b.change(name, if (db != null) db.fromDial(v) else v) }, onEnd = { b.end(name) },
         onReset = { b.reset(name) },
     )
 }
@@ -1542,7 +1558,7 @@ internal fun PanelStepKnob(b: ParamBinding, name: String, labels: List<String>, 
         display = panelWords(labels).getOrElse(info.map(b.value(name)).toInt().coerceIn(0, labels.size - 1)) { "" },
         steps = labels.size,
         modifier = Modifier.mappable(MapTargets.param(b.trackIndex, b.unit, name)).then(panelKnobWidth()),
-        onStart = { b.start(name) }, onChange = { v -> b.change(name, v) }, onEnd = { b.end() },
+        onStart = { b.start(name) }, onChange = { v -> b.change(name, v) }, onEnd = { b.end(name) },
         onReset = { b.reset(name) },
     )
 }
@@ -2611,7 +2627,7 @@ private fun Drawbars(b: ParamBinding, prefix: String, names: List<String>, colou
                     accent = colours[i % colours.size],
                     onStart = { b.start(name) },
                     onChange = { v -> b.change(name, v) },
-                    onEnd = { b.end() },
+                    onEnd = { b.end(name) },
                     onReset = { b.reset(name) },
                 )
                 Text("%d".format((b.value(name) * 8f).roundToInt()), color = PanelAmber, fontSize = 8.sp,
@@ -6373,7 +6389,7 @@ private fun PanelVowelKnob(b: ParamBinding, name: String, label: String = name) 
         automated = key in AutomationMarks.lanes && key !in AutomationMarks.locks,
         locked = key in AutomationMarks.locks,
         modifier = Modifier.mappable(MapTargets.param(b.trackIndex, b.unit, name)).then(panelKnobWidth()),
-        onStart = { b.start(name) }, onChange = { v -> b.change(name, v) }, onEnd = { b.end() },
+        onStart = { b.start(name) }, onChange = { v -> b.change(name, v) }, onEnd = { b.end(name) },
         onReset = { b.reset(name) },
     )
 }

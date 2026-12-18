@@ -38,16 +38,20 @@ import kotlin.math.roundToInt
  */
 internal class ModAccess(
     val value: (String) -> Float,
+    /** Opens a gesture under a key, usually the control's name; its changes and end give the same key. */
     val start: (String) -> Unit,
-    val change: (String, Float) -> Unit,
-    val end: () -> Unit,
+    /** (key, name, value): moves [name] in the gesture opened under key. */
+    val changeUnder: (String, String, Float) -> Unit,
+    val end: (String) -> Unit,
     val set: (String, Float) -> Unit,
     /** A control's address for MIDI mapping, or null where the slot can't be mapped. */
     val mapTarget: (String) -> String? = { null },
-)
+) {
+    fun change(name: String, v: Float) = changeUnder(name, name, v)
+}
 
 internal fun ParamBinding.modAccess() =
-    ModAccess(::value, ::start, ::change, { end() }, ::set, { MapTargets.param(trackIndex, unit, it) })
+    ModAccess(::value, ::start, { k, n, v -> change(n, v, under = k) }, ::end, ::set, { MapTargets.param(trackIndex, unit, it) })
 
 /** [name]'s control, mappable when the slot is. */
 @Composable
@@ -107,7 +111,7 @@ internal fun ModCard(type: String, trackNames: List<String>, a: ModAccess) {
             Box(Modifier.mapped(a, name)) {
                 CountKnob(
                     stringResource(Res.string.slot_mod_target, j), pos, targets.indices, labels[pos], Acid.colors.accent,
-                    choices = labels, onStart = { a.start(name) }, onEnd = a.end,
+                    choices = labels, onStart = { a.start(name) }, onEnd = { a.end(name) },
                     pick = { i -> a.set(name, InsertMod.targetValue(targets[i])) },
                 ) { i -> a.change(name, InsertMod.targetValue(targets[i])) }
             }
@@ -117,7 +121,7 @@ internal fun ModCard(type: String, trackNames: List<String>, a: ModAccess) {
                 label = stringResource(Res.string.slot_mod_depth, j), value = d,
                 display = "%+d%%".format(((d * 2f - 1f) * 100f).roundToInt()),
                 modifier = Modifier.mapped(a, depth).then(panelKnobWidth()), accent = Acid.colors.accent,
-                onStart = { a.start(depth) }, onChange = { v -> a.change(depth, v) }, onEnd = a.end,
+                onStart = { a.start(depth) }, onChange = { v -> a.change(depth, v) }, onEnd = { a.end(depth) },
                 // Centre, no modulation either way.
                 onReset = { a.set(depth, modInfo.firstOrNull { it.name == depth }?.defaultNormalized ?: 0.5f) },
             )
@@ -134,7 +138,7 @@ private fun Choice(a: ModAccess, name: String, label: String, labels: List<Strin
     Box(Modifier.mapped(a, name)) {
         CountKnob(
             panelWord(label), idx, 0 until n, labels[idx], choices = labels,
-            onStart = { a.start(name) }, onEnd = a.end, pick = { i -> a.set(name, at(i)) },
+            onStart = { a.start(name) }, onEnd = { a.end(name) }, pick = { i -> a.set(name, at(i)) },
         ) { i -> a.change(name, at(i)) }
     }
 }
@@ -145,10 +149,12 @@ private fun Continuous(a: ModAccess, name: String, label: String) {
     val v = a.value(name)
     Knob(
         label = label, value = v, display = info.format(v), modifier = Modifier.mapped(a, name).then(panelKnobWidth()),
-        onStart = { a.start(name) }, onChange = { nv -> a.change(name, nv) }, onEnd = a.end,
+        onStart = { a.start(name) }, onChange = { nv -> a.change(name, nv) }, onEnd = { a.end(name) },
         onReset = { a.set(name, info.defaultNormalized) },
     )
 }
+
+private const val STEPS_KEY = "steps"
 
 /** The step pattern: a bar per step, set by tapping or dragging across. */
 @Composable
@@ -172,13 +178,14 @@ private fun StepBars(a: ModAccess, length: Int) {
                 }
                 .pointerInput(Unit) {
                     detectDragGestures(
-                        onDragStart = { access.start(InsertMod.step(0)) },
-                        onDragEnd = { access.end() },
-                        onDragCancel = { access.end() },
+                        // One gesture for the whole drag across the bars.
+                        onDragStart = { access.start(STEPS_KEY) },
+                        onDragEnd = { access.end(STEPS_KEY) },
+                        onDragCancel = { access.end(STEPS_KEY) },
                     ) { change, _ ->
                         val p = change.position
                         val i = (p.x / size.width * count).toInt().coerceIn(0, count - 1)
-                        access.change(InsertMod.step(i), (1f - p.y / size.height).coerceIn(0f, 1f))
+                        access.changeUnder(STEPS_KEY, InsertMod.step(i), (1f - p.y / size.height).coerceIn(0f, 1f))
                     }
                 },
         ) {

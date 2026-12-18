@@ -36,10 +36,10 @@ class SongEditorTest {
     fun gestureCoalescesIntoOneUndoStepAndPushesOnlyAtTheEnd() {
         val s = Spy()
         val before = s.editor.song.tracks[0]
-        s.editor.beginGesture(0)
-        s.editor.updateGestureClip(verse) { c -> c.copy(notes = c.notes.map { it.copy(tick = it.tick + 60) }) }
-        s.editor.updateGestureClip(verse) { c -> c.copy(notes = c.notes.map { it.copy(tick = it.tick + 120) }) }
-        s.editor.endGesture()
+        val g = s.editor.beginGesture(0)
+        s.editor.updateGestureClip(g, verse) { c -> c.copy(notes = c.notes.map { it.copy(tick = it.tick + 60) }) }
+        s.editor.updateGestureClip(g, verse) { c -> c.copy(notes = c.notes.map { it.copy(tick = it.tick + 120) }) }
+        s.editor.endGesture(g)
 
         // the second update replaced the first rather than adding to it
         assertEquals(120, s.editor.song.tracks[0].clips[verse]!!.notes[0].tick)
@@ -54,9 +54,9 @@ class SongEditorTest {
     fun cancelledGestureRestoresTheBaseWithoutAnUndoStep() {
         val s = Spy()
         val before = s.editor.song.tracks[0]
-        s.editor.beginGesture(0)
-        s.editor.updateGestureClip(verse) { it.copy(bars = 4) }
-        s.editor.cancelGesture()
+        val g = s.editor.beginGesture(0)
+        s.editor.updateGestureClip(g, verse) { it.copy(bars = 4) }
+        s.editor.cancelGesture(g)
         assertSame(before, s.editor.song.tracks[0])
         assertFalse(s.editor.canUndo(0))
     }
@@ -171,5 +171,214 @@ class SongEditorTest {
         s.editor.editClipQuietly(0, verse) { it.copy(frozen = null) }
         s.editor.redoSong()
         assertEquals(null, frozenNow(s))
+    }
+
+    // --- Several gestures at once (one per finger) ----------------------------------
+
+    private fun volume(e: SongEditor, i: Int) = e.song.tracks[i].mixer.volume
+    private fun pan(e: SongEditor, i: Int) = e.song.tracks[i].mixer.pan
+    private fun setVolume(v: Float): (Track) -> Track = { t -> t.copy(mixer = t.mixer.copy(volume = v)) }
+    private fun setPan(v: Float): (Track) -> Track = { t -> t.copy(mixer = t.mixer.copy(pan = v)) }
+
+    @Test
+    fun twoTracksAtOnce() {
+        val e = Spy().editor
+        val a = e.beginGesture(0)
+        val b = e.beginGesture(1)
+        e.updateGesture(a, f = setVolume(0.3f))
+        e.updateGesture(b, f = setVolume(0.9f))
+        e.updateGesture(a, f = setVolume(0.4f))
+        assertEquals(0.4f, volume(e, 0))
+        assertEquals(0.9f, volume(e, 1))
+        e.endGesture(a)
+        assertTrue(e.canUndo(0))
+        e.updateGesture(b, f = setVolume(0.8f))
+        assertEquals(0.4f, volume(e, 0))
+        e.endGesture(b)
+        assertEquals(0.8f, volume(e, 1))
+        assertTrue(e.canUndo(1))
+    }
+
+    @Test
+    fun twoControlsOnOneTrackKeepBothChanges() {
+        for (aEndsFirst in listOf(true, false)) {
+            val e = Spy().editor
+            val before = e.song.tracks[0]
+            val a = e.beginGesture(0)
+            val b = e.beginGesture(0)
+            e.updateGesture(a, f = setVolume(0.3f))
+            e.updateGesture(b, f = setPan(-0.5f))
+            e.updateGesture(a, f = setVolume(0.2f))
+            assertEquals(0.2f, volume(e, 0))
+            assertEquals(-0.5f, pan(e, 0))
+            e.endGesture(if (aEndsFirst) a else b)
+            assertFalse(e.canUndo(0))
+            e.updateGesture(if (aEndsFirst) b else a, f = if (aEndsFirst) setPan(-0.6f) else setVolume(0.1f))
+            e.endGesture(if (aEndsFirst) b else a)
+            assertEquals(if (aEndsFirst) 0.2f else 0.1f, volume(e, 0))
+            assertEquals(if (aEndsFirst) -0.6f else -0.5f, pan(e, 0))
+            // One undo step for the whole overlap.
+            e.undo(0)
+            assertSame(before, e.song.tracks[0])
+            assertFalse(e.canUndo(0))
+        }
+    }
+
+    @Test
+    fun aRelativeClipEditAlongsideAFader() {
+        val e = Spy().editor
+        val ticks = e.song.tracks[0].clips[verse]!!.notes.map { it.tick }
+        val fader = e.beginGesture(0)
+        val move = e.beginGesture(0)
+        e.updateGesture(fader, f = setVolume(0.3f))
+        e.updateGestureClip(move, verse) { c -> c.copy(notes = c.notes.map { it.copy(tick = it.tick + 60) }) }
+        e.updateGesture(fader, f = setVolume(0.4f))
+        e.updateGestureClip(move, verse) { c -> c.copy(notes = c.notes.map { it.copy(tick = it.tick + 120) }) }
+        e.updateGesture(fader, f = setVolume(0.5f))
+        e.endGesture(move)
+        e.endGesture(fader)
+        assertEquals(ticks.map { it + 120 }, e.song.tracks[0].clips[verse]!!.notes.map { it.tick })
+        assertEquals(0.5f, volume(e, 0))
+    }
+
+    @Test
+    fun cancellingOneKeepsTheOther() {
+        val e = Spy().editor
+        val before = e.song.tracks[0]
+        val a = e.beginGesture(0)
+        val b = e.beginGesture(0)
+        e.updateGesture(a, f = setVolume(0.3f))
+        e.updateGesture(b, f = setPan(-0.5f))
+        e.cancelGesture(b)
+        assertEquals(0.3f, volume(e, 0))
+        assertEquals(before.mixer.pan, pan(e, 0))
+        e.endGesture(a)
+        e.undo(0)
+        assertSame(before, e.song.tracks[0])
+
+        // Cancelling the last one open, after the other ended, keeps the ended one's change.
+        val c = e.beginGesture(0)
+        val d = e.beginGesture(0)
+        e.updateGesture(c, f = setVolume(0.7f))
+        e.updateGesture(d, f = setPan(0.5f))
+        e.endGesture(c)
+        e.cancelGesture(d)
+        assertEquals(0.7f, volume(e, 0))
+        assertEquals(before.mixer.pan, pan(e, 0))
+        assertTrue(e.canUndo(0))
+    }
+
+    @Test
+    fun aTapDuringADragIsKept() {
+        val e = Spy().editor
+        val before = e.song.tracks[0]
+        val g = e.beginGesture(0)
+        e.updateGesture(g, f = setVolume(0.3f))
+        e.edit(0) { t -> t.copy(mixer = t.mixer.copy(mute = !t.mixer.mute)) }
+        e.updateGesture(g, f = setVolume(0.4f))
+        assertTrue(e.song.tracks[0].mixer.mute)
+        e.endGesture(g)
+        assertEquals(0.4f, volume(e, 0))
+        e.undo(0)
+        assertTrue(e.song.tracks[0].mixer.mute)
+        assertEquals(before.mixer.volume, volume(e, 0))
+        e.undo(0)
+        assertSame(before, e.song.tracks[0])
+    }
+
+    @Test
+    fun songGesturesCompose() {
+        val e = Spy().editor
+        val before = e.song
+        val a = e.beginSongGesture()
+        val b = e.beginSongGesture()
+        e.updateSongGesture(a) { s -> s.copy(master = s.master.copy(volume = 0.3f)) }
+        e.updateSongGesture(b) { s -> s.copy(tempo = 140f) }
+        e.updateSongGesture(a) { s -> s.copy(master = s.master.copy(volume = 0.2f)) }
+        e.endSongGesture(b)
+        assertFalse(e.canUndoSong())
+        e.endSongGesture(a)
+        assertEquals(0.2f, e.song.master.volume)
+        assertEquals(140f, e.song.tempo)
+        e.undoSong()
+        assertSame(before, e.song)
+        assertFalse(e.canUndoSong())
+    }
+
+    @Test
+    fun aSongGestureKeepsTrackDragsMadeAlongsideIt() {
+        val e = Spy().editor
+        val master = e.beginSongGesture()
+        val fader = e.beginGesture(1)
+        e.updateGesture(fader, f = setVolume(0.9f))
+        e.updateSongGesture(master) { s -> s.copy(master = s.master.copy(volume = 0.3f)) }
+        assertEquals(0.9f, volume(e, 1))
+        e.endGesture(fader)
+        e.updateSongGesture(master) { s -> s.copy(master = s.master.copy(volume = 0.2f)) }
+        e.endSongGesture(master)
+        assertEquals(0.9f, volume(e, 1))
+        assertEquals(0.2f, e.song.master.volume)
+        // The song's undo takes back the master only; the fader has its own.
+        e.undoSong()
+        assertEquals(0.9f, volume(e, 1))
+        e.undo(1)
+        assertEquals(0.6f, volume(e, 1))
+    }
+
+    @Test
+    fun holdsEndWhatTheyStillHeld() {
+        val e = Spy().editor
+        val h = GestureHold()
+        h.begin(e, 0)
+        h.update(f = setVolume(0.3f))
+        // Begun again without an end, as if the drag had been cut off.
+        h.begin(e, 0)
+        h.update(f = setPan(0.5f))
+        h.end()
+        assertEquals(0.3f, volume(e, 0))
+        assertEquals(0.5f, pan(e, 0))
+        // Nothing is left open, so undo isn't held back.
+        e.undo(0)
+        assertEquals(0f, pan(e, 0))
+    }
+
+    @Test
+    fun aSongEditOnADraggedTrackIsKept() {
+        val e = Spy().editor
+        val before = e.song.tracks[1]
+        val g = e.beginGesture(1)
+        e.updateGesture(g, f = setVolume(0.9f))
+        e.editSongClip(1, verse) { it.copy(mute = true) }
+        assertTrue(e.song.tracks[1].clips[verse]!!.mute)
+        assertEquals(0.9f, volume(e, 1))
+        e.updateGesture(g, f = setVolume(0.8f))
+        assertTrue(e.song.tracks[1].clips[verse]!!.mute)
+        // Song undo waits for the drag.
+        e.undoSong()
+        assertTrue(e.song.tracks[1].clips[verse]!!.mute)
+        e.endGesture(g)
+        // The drag's undo step has the song edit under it.
+        e.undo(1)
+        assertTrue(e.song.tracks[1].clips[verse]!!.mute)
+        assertEquals(before.mixer.volume, volume(e, 1))
+        e.undoSong()
+        assertFalse(e.song.tracks[1].clips[verse]!!.mute)
+    }
+
+    @Test
+    fun aSongEditUnderASongGestureWithNoUpdateAfter() {
+        val e = Spy().editor
+        val before = e.song
+        val g = e.beginSongGesture()
+        e.updateSongGesture(g) { s -> s.copy(master = s.master.copy(volume = 0.3f)) }
+        e.editSongClip(0, verse) { it.copy(mute = true) }
+        e.endSongGesture(g)
+        assertEquals(0.3f, e.song.master.volume)
+        assertTrue(e.song.tracks[0].clips[verse]!!.mute)
+        e.undoSong()
+        assertEquals(before.master.volume, e.song.master.volume)
+        assertTrue(e.song.tracks[0].clips[verse]!!.mute)
+        e.undoSong()
+        assertFalse(e.song.tracks[0].clips[verse]!!.mute)
     }
 }

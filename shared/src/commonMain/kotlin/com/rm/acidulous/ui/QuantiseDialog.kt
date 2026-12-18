@@ -93,10 +93,11 @@ fun QuantiseDialog(
     }
     var grooveAt by remember { mutableStateOf(m.groove?.let { g -> grooves.indexOfFirst { it.first == g.first && it.second == g.second } + 1 } ?: 0) }
 
+    val hold = remember { com.rm.acidulous.model.GestureHold() }
     DisposableEffect(Unit) {
-        editor.beginGesture(trackIndex)
+        hold.begin(editor, trackIndex)
         // Closing any other way than OK (back, a tap outside) cancels.
-        onDispose { editor.cancelGesture() }
+        onDispose { hold.cancel() }
     }
 
     fun apply() {
@@ -108,7 +109,7 @@ fun QuantiseDialog(
         m.groove = grooves.getOrNull(grooveAt - 1)?.let { it.first to it.second }
         var notes = m.applyTo(song, base, clipTicks, which)
         seed?.let { notes = Quantise.humanise(notes, which, m.human, it, clipTicks) }
-        editor.updateGestureClip(sceneId, pushNow = true) { it.copy(notes = notes.sortedBy { n -> n.tick }) }
+        hold.updateClip(sceneId, pushNow = true) { it.copy(notes = notes.sortedBy { n -> n.tick }) }
     }
     // Apply the last settings as soon as it opens.
     LaunchedEffect(Unit) { apply() }
@@ -119,7 +120,7 @@ fun QuantiseDialog(
         dismissLabel = stringResource(Res.string.cancel),
         confirmLabel = stringResource(Res.string.ok),
         onConfirm = {
-            editor.endGesture()
+            hold.end()
             onDismiss()
         },
         spacing = 6.dp,

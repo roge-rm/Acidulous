@@ -249,9 +249,12 @@ fun AutomationStrip(
                         cb.second(key, stroke)
                     }
                     cb.first()
-                    add(down.position)
-                    drag(down.id) { change -> change.consume(); add(change.position) }
-                    cb.third()
+                    try {
+                        add(down.position)
+                        drag(down.id) { change -> change.consume(); add(change.position) }
+                    } finally {
+                        cb.third()
+                    }
                 }
             },
         ) {
