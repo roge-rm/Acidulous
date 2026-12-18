@@ -356,9 +356,9 @@ fun MainScreen(
     var panelPage by rememberSaveable { mutableStateOf(0) }
     // What a looper tap did, by deck and cell, so its double tap can undo it.
     val looperUndos = remember { LooperUndos() }
-    // What the perform pages are holding, kept here so a latch survives a tab
-    // change. A stop releases everything in the engine, so here too.
-    var panelH by remember { mutableStateOf(Dp.Unspecified) }
+    // The mixer's height as a bar, which the perform pages take. Forgotten when
+    // the window changes size, since the mixer's height changes with it.
+    var panelH by remember(androidx.compose.ui.platform.LocalWindowInfo.current.containerSize) { mutableStateOf(Dp.Unspecified) }
 
     // In landscape the transport goes in the header, like in the editor. The
     // readout stays at the bottom either way, there's no room for it up there.
