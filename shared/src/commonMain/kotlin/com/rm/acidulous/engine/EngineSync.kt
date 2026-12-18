@@ -927,17 +927,40 @@ object EngineSync {
 
     /** Everything the engine needs after any edit: machines, effects, modifiers, then the snapshot. */
     fun sync(song: Song): Boolean {
+        val was = synced
         synced = song
         ensureAll(song, live, frozen = true)
+        was?.let { pushDropped(it, song, base = 0) }
         return push(song)
     }
 
     /** [sync] for a song on [deck]. Deck 0 is the same as [sync]. */
     fun syncDeck(song: Song, deck: Int): Boolean {
         if (deck == 0) return sync(song)
+        val was = syncedQueued
         syncedQueued = song
         ensureAll(song, memoryOf(deck), frozen = true)
+        was?.let { pushDropped(it, song, base = deck * RACKS) }
         return push(song, deck)
+    }
+
+    /**
+     * Parameters the last push named and [now] doesn't go back to their
+     * defaults, see [com.rm.acidulous.model.droppedParams]. After the mounts,
+     * so a unit whose type changed has been replaced and isn't touched.
+     */
+    private fun pushDropped(was: Song, now: Song, base: Int) {
+        for (d in com.rm.acidulous.model.droppedParams(was, now, RACKS)) {
+            // The input chain is the set's and follows the open song only.
+            if (base != 0 && d.track < 0 && d.unit.startsWith("input")) continue
+            val table = when (d.kind) {
+                com.rm.acidulous.model.UnitKind.Machine -> machineTable(d.type)
+                com.rm.acidulous.model.UnitKind.Modifier -> modifierTable(d.type)
+                com.rm.acidulous.model.UnitKind.Effect -> effectTable(d.type) + effectTable(com.rm.acidulous.model.InsertMod.TYPE)
+            }
+            val p = table.firstOrNull { it.name == d.name } ?: continue
+            NativeEngine.setParam(base + d.track.coerceAtLeast(0), d.unit, d.name, p.defaultNormalized, record = false)
+        }
     }
 
     /**
