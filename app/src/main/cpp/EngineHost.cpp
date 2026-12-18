@@ -75,11 +75,13 @@ AudioDriver sAudio;
 LinkTimebase sLink;
 
 /**
- * Parameters the engine's queue had no room for, sent on in order by a worker
- * as the audio thread makes room. While any are waiting, new ones join the
- * back, so a newer value never lands before an older one for the same
- * parameter. Every push to the queue goes through here; the audio thread
- * never touches it.
+ * Parameters (and the MIDI sent with them) the engine's queues had no room
+ * for, sent on in order by a worker as the audio thread makes room. While any
+ * are waiting, new ones join the back, so a newer value never lands before an
+ * older one for the same parameter and a pedal never lands after the notes
+ * played after it. Every push to the queues goes through here while the
+ * engine runs; the audio thread never touches it. While the engine is
+ * stopped nothing is held: messages go straight to the queue or are dropped.
  */
 class ParamBacklog {
   public:
@@ -92,13 +94,39 @@ class ParamBacklog {
         if (worker.joinable()) worker.join();
     }
 
-    /** Queues [p] now, or holds it for the worker. Always delivered. */
+    /** Queues [p] now, or holds it for the worker. Always delivered while the engine runs. */
     void send(const ParamMessage &p) {
+        Held h;
+        h.param = p;
+        send(h);
+    }
+
+    /** Same for MIDI, so it keeps its place among held parameters. */
+    void sendMidi(const MidiMessage &m) {
+        Held h;
+        h.isMidi = true;
+        h.midi = m;
+        send(h);
+    }
+
+    /** The engine started or stopped. Stopping drops what's held. */
+    void setLive(bool on) {
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            live = on;
+            if (!on) waiting.clear();
+        }
+        wake.notify_all();
+        emptied.notify_all();
+    }
+
+    /** Drops held parameters [match] picks, for a unit that has just been mounted again. */
+    template <typename Match> void drop(Match match) {
         std::lock_guard<std::mutex> lock(mtx);
-        if (waiting.empty() && sEngine.pushParam(p)) return;
-        waiting.push_back(p);
-        if (!worker.joinable()) worker = std::thread([this] { run(); });
-        wake.notify_one();
+        waiting.erase(std::remove_if(waiting.begin(), waiting.end(),
+                                     [&](const Held &h) { return !h.isMidi && match(h.param); }),
+                      waiting.end());
+        if (waiting.empty()) emptied.notify_all();
     }
 
     /** Waits up to [timeoutMs] for everything held to reach the engine's queue. False if some is still held. */
@@ -107,21 +135,31 @@ class ParamBacklog {
         return emptied.wait_for(lock, std::chrono::milliseconds(timeoutMs), [this] { return waiting.empty(); });
     }
 
-    /** Drops what's held, for an engine that's stopping. */
-    void clear() {
+  private:
+    struct Held {
+        bool isMidi = false;
+        ParamMessage param;
+        MidiMessage midi;
+    };
+
+    static bool push(const Held &h) { return h.isMidi ? sEngine.pushMidi(h.midi) : sEngine.pushParam(h.param); }
+
+    void send(const Held &h) {
         std::lock_guard<std::mutex> lock(mtx);
-        waiting.clear();
-        emptied.notify_all();
+        if (waiting.empty() && push(h)) return;
+        if (!live) return; // nothing empties the queue while stopped
+        waiting.push_back(h);
+        if (!worker.joinable()) worker = std::thread([this] { run(); });
+        wake.notify_one();
     }
 
-  private:
     void run() {
         std::unique_lock<std::mutex> lock(mtx);
         while (!quit) {
-            while (!waiting.empty() && sEngine.pushParam(waiting.front())) waiting.pop_front();
-            if (waiting.empty()) {
-                emptied.notify_all();
-                wake.wait(lock, [this] { return quit || !waiting.empty(); });
+            while (live && !waiting.empty() && push(waiting.front())) waiting.pop_front();
+            if (waiting.empty()) emptied.notify_all();
+            if (waiting.empty() || !live) {
+                wake.wait(lock, [this] { return quit || (live && !waiting.empty()); });
             } else {
                 // The queue is full: the audio thread empties it every block.
                 lock.unlock();
@@ -133,14 +171,25 @@ class ParamBacklog {
 
     std::mutex mtx;
     std::condition_variable wake, emptied;
-    std::deque<ParamMessage> waiting;
+    std::deque<Held> waiting;
     std::thread worker;
+    bool live = false;
     bool quit = false;
 };
 
 ParamBacklog &paramBacklog() {
     static ParamBacklog backlog;
     return backlog;
+}
+
+/**
+ * Drops held parameters for [unit] on [rack] (-1 for any) and [deck] (-1 for
+ * any), once a new unit is mounted there: their indexes were for the old one.
+ */
+void dropHeld(Unit unit, int rack = -1, int deck = -1) {
+    paramBacklog().drop([&](const ParamMessage &p) {
+        return p.unit == unit && (rack < 0 || p.rack == rack) && (deck < 0 || p.deck == deck);
+    });
 }
 
 /** How long a render waits for held parameters before it takes the engine off the device. */
@@ -241,6 +290,7 @@ bool EngineHost::start() {
         return false;
     }
     running = true;
+    paramBacklog().setLive(true);
     LOGI("engine started: %d racks, %d Hz, block %d, %d track workers (%d in use)", kRackCount, sAudio.getSampleRate(),
          kBlockFrames, sEngine.workers(), sEngine.activeWorkers());
     return true;
@@ -249,7 +299,7 @@ bool EngineHost::start() {
 void EngineHost::stop() {
     if (!running) return;
     running = false;
-    paramBacklog().clear();
+    paramBacklog().setLive(false);
     sAudio.stop(); // once the callback has stopped nothing else touches the racks
     sEngine.setWorkers(0);
     sEngine.stop();
@@ -288,6 +338,7 @@ bool EngineHost::mountMachine(int rack, const std::string &typeName) {
     m.object = machine;
     if (!mountWithRetry(m, deleteAs<Machine>)) return false;
     mountedType[rack] = typeName;
+    dropHeld(Unit::Machine, rack);
     queuedType[rack] = machine->typeName(); // a static literal
     queuedMachine_[rack] = machine;
     LOGI("queued %s for rack %d", typeName.c_str(), rack);
@@ -300,7 +351,7 @@ void EngineHost::unmountMachine(int rack) {
     m.kind = Mount::Kind::Machine;
     m.rack = rack;
     m.object = nullptr; // swap in nothing, and the old machine is retired
-    if (mountWithRetry(m, [](void *) {})) { mountedType[rack].clear(); queuedType[rack] = nullptr; queuedMachine_[rack] = nullptr; }
+    if (mountWithRetry(m, [](void *) {})) { mountedType[rack].clear(); dropHeld(Unit::Machine, rack); queuedType[rack] = nullptr; queuedMachine_[rack] = nullptr; }
 }
 
 bool EngineHost::mountInputEffect(int slot, const std::string &typeName) {
@@ -320,6 +371,7 @@ bool EngineHost::mountInputEffect(int slot, const std::string &typeName) {
     m.object = fx;
     if (!mountWithRetry(m, deleteAs<Effect>)) return false;
     mountedInputType[slot] = typeName;
+    dropHeld(slot == 0 ? Unit::Input1 : Unit::Input2);
     return true;
 }
 
@@ -353,6 +405,7 @@ bool EngineHost::mountSend(int slot, const std::string &typeName, int deck) {
     m.object = fx;
     if (!mountWithRetry(m, deleteAs<Effect>)) return false;
     mountedSendType[deck][slot] = typeName;
+    dropHeld(slot == 0 ? Unit::Send1 : Unit::Send2, -1, deck);
     return true;
 }
 
@@ -376,6 +429,7 @@ bool EngineHost::mountGroupInsert(int group, int slot, const std::string &typeNa
     m.object = fx;
     if (!mountWithRetry(m, deleteAs<Effect>)) return false;
     mountedGroupInsertType[deck][group][slot] = typeName;
+    dropHeld(static_cast<Unit>(static_cast<int>(Unit::Group1Fx1) + group * kGroupInsertSlots + slot), -1, deck);
     return true;
 }
 
@@ -397,6 +451,7 @@ bool EngineHost::mountMasterInsert(int slot, const std::string &typeName, int de
     m.object = fx;
     if (!mountWithRetry(m, deleteAs<Effect>)) return false;
     mountedMasterInsertType[deck][slot] = typeName;
+    dropHeld(slot == 0 ? Unit::MasterFx1 : Unit::MasterFx2, -1, deck);
     return true;
 }
 
@@ -418,6 +473,7 @@ bool EngineHost::mountEffect(int rack, int slot, const std::string &typeName) {
     m.object = fx;
     if (!mountWithRetry(m, deleteAs<Effect>)) return false;
     mountedEffectType[rack][slot] = typeName;
+    dropHeld(slot == 0 ? Unit::Effect1 : slot == 1 ? Unit::Effect2 : slot == 2 ? Unit::Effect3 : Unit::Effect4, rack);
     queuedEffect_[rack][slot] = fx;
     effectFormula_[rack][slot].clear();
     {
@@ -645,6 +701,7 @@ bool EngineHost::mountInputMod(int rack, int slot, const std::string &typeName) 
     m.object = ev;
     if (!mountWithRetry(m, deleteAs<InputMod>)) return false;
     mountedModifierType[rack][slot] = typeName;
+    dropHeld(slot == 0 ? Unit::Mod1 : slot == 1 ? Unit::Mod2 : Unit::Mod3, rack);
     LOGI("queued modifier '%s' for rack %d slot %d", typeName.c_str(), rack, slot);
     return true;
 }
@@ -1245,12 +1302,12 @@ MidiMessage midiFor(int rack, uint8_t kind, uint8_t d1, uint8_t d2, uint8_t chan
 
 void EngineHost::noteOn(int rack, uint8_t note, uint8_t velocity) {
     if (rack < 0 || rack >= kEngineRacks) return;
-    sEngine.pushMidi(midiFor(rack, 0x90, note, velocity));
+    paramBacklog().sendMidi(midiFor(rack, 0x90, note, velocity));
 }
 
 void EngineHost::noteOff(int rack, uint8_t note) {
     if (rack < 0 || rack >= kEngineRacks) return;
-    sEngine.pushMidi(midiFor(rack, 0x80, note, 0));
+    paramBacklog().sendMidi(midiFor(rack, 0x80, note, 0));
 }
 
 namespace {
@@ -1281,7 +1338,7 @@ void EngineHost::controlChange(int rack, uint8_t cc, uint8_t value, bool record)
         pushPerformance(rack, cc == 64 ? kPerfSustain : cc == 66 ? kPerfSostenuto : kPerfSoft, value, record);
         return;
     }
-    sEngine.pushMidi(midiFor(rack, 0xb0, cc, value));
+    paramBacklog().sendMidi(midiFor(rack, 0xb0, cc, value));
 }
 
 void EngineHost::channelPressure(int rack, uint8_t value, bool record) {
@@ -1312,7 +1369,7 @@ void EngineHost::midiEvent(int rack, uint8_t status, uint8_t d1, uint8_t d2, uin
     // On an MPE member channel, bend and pressure belong to one note, so they
     // go through as MIDI and the rack works out which note.
     if (mpeMemberChannel(channel)) {
-        sEngine.pushMidi(midiFor(rack, kind, d1, d2, channel));
+        paramBacklog().sendMidi(midiFor(rack, kind, d1, d2, channel));
         return;
     }
     // A controller's mod wheel and pedals take the same path as the on-screen
@@ -1326,7 +1383,7 @@ void EngineHost::midiEvent(int rack, uint8_t status, uint8_t d1, uint8_t d2, uin
         channelPressure(rack, d1);
         return;
     }
-    sEngine.pushMidi(midiFor(rack, kind, d1, d2, channel));
+    paramBacklog().sendMidi(midiFor(rack, kind, d1, d2, channel));
 }
 
 int EngineHost::paramIndex(const std::string &machineType, const std::string &unit, const std::string &name,

@@ -78,12 +78,17 @@ class SongEditor(
     private class Overlap<T>(var root: T) {
         val steps = ArrayList<Step<T>>()
         var last: T? = null
+        /** Applied after the steps; see [recordedUnder]. */
+        var finish: ((T) -> T)? = null
         fun result(): T {
             var v = root
             for (s in steps) s.f?.let { v = it(v) }
+            finish?.let { v = it(v) }
             last = v
             return v
         }
+        /** [root] with [finish], for when the gestures close. */
+        fun finishedRoot(): T = finish?.invoke(root) ?: root
         val open: Boolean get() = steps.any { !it.done }
     }
 
@@ -206,7 +211,7 @@ class SongEditor(
         val was = o?.root ?: before
         val after = f(was)
         if (after === was) return
-        pushUndo(before.id, was)
+        pushUndo(before.id, o?.finishedRoot() ?: was)
         historyChanges++
         if (o == null) commit(trackIndex, after, pushNow = push)
         else {
@@ -232,21 +237,60 @@ class SongEditor(
     fun recorded(trackIndex: Int, track: Track, push: Boolean = false) {
         val before = song.tracks.getOrNull(trackIndex) ?: return
         if (track === before) return
-        // The recorder worked on the track as shown, open drags and all, so
-        // under a drag only what it added or took out goes in.
-        val made: (Track) -> Track =
-            if (before.id in trackOverlaps) { under -> recordedOnto(under, before, track) } else { _ -> track }
-        if (takes[before.id] === before) quietly(trackIndex, push, made)
-        else edit(trackIndex, push, made)
+        val o = trackOverlaps[before.id]
+        if (o == null) {
+            if (takes[before.id] === before) quietly(trackIndex, push) { track } else edit(trackIndex, push) { track }
+        } else recordedUnder(trackIndex, o, before, track, push)
         // What's there now, which under an open gesture isn't [track] itself.
         song.tracks.getOrNull(trackIndex)?.let { takes[it.id] = it }
     }
 
     /**
-     * [under] with what the recorder did between [shown] and [made]: notes
-     * added or taken out (by identity) and lanes it wrote, clip by clip.
+     * The recorder worked on the track as shown, open drags and all, so under
+     * a drag only what it added or took out goes in. The roll's drags pick
+     * notes by index in the base, so notes taken out stay in the base and are
+     * left out after the drags ([Overlap.finish]), and leave the base when
+     * the last gesture ends.
      */
-    private fun recordedOnto(under: Track, shown: Track, made: Track): Track {
+    private fun recordedUnder(trackIndex: Int, o: Overlap<Track>, shown: Track, made: Track, push: Boolean) {
+        val was = o.root
+        val undoTo = o.finishedRoot()
+        val gone = HashMap<String, List<Note>>()
+        val root = recordedOnto(was, shown, made, gone)
+        if (root === was && gone.isEmpty()) return
+        if (takes[shown.id] !== shown) {
+            pushUndo(shown.id, undoTo)
+            historyChanges++
+        }
+        if (gone.isNotEmpty()) {
+            val all = goneUnder.getOrPut(shown.id) { HashMap() }
+            for ((sceneId, notes) in gone) all[sceneId] = (all[sceneId] ?: emptyList()) + notes
+            o.finish = { t -> withoutNotes(t, all) }
+        }
+        o.root = root
+        commit(trackIndex, o.result(), push)
+    }
+
+    /** Notes a recording took out under an open gesture, by track id, then scene id. */
+    private val goneUnder = HashMap<String, HashMap<String, List<Note>>>()
+
+    /** [t] without [gone]'s notes (by identity), clip by clip. */
+    private fun withoutNotes(t: Track, gone: Map<String, List<Note>>): Track {
+        var clips = t.clips
+        for ((sceneId, notes) in gone) {
+            val clip = clips[sceneId] ?: continue
+            val kept = clip.notes.filterNot { n -> notes.any { it === n } }
+            if (kept.size != clip.notes.size) clips = clips + (sceneId to clip.copy(notes = kept))
+        }
+        return if (clips === t.clips) t else t.copy(clips = clips)
+    }
+
+    /**
+     * [under] with what the recorder did between [shown] and [made], clip by
+     * clip: notes added and lanes it wrote. Notes it took out (by identity)
+     * go in [gone] by scene id.
+     */
+    private fun recordedOnto(under: Track, shown: Track, made: Track, gone: MutableMap<String, List<Note>>): Track {
         var clips = under.clips
         for ((sceneId, clip) in made.clips) {
             val was = shown.clips[sceneId]
@@ -254,11 +298,11 @@ class SongEditor(
             val base = under.clips[sceneId] ?: if (was == null) { clips = clips + (sceneId to clip); continue } else song.emptyClipFor(sceneId)
             val wasNotes = was?.notes ?: emptyList()
             val added = clip.notes.filter { n -> wasNotes.none { it === n } }
-            val gone = wasNotes.filter { n -> clip.notes.none { it === n } }
+            val taken = wasNotes.filter { n -> clip.notes.none { it === n } }
+            if (taken.isNotEmpty()) gone[sceneId] = taken
             val lanes = clip.automation.filter { (k, lane) -> was?.automation?.get(k) !== lane }
-            if (added.isEmpty() && gone.isEmpty() && lanes.isEmpty()) continue
-            val notes = if (added.isEmpty() && gone.isEmpty()) base.notes
-                else base.notes.filterNot { n -> gone.any { it === n } } + added
+            if (added.isEmpty() && lanes.isEmpty()) continue
+            val notes = if (added.isEmpty()) base.notes else base.notes + added
             clips = clips + (sceneId to base.copy(notes = notes, automation = base.automation + lanes))
         }
         return if (clips === under.clips) under else under.copy(clips = clips)
@@ -352,10 +396,17 @@ class SongEditor(
             if (step.f != null) onChange(song, true)
             return
         }
+        closeTrackOverlap(trackId, o)
+    }
+
+    /** The last gesture on the track has ended: the undo step is the track without the drags. */
+    private fun closeTrackOverlap(trackId: String, o: Overlap<Track>) {
         trackOverlaps.remove(trackId)
+        goneUnder.remove(trackId)
+        val root = o.finishedRoot()
         val after = song.tracks.firstOrNull { it.id == trackId } ?: return
-        if (after === o.root) return
-        pushUndo(trackId, o.root)
+        if (after === root) return
+        pushUndo(trackId, root)
         historyChanges++
         onChange(song, true)
     }
@@ -368,12 +419,7 @@ class SongEditor(
         val i = song.tracks.indexOfFirst { it.id == trackId }
         if (i >= 0) commit(i, o.result(), pushNow = true)
         if (o.open) return
-        trackOverlaps.remove(trackId)
-        val after = song.tracks.firstOrNull { it.id == trackId } ?: return
-        if (after === o.root) return
-        pushUndo(trackId, o.root)
-        historyChanges++
-        onChange(song, true)
+        closeTrackOverlap(trackId, o)
     }
 
     // --- Song-scoped edits (structure), with their own history -------------------------
