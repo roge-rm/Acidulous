@@ -401,8 +401,14 @@ class SongQueue(
      */
     val faders = mutableStateListOf(SongFader(), SongFader())
 
-    /** The song strips show: two songs are loaded, or the open song's fader was left off unity. */
-    val showsSongStrips: Boolean get() = twoSongs || faders[playingDeck] != SongFader()
+    /**
+     * The crossfader shows: two songs are loaded, or one is left and the
+     * crossfader turns it down. Moved to the centre or past it, it hides.
+     */
+    val showsCrossfader: Boolean get() = twoSongs || crossfaderToOther > 0.5f
+
+    /** The song strips show: the crossfader does, or the open song's fader was left off unity. */
+    val showsSongStrips: Boolean get() = showsCrossfader || faders[playingDeck] != SongFader()
 
     fun moveFader(deck: Int, fader: SongFader) {
         if (deck !in 0..1) return

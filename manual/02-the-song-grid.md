@@ -141,7 +141,9 @@ the right of it. In a set the next song loads straight into the freed place.
   middle both are at full level. It's also on the mixer, with a fader per
   song, and on **live**, and it can be mapped to a MIDI controller. When a song
   unloads and the other takes place A, a mapped fader does nothing until you
-  move it past where the crossfader is, so the level doesn't jump.
+  move it past where the crossfader is, so the level doesn't jump. With one
+  song left, the crossfader stays while it turns that song down, and goes once
+  you move it to the centre or past it.
 - **Drop** in the divider's menu ends either song: pick **On the next line**
   or **At the end of the loop**. Its clips stop there, their tails ring out
   and it unloads, asking to save if it changed. If you drop the open song, the

@@ -2126,6 +2126,11 @@ fun App(modifier: Modifier = Modifier) {
                 } else if (otherLaunches.any { it != LaunchState.idle }) {
                     otherLaunches = List(16) { LaunchState.idle }
                 }
+            } else {
+                // Song mode reads no launcher, and the engine's go idle when it hands back to the
+                // scenes. Cleared here too, so a song queued after a change doesn't show what clip mode left.
+                if (launchStates.any { it != LaunchState.idle }) launchStates = List(16) { LaunchState.idle }
+                if (otherLaunches.any { it != LaunchState.idle }) otherLaunches = List(16) { LaunchState.idle }
             }
             // Only when a level moved: a new array every poll would count as a
             // change and redraw every meter for nothing.

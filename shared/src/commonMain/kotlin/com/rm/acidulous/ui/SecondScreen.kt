@@ -196,10 +196,12 @@ private fun SecondScreenPages(
 ) {
     val home = top is Screen.Main
     val queue = AppState.queue
-    // Without App's hooks there's nothing but the keys to show. The decks
+    // Without App's hooks there's nothing but the keys to show. Deck B's
     // page is there while two songs are loaded, the mixer otherwise.
     val chosen = if (hooks == null) 0 else if (home) UiPrefs.secondPageHome else UiPrefs.secondPageTrack
-    val page = if (home && chosen == DECKS_PAGE && !queue.twoSongs) 0 else chosen
+    // Deck B's tab stays through the band that shows where song B was, then goes.
+    val deckBTab = queue.twoSongs || AppState.vacantSlot.intValue == 1
+    val page = if (home && chosen == DECK_B_PAGE && !deckBTab) 0 else chosen
     // A song with no tracks still has a mixer.
     // A stale index falls back to the first track, and its index goes on with it.
     val index = if (trackIndex in song.tracks.indices) trackIndex else 0
@@ -226,8 +228,10 @@ private fun SecondScreenPages(
                     track, index, editor, remember(topHooks.panel) { topHooks.panel.forSecondScreen() }, selectedPad, sceneId,
                     body = false, barInRow = true, barOnSecond = true, foldable = page == 0,
                 )
+            } else if (home && page == DECK_B_PAGE) Box(Modifier.weight(1f)) {
+                AppState.deckB.value?.Header(28.dp)
             } else Text(
-                if (home && page == DECKS_PAGE) "" else if (home && page !in 2..3 || track == null) mixSong.name else track.name,
+                if (home && page !in 2..3 || track == null) mixSong.name else track.name,
                 color = c.textHi, fontSize = 15.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
@@ -241,7 +245,7 @@ private fun SecondScreenPages(
                 // Page numbers and their order on screen: fx then mix under the song screen.
                 val tabs = if (home) {
                     listOf(1 to stringResource(Res.string.edit_fx), 0 to stringResource(Res.string.second_mix)) +
-                        if (queue.twoSongs) listOf(DECKS_PAGE to stringResource(Res.string.second_decks)) else emptyList()
+                        if (deckBTab) listOf(DECK_B_PAGE to stringResource(Res.string.second_deck_b)) else emptyList()
                 }
                 else listOf(
                     0 to stringResource(if (track != null && MachineUi.kindOf(track.machine) == MachineKind.Drums) Res.string.edit_pads else Res.string.edit_keys),
@@ -260,7 +264,7 @@ private fun SecondScreenPages(
             h != null && home && page == 4 -> CompositionLocalProvider(LocalSongDeck provides mixDeck) {
                 LivePage(mixSong, mixEditor, h.playing(), scene, body, fill = true)
             }
-            h != null && home && page == DECKS_PAGE -> DecksPage(queue, h.playing(), scene, h.launchStates, h.otherLaunches, body)
+            h != null && home && page == DECK_B_PAGE -> AppState.deckB.value?.let { it.Show(body) }
             track == null || h != null && home && page == 0 -> if (h != null) CompositionLocalProvider(LocalSongDeck provides mixDeck) {
                 MixerPanel(mixSong, mixEditor, h.rackPeaks, h.masterPeak, h.clickOn(), h.onClick, body, fill = true, setStrips = true)
             }
@@ -373,103 +377,5 @@ private fun PageTab(label: String, on: Boolean, onClick: () -> Unit) {
     ) { Text(label, color = if (on) c.accent else c.textMid, fontSize = 13.sp, maxLines = 1) }
 }
 
-/** The second screen's page under the song screen with both songs' scenes. */
-private const val DECKS_PAGE = 5
-
-/**
- * Both songs' scene headers, a row each, and the crossfader under them, so
- * the top can stay on one song's grid. A tap starts that scene on its song
- * as the grid's header does. In song mode the other song waits for its
- * change, so only the open song's row plays.
- */
-@Composable
-private fun DecksPage(
-    queue: com.rm.acidulous.model.SongQueue, playing: Boolean, scene: Int,
-    launches: () -> List<com.rm.acidulous.engine.LaunchState>,
-    otherLaunches: () -> List<com.rm.acidulous.engine.LaunchState>,
-    modifier: Modifier,
-) {
-    val c = Acid.colors
-    val open = AppState.song.value
-    val other = queue.otherSong
-    val clipMode = UiPrefs.clipMode
-    // In clip mode a scene is lit while some track plays a clip from it, and
-    // outlined while one waits to, as on the grid. Sets, so a poll only
-    // redraws the page when they change.
-    val openLive by remember(launches) { androidx.compose.runtime.derivedStateOf { liveScenes(launches()) } }
-    val otherLive by remember(otherLaunches) { androidx.compose.runtime.derivedStateOf { liveScenes(otherLaunches()) } }
-    // Each song's row in its slot, A on top, as the grid has them.
-    val openSlot = queue.slotOf(queue.playingDeck)
-    Column(modifier.background(c.panelAlt).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (slot in 0..1) if (slot == openSlot) androidx.compose.runtime.key(queue.deckIn(slot)) {
-            DeckScenes(
-                if (slot == 0) "A" else "B", open, Modifier.fillMaxWidth().weight(1f),
-                current = if (clipMode) openLive.first else if (playing) setOf(scene) else emptySet(),
-                waiting = if (clipMode) openLive.second else if (playing) setOf(NativeEngine.queuedScene) else emptySet(),
-            ) { index, s ->
-                when {
-                    clipMode -> {
-                        NativeEngine.launchScene(s.engineId)
-                        if (!(playing && (other == null || NativeEngine.deckIsPlaying(0)))) com.rm.acidulous.engine.EngineSync.play(0, true)
-                    }
-                    playing && index == scene -> NativeEngine.stopAtEnd = !NativeEngine.stopAtEnd
-                    playing -> NativeEngine.queuedScene = if (NativeEngine.queuedScene == index) -1 else index
-                    else -> com.rm.acidulous.engine.EngineSync.play(index, false)
-                }
-            }
-        } else if (other != null) androidx.compose.runtime.key(queue.deckIn(slot)) {
-            DeckScenes(
-                if (slot == 0) "A" else "B", other, Modifier.fillMaxWidth().weight(1f), enabled = clipMode && queue.queued != null,
-                current = if (clipMode) otherLive.first else emptySet(), waiting = if (clipMode) otherLive.second else emptySet(),
-            ) { _, s ->
-                queue.launchScene(s.engineId)
-            }
-        }
-        CrossfaderLine(
-            queue, open.name,
-            Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(4.dp)).background(c.raised).padding(horizontal = 6.dp),
-        )
-    }
-}
-
-/** One song's name and its scene headers across, scrolling when they don't fit. */
-@Composable
-private fun DeckScenes(
-    letter: String, song: com.rm.acidulous.model.Song, modifier: Modifier,
-    current: Set<Int> = emptySet(), waiting: Set<Int> = emptySet(), enabled: Boolean = true,
-    onTap: (Int, com.rm.acidulous.model.Scene) -> Unit,
-) {
-    val c = Acid.colors
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.width(96.dp)) {
-            Text(letter, color = c.textMid, fontSize = 12.sp)
-            Text(song.name, color = c.textHi, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Row(
-            Modifier.weight(1f).fillMaxHeight().horizontalScrollWithBar(androidx.compose.foundation.rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            song.scenes.forEachIndexed { index, s ->
-                val lit = index in current
-                val waits = index in waiting
-                Box(
-                    Modifier.width(88.dp).fillMaxHeight().clip(RoundedCornerShape(6.dp))
-                        .background(if (lit) c.accent.copy(alpha = 0.25f) else c.card)
-                        .border(if (waits) 2.dp else 1.dp, if (waits) c.sceneQueued else c.line, RoundedCornerShape(6.dp))
-                        .then(if (enabled) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { onTap(index, s) } else Modifier)
-                        .padding(6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        s.name, color = if (!enabled) c.textDim else if (lit) c.accent else c.text, fontSize = 13.sp,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** The scenes some track is playing a clip from, and those some track waits to start. */
-private fun liveScenes(states: List<com.rm.acidulous.engine.LaunchState>): Pair<Set<Int>, Set<Int>> =
-    states.filter { it.playing }.map { it.scene }.toSet() to states.filter { it.queued }.map { it.pending }.toSet()
+/** The second screen's page under the song screen with song B's grid. */
+private const val DECK_B_PAGE = 5

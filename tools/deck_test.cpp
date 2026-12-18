@@ -451,6 +451,129 @@ StopResult stopKeepsChange(bool midiClock) {
     return r;
 }
 
+/**
+ * Song mode with the queued song already playing, started by hand in clip
+ * mode: armed, it carries on where it is and takes over at deck 0's end,
+ * which comes though deck 0's song loops.
+ */
+struct ArmedPlaying {
+    int64_t originBefore = -1, originAfter = -2, end = -1;
+    bool deck1Plays = false, open1 = false, lead1 = false, started = false;
+};
+
+ArmedPlaying armedWhilePlaying() {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    e.decks[0].transport.setLoopSong(true);
+    e.decks[0].transport.requestPlay(0);
+    ArmedPlaying r;
+    bool armed = false;
+    for (int32_t b = 0; b < 40000; ++b) {
+        if (!e.deckPlaying(1) && e.clock.blockStart() >= kBar) e.decks[1].transport.requestPlay(0);
+        if (!armed && e.deckPlaying(1) && e.clock.blockStart() >= kBar + kPPQN) {
+            r.originBefore = -e.decks[1].scheduler.songTickOffset();
+            e.setFollow(1, 0, 0, 0);
+            armed = true;
+        }
+        const bool deck0Was = e.deckPlaying(0);
+        e.renderBlock(nullptr, scratch);
+        if (armed && deck0Was && !e.deckPlaying(0) && r.end < 0) r.end = e.clock.blockEnd();
+        if (r.end >= 0 && e.clock.blockStart() > r.end + kPPQN) break;
+    }
+    r.originAfter = -e.decks[1].scheduler.songTickOffset();
+    r.deck1Plays = e.deckPlaying(1);
+    r.open1 = e.openDeck == 1;
+    r.lead1 = e.leadDeck == 1;
+    r.started = (e.decks[1].followState.load() & Engine::kFollowStarted) != 0;
+    unmountAll(e);
+    return r;
+}
+
+/**
+ * Clip mode, both songs launched by hand, then song mode: deck 1 takes over at
+ * deck 0's end. Deck 0 stops and a song is queued on it again, then a tapped
+ * scene changes into it at the end of deck 1's scene, from that scene.
+ */
+struct HandRequeue {
+    bool tookOver = false, oldStopped = false, idle = false, launchesIdle = false, waited = false;
+    int64_t sceneEnd = -1, started = -1, startScene = -1;
+    int32_t open = -1;
+};
+
+HandRequeue handTakeOverRequeue() {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    for (int32_t d : {0, 1}) {
+        e.decks[d].transport.setLauncher(true);
+        e.decks[d].transport.setLaunchQuantise(kPPQN);
+    }
+    e.decks[0].transport.launchScene(1);
+    e.decks[0].transport.requestPlay(0);
+    for (int32_t b = 0; b < 4; ++b) e.renderBlock(nullptr, scratch);
+    // The second song's second scene, by hand.
+    e.decks[1].transport.launchScene(2);
+    e.decks[1].transport.requestPlay(0);
+    while (e.clock.blockEnd() < kBar + kBar / 2) e.renderBlock(nullptr, scratch);
+    // Song mode: both hand back to their scenes, and the app arms the change.
+    for (int32_t d : {0, 1}) e.decks[d].transport.setLauncher(false);
+    while (e.clock.blockEnd() < 2 * kBar + kBar / 2) e.renderBlock(nullptr, scratch);
+    e.setFollow(1, 0, 0, 0);
+    HandRequeue r;
+    for (int32_t b = 0; b < 40000 && (e.decks[1].followState.load() & Engine::kFollowStarted) == 0; ++b) {
+        e.renderBlock(nullptr, scratch);
+    }
+    r.tookOver = (e.decks[1].followState.load() & Engine::kFollowStarted) != 0 && e.openDeck == 1;
+    // The app's complete, then the old song unloads once it has stopped.
+    e.setOpenDeck(1);
+    e.setLeadDeck(1);
+    for (int32_t b = 0; b < 4000 && e.deckPlaying(0); ++b) e.renderBlock(nullptr, scratch);
+    r.oldStopped = !e.deckPlaying(0);
+    e.setFollow(1, -1, 0, 0);
+    e.decks[0].transport.requestStop();
+    for (int32_t b = 0; b < 4; ++b) e.renderBlock(nullptr, scratch);
+    // A song queued on the freed deck, armed after deck 1's.
+    mountSnapshot(e, 0, keep);
+    e.setFollow(0, 1, 0, 0);
+    for (int32_t b = 0; b < 4; ++b) e.renderBlock(nullptr, scratch);
+    r.idle = !e.deckPlaying(0) && !e.decks[0].transport.isPlayingForUi() && e.decks[1].transport.isPlayingForUi() &&
+             e.deckPlaying(1) && e.decks[0].followState.load() == 0;
+    r.launchesIdle = true;
+    const int64_t none = Transport::packLaunch(Transport::kNoScene, Transport::kNoScene, 0);
+    for (int32_t t = 0; t < kTracks; ++t) r.launchesIdle = r.launchesIdle && e.decks[0].transport.launchState(t) == none;
+    // A tap on its first scene: it comes in there at the end of deck 1's scene.
+    e.setFollow(0, 1, 0, 0, 0);
+    for (int32_t b = 0; b < 40000; ++b) {
+        const int64_t end = e.decks[1].scheduler.sceneEndTick();
+        if (end >= 0 && e.deckPlaying(1)) r.sceneEnd = end;
+        e.renderBlock(nullptr, scratch);
+        if ((e.decks[0].followState.load() & Engine::kFollowStarted) != 0) {
+            r.started = e.clock.blockEnd();
+            r.startScene = e.decks[0].scheduler.currentSceneId();
+            break;
+        }
+    }
+    r.waited = r.sceneEnd >= 0 && r.started >= r.sceneEnd && r.started <= r.sceneEnd + kPPQN / 4;
+    r.open = e.openDeck;
+    unmountAll(e);
+    return r;
+}
+
 struct HandGlide {
     float before = 0.0f, halfWay = 0.0f, atEnd = 0.0f, afterJump = 0.0f;
     bool lead1 = false;
@@ -1474,6 +1597,21 @@ int main(int argc, char **argv) {
         std::printf("  take over: deck 0 ended by %lld, deck 1 in scene %lld\n", (long long)t.end, (long long)t.nextScene);
         check(t.end >= 2 * kBar && t.end < 2 * kBar + kPPQN && t.deck1Plays && t.nextScene == 2,
               "a song started by hand taken over: the old one stops with its scene though its song loops, the new one plays its queued scene");
+    }
+    {
+        const ArmedPlaying p = armedWhilePlaying();
+        std::printf("  armed while playing: deck 0 ended by %lld, deck 1 origin %lld then %lld, plays %d open %d lead %d started %d\n", (long long)p.end,
+                    (long long)p.originBefore, (long long)p.originAfter, p.deck1Plays, p.open1, p.lead1, p.started);
+        check(p.end > 0 && p.deck1Plays && p.open1 && p.lead1 && p.started && p.originBefore == p.originAfter,
+              "a change armed with the queued song already playing: deck 0 ends though it loops, deck 1 carries on and takes over");
+    }
+    {
+        const HandRequeue h = handTakeOverRequeue();
+        std::printf("  hand take over, requeue: took over %d old stopped %d idle %d launches idle %d, scene end %lld started %lld in scene %lld, open %d\n",
+                    h.tookOver, h.oldStopped, h.idle, h.launchesIdle, (long long)h.sceneEnd, (long long)h.started,
+                    (long long)h.startScene, h.open);
+        check(h.tookOver && h.oldStopped && h.idle && h.launchesIdle && h.waited && h.startScene == 1 && h.open == 0,
+              "after a hand-launched take over, a song queued on the freed deck starts from its tapped scene at the end of the playing one");
     }
     {
         const StopResult app = stopKeepsChange(false);

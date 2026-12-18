@@ -291,12 +291,35 @@ void Engine::followDecks() {
             if (jump >= 0) decks[deck.followLeader].scheduler.setEndAtScene(true);
             else decks[deck.followLeader].scheduler.setEndForFollow(true);
         }
-        if (leader < 0 || leader == d || deckPlaying(d) || deck.transport.launcherMode() ||
-            decks[leader].transport.launcherMode()) {
+        if (leader < 0 || leader == d || deck.transport.launcherMode() || decks[leader].transport.launcherMode() ||
+            (deckPlaying(d) && (state & kFollowStarted) != 0)) {
             deck.followAt = -1;
             continue;
         }
         Deck &lead = decks[leader];
+        if (deckPlaying(d)) {
+            // Already playing, started by hand in clip mode: it carries on where
+            // it is and takes over at the leader's end (its playing scene's for
+            // a jump), with no gap or overlap.
+            deck.followLeader = leader;
+            const bool rolling =
+                leader == openDeck ? playing && countInFrames <= 0.0 && !linkWaiting && !startPending : lead.playing;
+            if (!rolling) {
+                // The leader ended on the last block's edge: markLeaderEnded saw [followAt].
+                deck.followAt = -1;
+                if ((state & kLeaderEnded) != 0) takeOver(d, glide);
+                continue;
+            }
+            if (jump >= 0) lead.scheduler.setEndAtScene(true);
+            else lead.scheduler.setEndForFollow(true);
+            const int64_t end = jump >= 0 ? lead.scheduler.sceneEndTick() : lead.scheduler.songEndTick();
+            deck.followAt = end;
+            if (end >= 0 && end < clock.blockEnd()) {
+                takeOver(d, glide);
+                deck.followAt = -1;
+            }
+            continue;
+        }
         deck.followLeader = leader;
         // While the leader rolls its end is worked out again each block; once
         // it has ended the start found then stands, through a gap.
@@ -356,6 +379,20 @@ void Engine::followStart(int32_t d, int64_t at, int64_t glide, int32_t scene) {
         const float to = deck.scheduler.sceneTempo();
         clock.setTempo(from);
         clock.rampTempo(to, std::max<int64_t>(1, at + glide - clock.position()));
+    }
+    deck.followState.fetch_or(kFollowStarted, std::memory_order_relaxed);
+}
+
+void Engine::takeOver(int32_t d, int64_t glide) {
+    Deck &deck = decks[d];
+    const float from = clock.bpm();
+    leadDeck = d;
+    openTarget = d;
+    moveOpenDeck();
+    updateTempoLead();
+    if (glide > 0 && deck.scheduler.leadsTempo() && !transport.externalSync()) {
+        clock.setTempo(from);
+        clock.rampTempo(deck.scheduler.sceneTempo(), glide);
     }
     deck.followState.fetch_or(kFollowStarted, std::memory_order_relaxed);
 }

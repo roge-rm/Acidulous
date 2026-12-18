@@ -23,6 +23,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -206,6 +210,8 @@ fun MainScreen(
     modifier: Modifier = Modifier,
 ) {
     var dialog by remember { mutableStateOf<Dialog?>(null) }
+    // Windows opened from the deck B tab's grid, which come up on the second screen.
+    var bottomDialog by remember { mutableStateOf<Dialog?>(null) }
     // How many mods the last track delete left without a key, and which
     // delete it was, so a second one restarts the timer.
     var lostKeys by remember { mutableStateOf(0 to 0) }
@@ -249,8 +255,52 @@ fun MainScreen(
     val other = queue.otherSong
     val otherEditor = queue.queued?.editor
     val focusOther = other != null && otherEditor != null && queue.focusQueued
+    // The place a song just left, shown as a band to queue the next song
+    // into for a few bars, or until one is, then closed. Set as the
+    // second song goes, in the same frame. Shared with the second screen's deck B tab.
+    var vacant by com.rm.acidulous.AppState.vacantSlot
+    var hadTwo by remember { mutableStateOf(other != null) }
+    if (hadTwo != (other != null)) {
+        hadTwo = other != null
+        vacant = if (other != null) -1 else queue.slotOf(queue.freeDeck)
+    }
+    DisposableEffect(Unit) {
+        onDispose { com.rm.acidulous.AppState.deckB.value = null; com.rm.acidulous.AppState.vacantSlot.intValue = -1 }
+    }
+    // The second screen is on its deck B tab: the second place's song, or its band, is down there,
+    // and this grid shows the first place's song alone, as with one song loaded.
+    val bottomB = com.rm.acidulous.AppState.secondScreenShown.value && UiPrefs.secondScreen && UiPrefs.secondPageHome == 5 &&
+        (other != null || vacant == 1)
+    val gridOther = if (bottomB) null else other
+    // A window open on the deck B tab when the tab goes moves up here, unless its song went
+    // with it, so it's never left waiting to come back on the bottom later.
+    LaunchedEffect(bottomB) {
+        if (bottomB) return@LaunchedEffect
+        val d = bottomDialog ?: return@LaunchedEffect
+        bottomDialog = null
+        val gone = (d as? Dialog.OfSong)?.other == true && queue.queued == null
+        if (!gone && dialog == null) dialog = d
+    }
+    // A window on song B closes when the song goes, so it doesn't open on the next one queued.
+    val queuedNow = queue.queued
+    LaunchedEffect(queuedNow) {
+        if (queuedNow == null && (bottomDialog as? Dialog.OfSong)?.other == true) bottomDialog = null
+    }
     val fEditor = if (focusOther) otherEditor!! else editor
     val fSong = if (focusOther) other!! else song
+    // The header, readout, save, rename and undo up top: the focused song's, or with deck B
+    // on the bottom always place A's, whichever song was touched last. A song playing out in
+    // place A has nothing to save, rename or undo, so those are off.
+    val aIsOther = bottomB && other != null && queue.slotOf(queue.playingDeck) != 0
+    val hOther = if (bottomB && other != null) aIsOther && otherEditor != null else focusOther
+    val hEditor = if (hOther) otherEditor!! else editor
+    val hSong = if (aIsOther) other!! else if (bottomB) song else fSong
+    val hEditable = !aIsOther || otherEditor != null
+    // Place B's editor with deck B on the bottom, for the undo on its band there. Null
+    // when it's a song playing out, which has nothing to undo.
+    val bEditor = if (!bottomB || other == null) null else if (aIsOther) editor else otherEditor
+    // The undo keys act on the song of the screen touched last.
+    val kEditor = if (bEditor != null && KeyHub.onSecond) bEditor else if (hEditable) hEditor else null
     /** The open song's deck is playing. [playing] is the set's, which the other song alone makes true. */
     fun openPlaying(): Boolean = playing && (other == null || NativeEngine.deckIsPlaying(0))
     /** Runs [then] now, or after asking whether to save first when the song has changes. */
@@ -259,11 +309,12 @@ fun MainScreen(
     }
     /** Runs [then] now, or after asking when [name] is already a saved song other than the open one. */
     fun unlessTaken(name: String, then: () -> Unit) {
-        if (name != fEditor.song.name && SongStore.exists(name)) dialog = Dialog.Replace(name, then) else then()
+        if (name != hEditor.song.name && SongStore.exists(name)) dialog = Dialog.Replace(name, then) else then()
     }
-    /** Saves the focused song. */
+    /** Saves the focused song, or place A's with deck B on the bottom. */
     fun saveFocused() {
-        if (focusOther) queue.saveQueued() else onSave()
+        if (!hEditable) return
+        if (hOther) queue.saveQueued() else onSave()
         note = Note(savedWord, null, 2000L)
     }
     LaunchedEffect(lostKeys) {
@@ -312,6 +363,219 @@ fun MainScreen(
     val launches by remember { derivedStateOf { launchNow().map { it.copy(tickInCycle = 0L) } } }
     val otherNow by rememberUpdatedState(otherLaunches)
     val otherLaunched by remember { derivedStateOf { otherNow().map { it.copy(tickInCycle = 0L) } } }
+    // The windows, for the top screen's [dialog] and the deck B tab's [bottomDialog]. [cur] is the one shown, [put] sets it.
+    val dialogHost: @Composable (Dialog?, (Dialog?) -> Unit) -> Unit = { cur, put ->
+        // A window opened from the other song's block acts on it, and closes if it's gone.
+        val onOther = (cur as? Dialog.OfSong)?.other == true
+        val otherQueued = queue.queued
+        val dEd = if (onOther && otherQueued != null) otherQueued.editor else editor
+        val dSong = if (onOther && otherQueued != null) otherQueued.observed else song
+        val dDeck = (if (onOther) queue.queuedDeck else null) ?: queue.openDeck
+        when (val d = if (onOther && otherQueued == null) null else cur) {
+            null -> {}
+            is Dialog.SceneSettings -> dSong.scenes.getOrNull(d.index)?.let { scene ->
+                SceneSettingsDialog(scene, dSong.signature, onDismiss = { put(null) }, bars = dSong.barsOf(scene), songTempo = dSong.tempo) { edited ->
+                    dEd.editSong { it.updateScene(d.index) { edited } }
+                    put(null)
+                }
+            }
+            is Dialog.ClipSettings -> {
+                val current = dSong.tracks.getOrNull(d.track)?.clips?.get(d.sceneId) ?: dSong.emptyClipFor(d.sceneId)
+                ClipSettingsDialog(
+                    current,
+                    onDismiss = { put(null) },
+                    tempo = dSong.scenes.firstOrNull { it.id == d.sceneId }?.tempo?.bpm ?: dSong.tempo,
+                    outdated = Freeze.stale(dSong, d.sceneId, current),
+                    onFreeze = { put(null); onFreeze(dDeck, listOf(Freeze.Target(d.track, d.sceneId))) },
+                    onThaw = { put(null); onThaw(dDeck, listOf(Freeze.Target(d.track, d.sceneId))) },
+                    onClear = {
+                        put(null)
+                        dEd.editSongClip(d.track, d.sceneId) { it.cleared() }
+                        note = Note(clearedClip, dEd.song, by = dEd)
+                    },
+                    onCopy = {
+                        put(null)
+                        ClipClipboard.put(
+                            current,
+                            dSong.tracks.getOrNull(d.track)?.name ?: "",
+                            dSong.scenes.firstOrNull { it.id == d.sceneId }?.name ?: "",
+                        )
+                    },
+                    onCut = {
+                        put(null)
+                        ClipClipboard.put(
+                            current,
+                            dSong.tracks.getOrNull(d.track)?.name ?: "",
+                            dSong.scenes.firstOrNull { it.id == d.sceneId }?.name ?: "",
+                        )
+                        dEd.editSongClip(d.track, d.sceneId) { it.cleared() }
+                    },
+                    onPaste = {
+                        put(null)
+                        // Pastes the whole clip, not a merge. That's why pasting
+                        // over a clip asks first.
+                        ClipClipboard.take()?.let { pasted ->
+                            dEd.editSongClip(d.track, d.sceneId) { pasted }
+                        }
+                    },
+                ) { edited ->
+                    dEd.editSongClip(d.track, d.sceneId) { edited }
+                    put(null)
+                }
+            }
+            is Dialog.PickMachine -> MachinePickerDialog(
+                current = d.track?.let { dSong.tracks.getOrNull(it)?.machine?.type },
+                onDismiss = { put(null) },
+            ) { type ->
+                dEd.editSong {
+                    if (d.track == null) it.addTrack(type).withDefaultScale(it.tracks.size)
+                    else it.changeMachine(d.track, type)
+                }
+                put(null)
+            }
+            is Dialog.TrackSettings -> if (d.index in dSong.tracks.indices) {
+                val tunings = remember { com.rm.acidulous.model.TuningStore.all(com.rm.acidulous.engine.EngineAssets.userRoot()) }
+                TrackSettingsDialog(dSong, d.index, tunings, onDismiss = { put(null) }) { edited ->
+                    // A dSong edit, not a track edit, since it's made from the grid
+                    // and the grid's undo is the dSong's.
+                    dEd.editSong { s -> s.copy(tracks = s.tracks.mapIndexed { i, t -> if (i == d.index) edited else t }) }
+                    put(null)
+                }
+            }
+            is Dialog.RenameScene -> dSong.scenes.getOrNull(d.index)?.let { scene ->
+                TextInputDialog(stringResource(Res.string.scene_name), scene.name, onDismiss = { put(null) }) { name ->
+                    // A blank name keeps the old one, as in the scene's settings.
+                    if (name.isNotBlank()) dEd.editSong { it.updateScene(d.index) { s -> s.copy(name = name) } }
+                    put(null)
+                }
+            }
+            is Dialog.RenameTrack -> TextInputDialog(stringResource(Res.string.main_track_name), dSong.tracks.getOrNull(d.index)?.name ?: "", onDismiss = { put(null) }) { name ->
+                dEd.editSong { it.renameTrack(d.index, name) }
+                put(null)
+            }
+            Dialog.Tempo -> {
+                // The song whose deck sets the clock: the queued one once it's
+                // handed over or while it plays alone, else the open one. Editing
+                // the other one wouldn't move the tempo.
+                val q = queue.queued
+                val leadQueued = q != null && (queue.handedOver || (!NativeEngine.deckIsPlaying(0) && NativeEngine.deckIsPlaying(1)))
+                val tEditor = if (leadQueued) q!!.editor else editor
+                TempoDialog(
+                    if (leadQueued) q!!.song else song, onDismiss = { put(null) },
+                    tunings = remember { com.rm.acidulous.model.TuningStore.all(com.rm.acidulous.engine.EngineAssets.userRoot()) },
+                    clickOn = clickOn, onClick = onClick,
+                ) { edited ->
+                    // The whole page comes back as one edit, so tempo, bar, swing and
+                    // key are one undo.
+                    tEditor.editSong { edited }
+                    put(null)
+                }
+            }
+            Dialog.Songs -> SongBrowserDialog(
+                names = songNames(), current = song.name,
+                onLoad = { name -> put(null); afterSaving { onLoad(name) } },
+                onDelete = onDelete,
+                onDismiss = { put(null) },
+                onQueue = { name -> put(null); queueSong(name) },
+            )
+            Dialog.QueueSong -> SongBrowserDialog(
+                names = songNames(), current = song.name,
+                onLoad = {}, onDelete = {}, onDismiss = { put(null) },
+                onQueue = { name -> put(null); queueSong(name) },
+                queueOnly = true,
+            )
+            Dialog.QueueChange -> queue.queued?.let { q -> QueueChangeDialog(q, onDismiss = { put(null) }) }
+            Dialog.Sets -> SetsDialog(
+                queue, songNames,
+                onPlay = { list, from ->
+                    put(null)
+                    afterSaving {
+                        val failed = queue.playSet(list, from, onLoad)
+                        if (failed.isNotEmpty()) note = Note(AppStrings.getString(Res.string.sets_skipped, failed.joinToString(", ")), null)
+                    }
+                },
+                onDismiss = { put(null) },
+            )
+            is Dialog.HandQueue -> queue.setNext?.let { next ->
+                PlainDialog(title = stringResource(Res.string.sets_hand_title, d.name), onDismiss = { put(null) }) {
+                    TextButton(onClick = { put(null); queueByHand(d.name, skip = true) }) {
+                        Text(stringResource(Res.string.sets_hand_skip, next.song), fontSize = 13.sp)
+                    }
+                    TextButton(onClick = { put(null); queueByHand(d.name, skip = false) }) {
+                        Text(stringResource(Res.string.sets_hand_back, next.song), fontSize = 13.sp)
+                    }
+                }
+            }
+            Dialog.Midi -> MidiDialog(
+                song, onDismiss = { put(null) },
+                onRemoveSongMapping = { m -> editor.editSong { it.copy(mappings = it.mappings - m) } },
+            )
+            Dialog.Help -> HelpDialog(onDismiss = { put(null) })
+            Dialog.Quantise -> QuantiseDialog(
+                current = UiPrefs.launchQuantise,
+                onPick = { bars ->
+                    UiPrefs.chooseQuantise(bars)
+                    NativeEngine.setLaunchQuantise(bars * song.signature.ticksPerBar)
+                },
+                onDismiss = { put(null) },
+            )
+            Dialog.SaveAs -> TextInputDialog(stringResource(Res.string.main_save_as_title), remember { SongStore.freeName(song.name) }, onDismiss = { put(null) }) { name ->
+                put(null)
+                unlessTaken(name) { onSaveAs(name) }
+            }
+            Dialog.NewSong -> TextInputDialog(stringResource(Res.string.main_new_song_title), remember { SongStore.freeName(untitled) }, onDismiss = { put(null) }) { name ->
+                put(null)
+                unlessTaken(name) { onNew(name) }
+            }
+            Dialog.Rename -> TextInputDialog(stringResource(Res.string.main_rename_title), hSong.name, onDismiss = { put(null) }) { name ->
+                put(null)
+                val q = if (hOther) queue.queued else null
+                if (name != hEditor.song.name) unlessTaken(name) {
+                    if (q != null) {
+                        val old = q.song.name
+                        queue.renamedQueued(SongStore.rename(q.song, old, name))
+                        com.rm.acidulous.model.SetStore.renameSong(old, name)
+                        queue.songRenamed(old, name)
+                    } else {
+                        onRename(name)
+                    }
+                }
+            }
+            is Dialog.SaveFirst -> PlainDialog(
+                title = stringResource(Res.string.main_unsaved_title),
+                onDismiss = { put(null) },
+                confirmLabel = stringResource(Res.string.main_save_first),
+                onConfirm = { put(null); onSave(); d.then() },
+            ) {
+                Text(
+                    stringResource(Res.string.main_unsaved_note, song.name),
+                    color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
+                )
+                TextButton(onClick = { put(null); d.then() }) {
+                    Text(stringResource(Res.string.main_dont_save), color = Acid.colors.red, fontSize = 13.sp)
+                }
+            }
+            is Dialog.Drop -> PlainDialog(title = stringResource(Res.string.deck_drop_title, d.name), onDismiss = { put(null) }) {
+                TextButton(onClick = { put(null); queue.drop(d.queuedSong, com.rm.acidulous.model.DropAt.NextLine) }) {
+                    Text(stringResource(Res.string.deck_drop_line), fontSize = 13.sp)
+                }
+                TextButton(onClick = { put(null); queue.drop(d.queuedSong, com.rm.acidulous.model.DropAt.LoopEnd) }) {
+                    Text(stringResource(Res.string.deck_drop_loop), fontSize = 13.sp)
+                }
+            }
+            is Dialog.Replace -> PlainDialog(
+                title = stringResource(Res.string.main_replace_title, d.name),
+                onDismiss = { put(null) },
+                confirmLabel = stringResource(Res.string.main_replace),
+                onConfirm = { put(null); d.then() },
+            ) {
+                Text(
+                    stringResource(Res.string.main_replace_note),
+                    color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
+                )
+            }
+        }
+    }
     /**
      * Song position and engine load.
      *
@@ -325,8 +589,8 @@ fun MainScreen(
                     // One entry per sounding track: its name and how far
                     // through its own clip's cycle it is. Every track keeps
                     // its own count. The focused song's tracks, with two on the grid.
-                    val song = fSong
-                    val launchesNow = if (focusOther) otherNow() else launchNow()
+                    val song = hSong
+                    val launchesNow = if (hOther || aIsOther) otherNow() else launchNow()
                     val live = song.tracks.indices.mapNotNull { t ->
                         val st = launchesNow.getOrElse(t) { LaunchState.idle }
                         if (!st.playing) {
@@ -467,7 +731,7 @@ fun MainScreen(
                 // In clip mode stop has two stages: once to let every clip
                 // finish its cycle, again to cut.
                 val anyLaunched = clipMode && (launches.any { it.playing } || otherLaunched.any { it.playing })
-                val anyStopping = clipMode && launches.any { it.stopping }
+                val anyStopping = clipMode && (launches.any { it.stopping } || otherLaunched.any { it.stopping })
                 // Upright the whole row is one bar: panic and the song pill at
                 // the left, the transport on the right, and the slack between
                 // them.
@@ -487,27 +751,27 @@ fun MainScreen(
                 // song's here and the clip's in the editor: the undo for
                 // whatever this screen edits.
                 BarButton(
-                    "\u21B6", Modifier.width(BarAnchor), enabled = fEditor.canUndoSong(),
-                    description = stringResource(Res.string.a11y_undo), caption = stringResource(Res.string.bar_undo),
-                ) { fEditor.undoSong(); lostKeys = 0 to lostKeys.second }
+                    "\u21B6", Modifier.width(BarAnchor), enabled = hEditable && hEditor.canUndoSong(),
+                    description = stringResource(Res.string.a11y_undo), icon = true,
+                ) { hEditor.undoSong(); lostKeys = 0 to lostKeys.second }
                 // Mapping mode is on a long press of redo instead of its own
                 // button, there's no room for one.
                 BarButton(
                     "\u21B7",
                     Modifier.width(BarAnchor).onLongPress { UiPrefs.chooseMapMode(!UiPrefs.mapMode) }.holdMark(),
                     colour = if (UiPrefs.mapMode) Acid.colors.accent else Color.Unspecified,
-                    enabled = fEditor.canRedoSong(),
-                    description = stringResource(Res.string.a11y_redo), caption = stringResource(Res.string.bar_redo),
+                    enabled = hEditable && hEditor.canRedoSong(),
+                    description = stringResource(Res.string.a11y_redo), icon = true,
                     actions = listOf(
                         action(stringResource(if (UiPrefs.mapMode) Res.string.a11y_mapping_off else Res.string.a11y_mapping_on)) {
                             UiPrefs.chooseMapMode(!UiPrefs.mapMode)
                         },
                     ),
-                ) { fEditor.redoSong() }
+                ) { hEditor.redoSong() }
                 BarButton(
                     "\u21C5", Modifier.width(BarAnchor),
                     colour = if (showMixer) Acid.colors.accent else Color.Unspecified,
-                    description = stringResource(Res.string.a11y_panel), caption = stringResource(Res.string.bar_mix),
+                    description = stringResource(Res.string.a11y_panel), icon = true,
                     state = stringResource(if (showMixer) Res.string.a11y_open else Res.string.a11y_closed),
                 ) { showMixer = !showMixer }
                 BarButton(
@@ -519,7 +783,7 @@ fun MainScreen(
                     Modifier.width(BarAnchor).mappable(MapTargets.action(Action.RecordArm.name)),
                     border = if (armed) Acid.colors.red else null,
                     onLongPress = { if (!UiPrefs.mapMode) onClick(!clickOn) },
-                    description = stringResource(Res.string.a11y_record), caption = stringResource(Res.string.bar_rec),
+                    description = stringResource(Res.string.a11y_record), icon = true,
                     state = stringResource(if (armed) Res.string.a11y_armed else Res.string.a11y_not_armed)
                         .let { if (clickOn) stringResource(Res.string.a11y_with_click, it) else it },
                     holdName = stringResource(if (clickOn) Res.string.a11y_click_off else Res.string.a11y_click_on),
@@ -533,7 +797,7 @@ fun MainScreen(
                     // to clear a mapping.
                     onLongPress = { if (!UiPrefs.mapMode) panicEverything() },
                     description = stringResource(if (playing) Res.string.a11y_stop else Res.string.a11y_play),
-                    caption = stringResource(if (playing) Res.string.bar_stop else Res.string.bar_play),
+                    icon = true,
                     holdName = stringResource(Res.string.a11y_stop_all),
                 ) {
                     when {
@@ -550,7 +814,7 @@ fun MainScreen(
     KeyScope(
         KeyAction.PlayStop to {
             val anyLaunched = clipMode && (launches.any { it.playing } || otherLaunched.any { it.playing })
-            val anyStopping = clipMode && launches.any { it.stopping }
+            val anyStopping = clipMode && (launches.any { it.stopping } || otherLaunched.any { it.stopping })
             when {
                 !playing -> com.rm.acidulous.engine.EngineSync.play(if (clipMode) 0 else positionNow().scene, clipMode)
                 clipMode && anyLaunched && !anyStopping -> com.rm.acidulous.AppState.queue.stopAllClips()
@@ -562,8 +826,8 @@ fun MainScreen(
             if (!song.loopSong) editor.replace(song.copy(loopSong = true))
             onLoopScene(!loopScene)
         },
-        KeyAction.Undo to { if (fEditor.canUndoSong()) { fEditor.undoSong(); lostKeys = 0 to lostKeys.second } },
-        KeyAction.Redo to { if (fEditor.canRedoSong()) fEditor.redoSong() },
+        KeyAction.Undo to { if (kEditor != null && kEditor.canUndoSong()) { kEditor.undoSong(); lostKeys = 0 to lostKeys.second } },
+        KeyAction.Redo to { if (kEditor != null && kEditor.canRedoSong()) kEditor.redoSong() },
         KeyAction.Panel to { showMixer = !showMixer },
         // The track the keys, MIDI and controller play.
         KeyAction.TrackPrev to { stepPlayedTrack(song, -1)?.let { picked = it to picked.second + 1 } },
@@ -583,11 +847,11 @@ fun MainScreen(
         ) {
             // The song's name; a dot after it means changes that aren't saved. Tap to rename.
             Text(
-                if (fEditor.dirty) "${fSong.name} •" else fSong.name,
+                if (hEditable && hEditor.dirty) "${hSong.name} •" else hSong.name,
                 color = Acid.colors.text, fontSize = 16.sp,
                 modifier = Modifier.flexible().clip(RoundedCornerShape(4.dp))
-                    .clickable { dialog = Dialog.Rename }
-                    .button(stringResource(Res.string.main_rename_title), onClick = { dialog = Dialog.Rename }, keyFocus = false),
+                    .clickable(enabled = hEditable) { dialog = Dialog.Rename }
+                    .button(stringResource(Res.string.main_rename_title), onClick = { if (hEditable) dialog = Dialog.Rename }, keyFocus = false),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             QueueTag(queue) { dialog = Dialog.QueueChange }
@@ -683,23 +947,14 @@ fun MainScreen(
         // without the other song, so the grid's shape stays the same when it
         // comes and goes and the open song's cells aren't built again.
         val stack = stackDecks(UiPrefs.twoSongs, shape)
-        val stacked = stack && other != null
+        val stacked = stack && gridOther != null
         // Two songs on a tablet too narrow for the open song's block and the
         // start of the other: each block takes half the width and scrolls
         // its own scenes, so both songs' tracks stay on screen.
-        val split = other != null && !stack && large && !talkBack && gridW > 0 &&
-            with(LocalDensity.current) { deckSplit(gridW.toDp().value, maxOf(song.scenes.size, other.scenes.size)) }
-        // The place a song just left, shown as a band to queue the next song
-        // into for a few bars, or until one is, then closed. Set as the
-        // second song goes, in the same frame.
-        var vacant by remember { mutableIntStateOf(-1) }
-        var hadTwo by remember { mutableStateOf(other != null) }
-        if (hadTwo != (other != null)) {
-            hadTwo = other != null
-            vacant = if (other != null) -1 else queue.slotOf(queue.freeDeck)
-        }
+        val split = gridOther != null && !stack && large && !talkBack && gridW > 0 &&
+            with(LocalDensity.current) { deckSplit(gridW.toDp().value, maxOf(song.scenes.size, gridOther!!.scenes.size)) }
         // Read as the band counts, so a tempo or signature change on the way follows.
-        val bandSong by rememberUpdatedState(song)
+        val bandSong by remember { mutableStateOf(song, referentialEqualityPolicy()) }.apply { value = song }
         LaunchedEffect(vacant) {
             if (vacant < 0) {
                 // Shut, or never open: once it has slid away the song left is slot 0, so the next one comes in after it.
@@ -725,8 +980,9 @@ fun MainScreen(
                 val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
                 val longSide = maxOf(window.width, window.height).toDp()
                 val top = if (com.rm.acidulous.AppHost.current.onDesktop && longSide > DesktopTabletMax) DesktopFitMax else cellMax / CELL_W
-                val rows = maxOf(song.tracks.size, other?.tracks?.size ?: 0)
-                gridFit(gridW.toDp().value, gridH.toDp().value, top, song.scenes.size, other?.scenes?.size, rows, split, stacked)
+                val shownA = if (bottomB && other != null && queue.slotOf(queue.playingDeck) != 0) other else song
+                val rows = maxOf(shownA.tracks.size, gridOther?.tracks?.size ?: 0)
+                gridFit(gridW.toDp().value, gridH.toDp().value, top, shownA.scenes.size, gridOther?.scenes?.size, rows, split, stacked)
             }
         }
         val cellW = if (fit != null) CELL_W * fit.first
@@ -790,7 +1046,7 @@ fun MainScreen(
         // Read by the gestures below, which are set up once: where a block
         // scrolls on its own, a scroll or pan moves the focused song's block.
         val focusedDeck = if (queue.focusQueued && other != null) queue.freeDeck else queue.playingDeck
-        val ownScroll = stack || split || other == null
+        val ownScroll = stack || split || gridOther == null
         val acrossScroll = rememberUpdatedState(if (!ownScroll) pairScroll else if (focusedDeck == 1) otherScroll else hScroll)
         // The pair's row starts where slot 0's song was scrolled, so its scenes don't move.
         LaunchedEffect(ownScroll) {
@@ -895,10 +1151,12 @@ fun MainScreen(
             // block is keyed by its engine deck, so a change recomposes it
             // rather than building another, and it moves without being
             // built again when its slot is renumbered.
-            val kept = other
+            val kept = gridOther
             val openSlot = queue.slotOf(queue.playingDeck)
             val otherSlot = 1 - openSlot
-            fun hasSong(slot: Int) = slot == openSlot || (slot == otherSlot && kept != null)
+            fun hasSong(slot: Int) = if (bottomB && other != null) slot == 0 else slot == openSlot || (slot == otherSlot && kept != null)
+            // The one place showing when a single block fills the grid.
+            val soleSlot = if (bottomB && other != null) 0 else openSlot
             // The mode switch sits in the corner of the first block shown.
             val toggleSlot = if (hasSong(0)) 0 else 1
             // Song mode: a tap on the other song's scene changes into it from there.
@@ -928,21 +1186,23 @@ fun MainScreen(
             // launched. Its windows open with `other` set, so they act on its song.
             val songBlock: @Composable (slot: Int, scenesModifier: Modifier) -> Unit = { slot, scenesModifier ->
             val open = slot == openSlot
-            val bSong = if (open) song else kept ?: song
+            val bSong = if (open) song else other ?: song
             val ed: SongEditor? = if (open) editor else otherEditor
             val editable = ed != null
             val ls = if (open) launches else otherLaunched
             val lsNow = if (open) launchNow else otherNow
             val bLooper = if (open) looper else otherLooper
             val bUndo = looperUndos.of(queue.deckIn(slot), bSong.name)
-            fun bDialog(d: Dialog) { if (editable) { if (!open) queue.focus(true); dialog = d } }
+            val onBottom = LocalDeckBottom.current
+            fun bDialog(d: Dialog) { if (editable) { if (!open) queue.focus(true); if (onBottom) bottomDialog = d else dialog = d } }
             fun bEdit(f: (Song) -> Song) { ed?.let { if (!open) queue.focus(true); it.editSong(f) } }
             fun bDeck(): com.rm.acidulous.model.SongDeck? = if (open) queue.openDeck else queue.queuedDeck
+            val cell = LocalSongCell.current
             Column(Modifier.width(cell.trackW)) {
                 if (slot == toggleSlot) ModeToggle(clipMode, onClipMode) else Spacer(Modifier.height(cell.sceneH))
                 bSong.tracks.forEachIndexed { index, track ->
-                    val row = remember(bSong, index) { Freeze.track(bSong, index) }
-                    val rowFrozen = remember(bSong, index) {
+                    val row = remember(Same(bSong), index) { Freeze.track(bSong, index) }
+                    val rowFrozen = remember(Same(bSong), index) {
                         bSong.scenes.count { track.clips[it.id]?.frozen != null }
                     }
                     val accent = Acid.colors.accent
@@ -1210,13 +1470,15 @@ fun MainScreen(
             // The divider between the two songs, naming the one that isn't
             // open, or the band between stacked songs, naming the one below
             // it. Its edge beside the focused song's block is lit.
-            val focusSlot = if (queue.focusQueued && kept != null) otherSlot else openSlot
-            val divider: @Composable (band: Boolean, size: Dp) -> Unit = { band, size ->
+            // [pair] is the song beside the open one, [undoOf] the song whose undo and redo
+            // a header shows (deck B's on the second screen), and [put] opens the drop's window.
+            val pairDivider: @Composable (pair: Song, band: Boolean, size: Dp, undoOf: SongEditor?, put: (Dialog) -> Unit) -> Unit = { pair, band, size, undoOf, put ->
                 val namesOpen = band && openSlot == 1
-                if (kept != null) DeckDivider(
-                    song = if (namesOpen) song else kept,
+                val focusSlot = if (queue.focusQueued) otherSlot else openSlot
+                DeckDivider(
+                    song = if (namesOpen) song else pair,
                     dirty = if (namesOpen) editor.dirty else otherEditor?.dirty == true,
-                    otherName = kept.name, otherDirty = otherEditor?.dirty == true, leads = if (namesOpen) !queue.handedOver else queue.handedOver,
+                    otherName = pair.name, otherDirty = otherEditor?.dirty == true, leads = if (namesOpen) !queue.handedOver else queue.handedOver,
                     height = size, band = band,
                     focusLeft = focusSlot == 0, focusRight = focusSlot == 1,
                     queued = queue.queued != null, handedOver = queue.handedOver,
@@ -1224,12 +1486,25 @@ fun MainScreen(
                     onSave = { queue.saveQueued(); note = Note(savedWord, null, 2000L) },
                     onUnload = { queue.unload() },
                     openName = song.name.ifEmpty { untitled },
-                    onDrop = { queuedSong -> dialog = Dialog.Drop(queuedSong, if (queuedSong) kept.name else song.name.ifEmpty { untitled }) },
+                    onDrop = { queuedSong -> put(Dialog.Drop(queuedSong, if (queuedSong) pair.name else song.name.ifEmpty { untitled })) },
+                    header = undoOf != null, undoOf = undoOf,
                 )
             }
+            val divider: @Composable (band: Boolean, size: Dp) -> Unit = { band, size ->
+                if (kept != null) pairDivider(kept, band, size, null) { dialog = it }
+            }
+            // Deck B's tab on the second screen builds this same block for place B, with
+            // the band naming its song as its header.
+            val deckBHost = if (!bottomB) null else DeckBHost(
+                if (other == null) null else if (openSlot == 1) song else other,
+                { bottomDialog = Dialog.QueueSong },
+                { dialogHost(bottomDialog) { bottomDialog = it } },
+                { h -> if (other != null) pairDivider(other, true, h, bEditor) { bottomDialog = it } },
+            ) { m -> songBlock(1, m) }
+            SideEffect { com.rm.acidulous.AppState.deckB.value = deckBHost }
             // A place left empty when a song unloads: a band to queue the
             // next song into it, which slides shut after a few bars.
-            val bandSlot = vacant.takeIf { it >= 0 && !hasSong(it) && kept == null }
+            val bandSlot = vacant.takeIf { it >= 0 && !hasSong(it) && kept == null && !bottomB }
             val emptyBand: @Composable (Modifier) -> Unit = { m ->
                 Box(
                     m.clipToBounds().background(Acid.colors.panelAlt)
@@ -1253,7 +1528,7 @@ fun MainScreen(
                 // Each place's height slides when a song comes or goes.
                 val addH = cell.cellH.coerceAtMost(CELL_H * AddButtonMax)
                 fun need(slot: Int): Float {
-                    val s = (if (slot == openSlot) song else kept) ?: return 0f
+                    val s = (if (!hasSong(slot)) null else if (slot == openSlot) song else other) ?: return 0f
                     val add = if (slot == openSlot || otherEditor != null) addH else 0.dp
                     return (cell.sceneH + cell.cellH * s.tracks.size + add + (if (slot == 1) StackBottomRoom else 0.dp)).value
                 }
@@ -1264,7 +1539,7 @@ fun MainScreen(
                     kept != null -> stackHeights(gridDp, band, need(0), need(1))
                     bandSlot == 0 -> band to (gridDp - band)
                     bandSlot == 1 -> (gridDp - band) to band
-                    openSlot == 0 -> gridDp to 0f
+                    soleSlot == 0 -> gridDp to 0f
                     else -> 0f to gridDp
                 }
                 // Animated by deck, so a song keeps its height when its slot is renumbered (see SongQueue.settle).
@@ -1394,8 +1669,8 @@ fun MainScreen(
                 val played = com.rm.acidulous.AppState.playedDeck
                 val playedSong = played.shownSong() ?: song
                 val playedEditor = played.editor ?: editor
-                // CrossfaderRow under the panel shows whenever a second song is loaded.
-                CompositionLocalProvider(LocalCrossfaderRow provides (queue.otherName != null)) {
+                // CrossfaderRow under the panel shows whenever the crossfader does (SongQueue.showsCrossfader).
+                CompositionLocalProvider(LocalCrossfaderRow provides queue.showsCrossfader) {
                 when (panelPage) {
                     1 -> CompositionLocalProvider(LocalSongDeck provides played) { HoldPage(playedSong, playedEditor, performTrack, performState, pageModifier) }
                     2 -> CompositionLocalProvider(LocalSongDeck provides played) { PadPage(playedSong, playedEditor, performTrack, performState, pageModifier) }
@@ -1432,216 +1707,7 @@ fun MainScreen(
 
     // --- Dialogs ------------------------------------------------------------------------------
     UnloadSaveDialog(queue)
-    // A window opened from the other song's block acts on it, and closes if it's gone.
-    val onOther = (dialog as? Dialog.OfSong)?.other == true
-    val otherQueued = queue.queued
-    val dEd = if (onOther && otherQueued != null) otherQueued.editor else editor
-    val dSong = if (onOther && otherQueued != null) otherQueued.observed else song
-    val dDeck = (if (onOther) queue.queuedDeck else null) ?: queue.openDeck
-    when (val d = if (onOther && otherQueued == null) null else dialog) {
-        null -> {}
-        is Dialog.SceneSettings -> dSong.scenes.getOrNull(d.index)?.let { scene ->
-            SceneSettingsDialog(scene, dSong.signature, onDismiss = { dialog = null }, bars = dSong.barsOf(scene), songTempo = dSong.tempo) { edited ->
-                dEd.editSong { it.updateScene(d.index) { edited } }
-                dialog = null
-            }
-        }
-        is Dialog.ClipSettings -> {
-            val current = dSong.tracks.getOrNull(d.track)?.clips?.get(d.sceneId) ?: dSong.emptyClipFor(d.sceneId)
-            ClipSettingsDialog(
-                current,
-                onDismiss = { dialog = null },
-                tempo = dSong.scenes.firstOrNull { it.id == d.sceneId }?.tempo?.bpm ?: dSong.tempo,
-                outdated = Freeze.stale(dSong, d.sceneId, current),
-                onFreeze = { dialog = null; onFreeze(dDeck, listOf(Freeze.Target(d.track, d.sceneId))) },
-                onThaw = { dialog = null; onThaw(dDeck, listOf(Freeze.Target(d.track, d.sceneId))) },
-                onClear = {
-                    dialog = null
-                    dEd.editSongClip(d.track, d.sceneId) { it.cleared() }
-                    note = Note(clearedClip, dEd.song, by = dEd)
-                },
-                onCopy = {
-                    dialog = null
-                    ClipClipboard.put(
-                        current,
-                        dSong.tracks.getOrNull(d.track)?.name ?: "",
-                        dSong.scenes.firstOrNull { it.id == d.sceneId }?.name ?: "",
-                    )
-                },
-                onCut = {
-                    dialog = null
-                    ClipClipboard.put(
-                        current,
-                        dSong.tracks.getOrNull(d.track)?.name ?: "",
-                        dSong.scenes.firstOrNull { it.id == d.sceneId }?.name ?: "",
-                    )
-                    dEd.editSongClip(d.track, d.sceneId) { it.cleared() }
-                },
-                onPaste = {
-                    dialog = null
-                    // Pastes the whole clip, not a merge. That's why pasting
-                    // over a clip asks first.
-                    ClipClipboard.take()?.let { pasted ->
-                        dEd.editSongClip(d.track, d.sceneId) { pasted }
-                    }
-                },
-            ) { edited ->
-                dEd.editSongClip(d.track, d.sceneId) { edited }
-                dialog = null
-            }
-        }
-        is Dialog.PickMachine -> MachinePickerDialog(
-            current = d.track?.let { dSong.tracks.getOrNull(it)?.machine?.type },
-            onDismiss = { dialog = null },
-        ) { type ->
-            dEd.editSong {
-                if (d.track == null) it.addTrack(type).withDefaultScale(it.tracks.size)
-                else it.changeMachine(d.track, type)
-            }
-            dialog = null
-        }
-        is Dialog.TrackSettings -> if (d.index in dSong.tracks.indices) {
-            val tunings = remember { com.rm.acidulous.model.TuningStore.all(com.rm.acidulous.engine.EngineAssets.userRoot()) }
-            TrackSettingsDialog(dSong, d.index, tunings, onDismiss = { dialog = null }) { edited ->
-                // A dSong edit, not a track edit, since it's made from the grid
-                // and the grid's undo is the dSong's.
-                dEd.editSong { s -> s.copy(tracks = s.tracks.mapIndexed { i, t -> if (i == d.index) edited else t }) }
-                dialog = null
-            }
-        }
-        is Dialog.RenameScene -> dSong.scenes.getOrNull(d.index)?.let { scene ->
-            TextInputDialog(stringResource(Res.string.scene_name), scene.name, onDismiss = { dialog = null }) { name ->
-                // A blank name keeps the old one, as in the scene's settings.
-                if (name.isNotBlank()) dEd.editSong { it.updateScene(d.index) { s -> s.copy(name = name) } }
-                dialog = null
-            }
-        }
-        is Dialog.RenameTrack -> TextInputDialog(stringResource(Res.string.main_track_name), dSong.tracks.getOrNull(d.index)?.name ?: "", onDismiss = { dialog = null }) { name ->
-            dEd.editSong { it.renameTrack(d.index, name) }
-            dialog = null
-        }
-        Dialog.Tempo -> {
-            // The song whose deck sets the clock: the queued one once it's
-            // handed over or while it plays alone, else the open one. Editing
-            // the other one wouldn't move the tempo.
-            val q = queue.queued
-            val leadQueued = q != null && (queue.handedOver || (!NativeEngine.deckIsPlaying(0) && NativeEngine.deckIsPlaying(1)))
-            val tEditor = if (leadQueued) q!!.editor else editor
-            TempoDialog(
-                if (leadQueued) q!!.song else song, onDismiss = { dialog = null },
-                tunings = remember { com.rm.acidulous.model.TuningStore.all(com.rm.acidulous.engine.EngineAssets.userRoot()) },
-                clickOn = clickOn, onClick = onClick,
-            ) { edited ->
-                // The whole page comes back as one edit, so tempo, bar, swing and
-                // key are one undo.
-                tEditor.editSong { edited }
-                dialog = null
-            }
-        }
-        Dialog.Songs -> SongBrowserDialog(
-            names = songNames(), current = song.name,
-            onLoad = { name -> dialog = null; afterSaving { onLoad(name) } },
-            onDelete = onDelete,
-            onDismiss = { dialog = null },
-            onQueue = { name -> dialog = null; queueSong(name) },
-        )
-        Dialog.QueueSong -> SongBrowserDialog(
-            names = songNames(), current = song.name,
-            onLoad = {}, onDelete = {}, onDismiss = { dialog = null },
-            onQueue = { name -> dialog = null; queueSong(name) },
-            queueOnly = true,
-        )
-        Dialog.QueueChange -> queue.queued?.let { q -> QueueChangeDialog(q, onDismiss = { dialog = null }) }
-        Dialog.Sets -> SetsDialog(
-            queue, songNames,
-            onPlay = { list, from ->
-                dialog = null
-                afterSaving {
-                    val failed = queue.playSet(list, from, onLoad)
-                    if (failed.isNotEmpty()) note = Note(AppStrings.getString(Res.string.sets_skipped, failed.joinToString(", ")), null)
-                }
-            },
-            onDismiss = { dialog = null },
-        )
-        is Dialog.HandQueue -> queue.setNext?.let { next ->
-            PlainDialog(title = stringResource(Res.string.sets_hand_title, d.name), onDismiss = { dialog = null }) {
-                TextButton(onClick = { dialog = null; queueByHand(d.name, skip = true) }) {
-                    Text(stringResource(Res.string.sets_hand_skip, next.song), fontSize = 13.sp)
-                }
-                TextButton(onClick = { dialog = null; queueByHand(d.name, skip = false) }) {
-                    Text(stringResource(Res.string.sets_hand_back, next.song), fontSize = 13.sp)
-                }
-            }
-        }
-        Dialog.Midi -> MidiDialog(
-            song, onDismiss = { dialog = null },
-            onRemoveSongMapping = { m -> editor.editSong { it.copy(mappings = it.mappings - m) } },
-        )
-        Dialog.Help -> HelpDialog(onDismiss = { dialog = null })
-        Dialog.Quantise -> QuantiseDialog(
-            current = UiPrefs.launchQuantise,
-            onPick = { bars ->
-                UiPrefs.chooseQuantise(bars)
-                NativeEngine.setLaunchQuantise(bars * song.signature.ticksPerBar)
-            },
-            onDismiss = { dialog = null },
-        )
-        Dialog.SaveAs -> TextInputDialog(stringResource(Res.string.main_save_as_title), remember { SongStore.freeName(song.name) }, onDismiss = { dialog = null }) { name ->
-            dialog = null
-            unlessTaken(name) { onSaveAs(name) }
-        }
-        Dialog.NewSong -> TextInputDialog(stringResource(Res.string.main_new_song_title), remember { SongStore.freeName(untitled) }, onDismiss = { dialog = null }) { name ->
-            dialog = null
-            unlessTaken(name) { onNew(name) }
-        }
-        Dialog.Rename -> TextInputDialog(stringResource(Res.string.main_rename_title), fSong.name, onDismiss = { dialog = null }) { name ->
-            dialog = null
-            val q = if (focusOther) queue.queued else null
-            if (name != fEditor.song.name) unlessTaken(name) {
-                if (q != null) {
-                    val old = q.song.name
-                    queue.renamedQueued(SongStore.rename(q.song, old, name))
-                    com.rm.acidulous.model.SetStore.renameSong(old, name)
-                    queue.songRenamed(old, name)
-                } else {
-                    onRename(name)
-                }
-            }
-        }
-        is Dialog.SaveFirst -> PlainDialog(
-            title = stringResource(Res.string.main_unsaved_title),
-            onDismiss = { dialog = null },
-            confirmLabel = stringResource(Res.string.main_save_first),
-            onConfirm = { dialog = null; onSave(); d.then() },
-        ) {
-            Text(
-                stringResource(Res.string.main_unsaved_note, song.name),
-                color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
-            )
-            TextButton(onClick = { dialog = null; d.then() }) {
-                Text(stringResource(Res.string.main_dont_save), color = Acid.colors.red, fontSize = 13.sp)
-            }
-        }
-        is Dialog.Drop -> PlainDialog(title = stringResource(Res.string.deck_drop_title, d.name), onDismiss = { dialog = null }) {
-            TextButton(onClick = { dialog = null; queue.drop(d.queuedSong, com.rm.acidulous.model.DropAt.NextLine) }) {
-                Text(stringResource(Res.string.deck_drop_line), fontSize = 13.sp)
-            }
-            TextButton(onClick = { dialog = null; queue.drop(d.queuedSong, com.rm.acidulous.model.DropAt.LoopEnd) }) {
-                Text(stringResource(Res.string.deck_drop_loop), fontSize = 13.sp)
-            }
-        }
-        is Dialog.Replace -> PlainDialog(
-            title = stringResource(Res.string.main_replace_title, d.name),
-            onDismiss = { dialog = null },
-            confirmLabel = stringResource(Res.string.main_replace),
-            onConfirm = { dialog = null; d.then() },
-        ) {
-            Text(
-                stringResource(Res.string.main_replace_note),
-                color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
-            )
-        }
-    }
+    dialogHost(dialog) { dialog = it }
     exportState?.let { ExportDialog(it, onCancel = onExportCancel, onDismiss = onExportDismiss, onShare = onShareExport) }
 }
 
@@ -2085,16 +2151,35 @@ private fun QuantiseDialog(current: Int, onPick: (Int) -> Unit, onDismiss: () ->
 @Composable
 private fun ModeToggle(clipMode: Boolean, onClipMode: (Boolean) -> Unit) {
     val cell = LocalSongCell.current
+    // The whole grid is built again for the other mode, which takes a frame
+    // or more on a phone. So a tap shows the new mode on the button first and
+    // the switch itself goes out on the frame after.
+    var showing by remember { mutableStateOf<Boolean?>(null) }
+    val modeNow by rememberUpdatedState(clipMode)
+    val switchNow by rememberUpdatedState(onClipMode)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val shown = showing ?: clipMode
     Box(
         Modifier
             .mappable(MapTargets.action(Action.ClipMode.name))
             .width(cell.trackW).height(cell.sceneH).padding(3.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (clipMode) Acid.colors.accentDim else Acid.colors.control)
-            .clickable { onClipMode(!clipMode) }
+            .background(if (shown) Acid.colors.accentDim else Acid.colors.control)
+            .clickable {
+                val waiting = showing != null
+                showing = !shown
+                if (!waiting) scope.launch {
+                    // The first frame draws the button, the second takes the switch.
+                    androidx.compose.runtime.withFrameNanos { }
+                    androidx.compose.runtime.withFrameNanos { }
+                    val to = showing
+                    showing = null
+                    if (to != null && to != modeNow) switchNow(to)
+                }
+            }
             .button(
                 stringResource(Res.string.a11y_grid_mode),
-                stringResource(if (clipMode) Res.string.a11y_grid_clips else Res.string.a11y_grid_song),
+                stringResource(if (shown) Res.string.a11y_grid_clips else Res.string.a11y_grid_song),
             ),
         contentAlignment = Alignment.Center,
     ) {
@@ -2102,11 +2187,21 @@ private fun ModeToggle(clipMode: Boolean, onClipMode: (Boolean) -> Unit) {
         // is near black and accentDim is dark olive in the dark theme, so
         // onAccent here would be unreadable.
         Text(
-            stringResource(if (clipMode) Res.string.main_mode_clip else Res.string.main_mode_song),
+            stringResource(if (shown) Res.string.main_mode_clip else Res.string.main_mode_song),
             color = Acid.colors.textMid,
             fontSize = AcidText.label, maxLines = 1,
         )
     }
+}
+
+/**
+ * A remember key that matches only the same instance. remember keeps the
+ * first of two equal keys, so a Song key after a load or an edit that changed
+ * nothing compared every note on each recomposition.
+ */
+private class Same(val of: Any?) {
+    override fun equals(other: Any?): Boolean = other is Same && other.of === of
+    override fun hashCode(): Int = 0
 }
 
 private val TRACK_W = 96.dp
@@ -2435,6 +2530,12 @@ private fun DeckDivider(
     otherDirty: Boolean = dirty,
     /** [song] sets the tempo, so its tempo is lit. */
     leads: Boolean = handedOver,
+    /**
+     * Song B's header on the second screen, a small copy of the top bar: its name (a tap
+     * opens the menu), tempo, and undo and redo for [undoOf].
+     */
+    header: Boolean = false,
+    undoOf: SongEditor? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val accent = Acid.colors.accent
@@ -2459,6 +2560,51 @@ private fun DeckDivider(
                 onClick = { menu = false; SetRecorder.toggle() },
             )
         }
+    }
+    if (header) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
+            // The top bar's pills at its width, narrower before the name runs out of room.
+            val pill = if (maxWidth >= 220.dp) BarAnchor else 36.dp
+            val tempo = maxWidth >= 180.dp
+            val glyph = with(LocalDensity.current) { (height * 0.6f).toSp() }
+            Row(
+                Modifier.fillMaxSize().drawBehind {
+                    if (focusRight) drawRect(accent, topLeft = Offset(0f, size.height - 2.dp.toPx()), size = Size(size.width, 2.dp.toPx()))
+                },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(4.dp))
+                        .then(if (queued) Modifier.clickable { menu = true } else Modifier)
+                        .button(stringResource(Res.string.a11y_deck_menu, otherName), onClick = if (queued) ({ menu = true }) else null, keyFocus = false)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Like the top bar's "file ▾": the name, then the mark of its menu.
+                    Box(Modifier.weight(1f, fill = false)) {
+                        Text(
+                            if (queued) "$name ▾" else name,
+                            color = Acid.colors.textHi, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        menuItems()
+                    }
+                    if (tempo) Text("%.1f".format(song.tempo), color = tempoColour, fontSize = AcidText.caption, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+                }
+                if (undoOf != null) {
+                    BarButton(
+                        "\u21B6", Modifier.width(pill).fillMaxHeight(), enabled = undoOf.canUndoSong(),
+                        description = stringResource(Res.string.a11y_undo), icon = true, iconSize = glyph,
+                    ) { undoOf.undoSong() }
+                    BarButton(
+                        "\u21B7", Modifier.width(pill).fillMaxHeight(), enabled = undoOf.canRedoSong(),
+                        description = stringResource(Res.string.a11y_redo), icon = true, iconSize = glyph,
+                    ) { undoOf.redoSong() }
+                }
+            }
+        }
+        return
     }
     if (band) {
         Row(
@@ -2516,6 +2662,52 @@ private fun DeckDivider(
                 Text("▾", color = Acid.colors.accent, fontSize = 20.sp)
                 // In the mark's box so the menu opens beside it, not at the divider's top or bottom edge.
                 menuItems()
+            }
+        }
+    }
+}
+
+/** The song block is being drawn on the second screen, so its windows open there. */
+private val LocalDeckBottom = androidx.compose.runtime.compositionLocalOf { false }
+
+/**
+ * The second screen's deck B tab: place B's song block, built by [MainScreen] and drawn here
+ * in the bottom's own composition, or the queue band while [song] is null. Windows it
+ * opens come up on the bottom screen.
+ */
+class DeckBHost internal constructor(
+    private val song: Song?,
+    private val onQueue: () -> Unit,
+    private val windows: @Composable () -> Unit,
+    private val header: @Composable (height: Dp) -> Unit,
+    private val block: @Composable (Modifier) -> Unit,
+) {
+    /** Song B's name and menu (hand over, save, drop, unload), tempo, undo and redo, [height] tall. Nothing while its place is empty. */
+    @Composable
+    fun Header(height: Dp) = header(height)
+
+    @Composable
+    fun Show(modifier: Modifier) {
+        val queue = com.rm.acidulous.AppState.queue
+        windows()
+        Box(modifier.background(Acid.colors.panelAlt)) {
+            if (song == null) {
+                val label = stringResource(Res.string.queue_slot)
+                Box(Modifier.fillMaxSize().clickable { onQueue() }.button(label, onClick = onQueue, keyFocus = false), contentAlignment = Alignment.Center) {
+                    Text(label, color = Acid.colors.textMid, fontSize = AcidText.label, textAlign = TextAlign.Center)
+                }
+            } else BoxWithConstraints(Modifier.fillMaxSize()) {
+                val top = (if (largeScreen()) CellMaxWLarge else CellMaxW) / CELL_W
+                val fit = gridFit(maxWidth.value, maxHeight.value, top, song.scenes.size, null, song.tracks.size, false)
+                val cell = SongCell(TRACK_W * fit.first, CELL_W * fit.first, CELL_H * fit.second, SCENE_H * fit.second)
+                val h = androidx.compose.foundation.rememberScrollState()
+                val v = androidx.compose.foundation.rememberScrollState()
+                CompositionLocalProvider(LocalSongCell provides cell, LocalDeckBottom provides true) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScrollWithBar(v)
+                            .onTouch { queue.focus(queue.playingDeck != queue.deckIn(1)) },
+                    ) { Row { block(Modifier.horizontalScrollWithBar(h)) } }
+                }
             }
         }
     }

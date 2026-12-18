@@ -86,6 +86,12 @@ object AppState {
     /** The companion is up and showing right now, so the main screen can hand things to it. */
     val secondScreenShown: MutableState<Boolean> = mutableStateOf(false)
 
+    /** The place a song just left on the song screen (see MainScreen), -1 for none. */
+    val vacantSlot: androidx.compose.runtime.MutableIntState = androidx.compose.runtime.mutableIntStateOf(-1)
+
+    /** Set by the song screen while the second screen's deck B tab is up: place B's grid to draw there. */
+    val deckB: MutableState<com.rm.acidulous.ui.DeckBHost?> = mutableStateOf(null)
+
     /** A panel action is running that the second screen asked for, so what it opens goes there. */
     var fromBottom: Boolean = false
 

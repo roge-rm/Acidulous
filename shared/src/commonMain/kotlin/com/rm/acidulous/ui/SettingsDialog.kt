@@ -54,30 +54,55 @@ fun SettingsDialog(
     onDismiss: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(0) }
+    // The audio tab's readings, kept here so they have one reader however
+    // many times the window lays out its pages.
+    val readings = remember { AudioReadings() }
+    LaunchedEffect(readings) { readings.follow() }
+    // What's open from a page, kept here since the window composes each page
+    // more than once and can switch which copy it shows on a resize.
+    val open = remember { SettingsOpen() }
     // The same shell as the machine picker: the body is as tall as the
     // tallest tab so the window and the Done button don't move between tabs.
     TabbedDialog(
         title = stringResource(Res.string.settings_title),
         selected = tab,
         pages = listOf(
-            { DisplayTab() },
-            { AudioTab(trackNames) },
+            { DisplayTab(open) },
+            { AudioTab(trackNames, readings) },
             { RecordTab(onSound) },
-            { NewSongSection() },
+            { NewSongSection(open) },
         ),
         onDismiss = onDismiss,
         spacing = 6.dp,
         pageNames = stringArrayResource(Res.array.settings_tabs).toList(),
         onSelectPage = { tab = it },
+        fillShortPages = true,
     )
+    if (open.keys.value) KeysDialog { open.keys.value = false }
+    if (open.machine.value) {
+        MachinePickerDialog(
+            current = UiPrefs.newMachine,
+            onDismiss = { open.machine.value = false },
+            none = stringResource(Res.string.settings_machine_none_about),
+        ) { type -> UiPrefs.chooseNewMachine(type); open.machine.value = false }
+    }
+}
+
+/** The windows and menus open from the settings pages; see [SettingsDialog]. */
+private class SettingsOpen {
+    val keys = mutableStateOf(false)
+    val machine = mutableStateOf(false)
+    val language = mutableStateOf(false)
+    val signature = mutableStateOf(false)
+    val root = mutableStateOf(false)
+    val scale = mutableStateOf(false)
 }
 
 // There's no midi tab. Where an arriving note lands is set in the MIDI
 // window's `in` tab instead.
 
 @Composable
-private fun DisplayTab() {
-    var showKeys by remember { mutableStateOf(false) }
+private fun DisplayTab(open: SettingsOpen) {
     // Cards of switches, like every settings window.
     WindowCards {
         WindowCard(stringResource(Res.string.settings_screen)) {
@@ -95,7 +120,7 @@ private fun DisplayTab() {
             if (com.rm.acidulous.AppHost.current.canChooseLanguage) {
                 SwitchMenu(
                     stringResource(Res.string.settings_language), stringArrayResource(Res.array.settings_language_choices).toList(),
-                    UiPrefs.language.ordinal,
+                    UiPrefs.language.ordinal, menuOpen = open.language,
                 ) { UiPrefs.chooseLanguage(UiPrefs.Language.entries[it]) }
             }
             // Changes the size of this window too, as you tap it.
@@ -133,10 +158,9 @@ private fun DisplayTab() {
                 UiPrefs.chooseDiagnostics(it == 0)
             }
             // Its own window, since twenty actions would make every page this tall.
-            SwitchGrid(stringResource(Res.string.settings_keyboard), listOf(stringResource(Res.string.settings_keys_button)), -1) { showKeys = true }
+            SwitchGrid(stringResource(Res.string.settings_keyboard), listOf(stringResource(Res.string.settings_keys_button)), -1) { open.keys.value = true }
         }
     }
-    if (showKeys) KeysDialog { showKeys = false }
     // Only shown when the screen can't give the size asked for. See
     // ui/UiScale.kt for the cap.
     val applied = LocalUiScale.current
@@ -149,8 +173,64 @@ private fun DisplayTab() {
 private const val RACKS = 16
 private const val BLOCK_FRAMES = 64
 
+/**
+ * Where the time actually went: the worst case and which part was slow.
+ * Reading clears both peaks, and this is a second reader after the
+ * diagnostics line. That's deliberate: opening the window zeroes them, so it
+ * shows the worst since you opened it.
+ */
+private class AudioReadings {
+    var worst by mutableStateOf(0)
+    var phases by mutableStateOf(IntArray(NativeEngine.Phase.entries.size))
+    var racks by mutableStateOf(IntArray(RACKS))
+    /** Whether each track was playing frozen audio when it set that peak. */
+    var rackFrozen by mutableStateOf(BooleanArray(RACKS))
+    var interrupted by mutableStateOf(0f)
+    var coresNow by mutableStateOf(1)
+    var waitPeak by mutableStateOf(0)
+
+    init {
+        // The peak since this was opened.
+        NativeEngine.readWorkerWaitPeakUs()
+    }
+
+    suspend fun follow() {
+        while (true) {
+            worst = maxOf(worst, NativeEngine.worstBlockUs)
+            val next = phases.copyOf()
+            for (p in NativeEngine.Phase.entries) {
+                next[p.ordinal] = maxOf(next[p.ordinal], NativeEngine.worstPhaseUs(p))
+            }
+            phases = next
+            val byRack = racks.copyOf()
+            val wasFrozen = rackFrozen.copyOf()
+            for (r in 0 until RACKS) {
+                // The flag and the peak are still read (the snowflake needs the
+                // peak) but the percentile is what's shown, and it's just assigned.
+                val frozen = NativeEngine.worstRackWasFrozen(r)
+                if (NativeEngine.worstRackUs(r) > 0) wasFrozen[r] = frozen
+                byRack[r] = NativeEngine.rackPercentileUs(r)
+            }
+            racks = byRack
+            rackFrozen = wasFrozen
+            interrupted = NativeEngine.interruptedPercent
+            coresNow = NativeEngine.coresInUse
+            waitPeak = maxOf(waitPeak, NativeEngine.readWorkerWaitPeakUs())
+            delay(120)
+        }
+    }
+
+    fun reset() {
+        worst = 0
+        phases = IntArray(NativeEngine.Phase.entries.size)
+        racks = IntArray(RACKS)
+        rackFrozen = BooleanArray(RACKS)
+        NativeEngine.resetRackCosts()
+    }
+}
+
 @Composable
-private fun AudioTab(trackNames: List<String>) {
+private fun AudioTab(trackNames: List<String>, readings: AudioReadings) {
     // The actual numbers matter here, since only the device can say if it
     // keeps up with a given buffer.
     val burst = NativeEngine.framesPerBurst.coerceAtLeast(1)
@@ -207,45 +287,13 @@ private fun AudioTab(trackNames: List<String>) {
             }
         }
     }
-    // Where the time actually went: the worst case and which part was slow.
-    // Reading clears both peaks, and this is a second reader after the
-    // diagnostics line. That's deliberate: opening this page zeroes them, so
-    // it shows the worst since you opened it.
-    var worst by remember { mutableStateOf(0) }
-    var phases by remember { mutableStateOf(IntArray(NativeEngine.Phase.entries.size)) }
-    var racks by remember { mutableStateOf(IntArray(RACKS)) }
-    // Whether each track was playing frozen audio when it set that peak.
-    var rackFrozen by remember { mutableStateOf(BooleanArray(RACKS)) }
-    var interrupted by remember { mutableStateOf(0f) }
-    var coresNow by remember { mutableStateOf(1) }
-    // The peak since this was opened.
-    remember { NativeEngine.readWorkerWaitPeakUs() }
-    var waitPeak by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            worst = maxOf(worst, NativeEngine.worstBlockUs)
-            val next = phases.copyOf()
-            for (p in NativeEngine.Phase.entries) {
-                next[p.ordinal] = maxOf(next[p.ordinal], NativeEngine.worstPhaseUs(p))
-            }
-            phases = next
-            val byRack = racks.copyOf()
-            val wasFrozen = rackFrozen.copyOf()
-            for (r in 0 until RACKS) {
-                // The flag and the peak are still read (the snowflake needs the
-                // peak) but the percentile is what's shown, and it's just assigned.
-                val frozen = NativeEngine.worstRackWasFrozen(r)
-                if (NativeEngine.worstRackUs(r) > 0) wasFrozen[r] = frozen
-                byRack[r] = NativeEngine.rackPercentileUs(r)
-            }
-            racks = byRack
-            rackFrozen = wasFrozen
-            interrupted = NativeEngine.interruptedPercent
-            coresNow = NativeEngine.coresInUse
-            waitPeak = maxOf(waitPeak, NativeEngine.readWorkerWaitPeakUs())
-            delay(120)
-        }
-    }
+    val worst = readings.worst
+    val phases = readings.phases
+    val racks = readings.racks
+    val rackFrozen = readings.rackFrozen
+    val interrupted = readings.interrupted
+    val coresNow = readings.coresNow
+    val waitPeak = readings.waitPeak
     // Against one 64-frame block's budget, not the whole callback's. The worst
     // block is one render, so the callback's budget overstated the headroom
     // by a factor of three.
@@ -328,13 +376,7 @@ private fun AudioTab(trackNames: List<String>) {
                     Text(l, color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp, modifier = Modifier.fillMaxWidth())
                 }
             }
-            if (precise) SwitchGrid("peaks", listOf("reset"), -1) {
-                worst = 0
-                phases = IntArray(NativeEngine.Phase.entries.size)
-                racks = IntArray(RACKS)
-                rackFrozen = BooleanArray(RACKS)
-                NativeEngine.resetRackCosts()
-            }
+            if (precise) SwitchGrid("peaks", listOf("reset"), -1) { readings.reset() }
         }
         // What a game controller sends: its buttons' codes and its axes, live,
         // so its buttons can be given jobs that fit it.
@@ -351,12 +393,20 @@ private fun AudioTab(trackNames: List<String>) {
                     for (a in Pad.axes) add("%-9s %+.2f  rests within %.2f".format(a.name, a.value, a.flat))
                 }
             }
-            androidx.compose.foundation.layout.Column(Modifier.cardLine()) {
-                for (l in pad) {
-                    Text(
-                        l, color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.fillMaxWidth(),
-                    )
+            // Sideways, in columns as tall as the readings, so a controller
+            // with many buttons doesn't make the window the screen's height.
+            val wide = LocalDialogWide.current
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                for (column in if (wide) pad.chunked(ReadingLines) else listOf(pad)) {
+                    androidx.compose.foundation.layout.Column(if (wide) Modifier else Modifier.cardLine()) {
+                        for (l in column) {
+                            Text(
+                                l, color = Acid.colors.textDim, fontSize = AcidText.label, lineHeight = 14.sp,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                modifier = if (wide) Modifier else Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -403,9 +453,8 @@ private fun RecordTab(onSound: ((RecorderPage) -> Unit)?) {
 }
 
 @Composable
-private fun NewSongSection() {
+private fun NewSongSection(open: SettingsOpen) {
     val sig = UiPrefs.newSignature
-    var pickingMachine by remember { mutableStateOf(false) }
     WindowCards {
         WindowCard(stringResource(Res.string.settings_new_song)) {
             CountKnob(stringResource(Res.string.settings_tempo), UiPrefs.newTempo.roundToInt(), 40..240, "%.0f".format(UiPrefs.newTempo), PanelAmber) {
@@ -414,13 +463,13 @@ private fun NewSongSection() {
             val sigIndex = SIGNATURES.indexOf(sig).coerceAtLeast(0)
             CountKnob(
                 stringResource(Res.string.settings_signature), sigIndex, 0 until SIGNATURES.size, "${sig.beats}/${sig.unit}",
-                choices = SIGNATURES.map { "${it.beats}/${it.unit}" },
+                choices = SIGNATURES.map { "${it.beats}/${it.unit}" }, listOpen = open.signature,
             ) { UiPrefs.chooseNewSignature(SIGNATURES[it]) }
             // The machine on a new song's first track, picked with the same
             // picker as the arranger's "+ track", or none for a song that
             // starts with no tracks.
             val machineLabel = UiPrefs.newMachine.ifEmpty { stringResource(Res.string.picker_machine_none) }
-            SwitchGrid(stringResource(Res.string.settings_machine), listOf(machineLabel), -1) { pickingMachine = true }
+            SwitchGrid(stringResource(Res.string.settings_machine), listOf(machineLabel), -1) { open.machine.value = true }
             // The scale a new track starts in, in the same card so a lone
             // switch doesn't get a row of its own. A Scale modifier is set to
             // it, so the keyboard and roll match the song from the first note.
@@ -429,21 +478,14 @@ private fun NewSongSection() {
             if (UiPrefs.newScaleOn) {
                 val key = UiPrefs.newScaleKey
                 val scale = UiPrefs.newScaleIndex
-                CountKnob(stringResource(Res.string.settings_root), key, 0..11, Scales.rootName(key, scale), PanelAmber, choices = (0 until 12).map { Scales.rootName(it, scale) }) {
+                CountKnob(stringResource(Res.string.settings_root), key, 0..11, Scales.rootName(key, scale), PanelAmber, choices = (0 until 12).map { Scales.rootName(it, scale) }, listOpen = open.root) {
                     UiPrefs.chooseNewScale(true, it, scale)
                 }
-                CountKnob(stringResource(Res.string.settings_scale), scale, 0 until Scales.names.size, Scales.names[scale], width = 132.dp, choices = Scales.names) {
+                CountKnob(stringResource(Res.string.settings_scale), scale, 0 until Scales.names.size, Scales.names[scale], width = 132.dp, choices = Scales.names, listOpen = open.scale) {
                     UiPrefs.chooseNewScale(true, key, it)
                 }
             }
         }
-    }
-    if (pickingMachine) {
-        MachinePickerDialog(
-            current = UiPrefs.newMachine,
-            onDismiss = { pickingMachine = false },
-            none = stringResource(Res.string.settings_machine_none_about),
-        ) { type -> UiPrefs.chooseNewMachine(type); pickingMachine = false }
     }
 }
 

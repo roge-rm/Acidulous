@@ -263,6 +263,8 @@ class Engine : public Rack::ModifiedNoteSink {
     /** Starts decks whose leader's song ends in this block, after the transport and before the schedulers. */
     void followDecks();
     void followStart(int32_t d, int64_t at, int64_t glide, int32_t scene = 0);
+    /** Deck [d], already playing, becomes the open deck and leads, gliding to its tempo over [glide] ticks. */
+    void takeOver(int32_t d, int64_t glide);
     /** Deck [leader]'s song just ended: a deck following it hears so. */
     void markLeaderEnded(int32_t leader);
     /** Counts deck [d]'s silent blocks from its master's peak this block. */

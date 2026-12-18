@@ -211,7 +211,7 @@ internal val LocalCrossfaderRow = androidx.compose.runtime.compositionLocalOf { 
  */
 @Composable
 internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
-    if (queue.otherName == null) return
+    if (!queue.showsCrossfader) return
     val h = if (largeScreen()) 40.dp else 26.dp
     CrossfaderLine(queue, playingName, Modifier.fillMaxWidth().background(Acid.colors.bar).padding(horizontal = 8.dp).height(h))
 }
@@ -223,7 +223,7 @@ internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
  */
 @Composable
 internal fun CrossfaderLine(queue: SongQueue, playingName: String, modifier: Modifier) {
-    if (queue.otherName == null) return
+    if (!queue.showsCrossfader) return
     val a = queue.nameIn(0, playingName) ?: ""
     val b = queue.nameIn(1, playingName) ?: ""
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

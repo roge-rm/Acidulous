@@ -296,10 +296,14 @@ internal fun CountKnob(
      * step.
      */
     pick: ((Int) -> Unit)? = null,
+    /** Whether the list is open, for a caller that keeps it; see [LocalMeasureOnly]. */
+    listOpen: androidx.compose.runtime.MutableState<Boolean>? = null,
     set: (Int) -> Unit,
 ) {
     val span = (range.last - range.first).coerceAtLeast(1)
-    var open by remember { mutableStateOf(false) }
+    val ownOpen = remember { mutableStateOf(false) }
+    var open by (listOpen ?: ownOpen)
+    val listShown = open && !LocalMeasureOnly.current
     androidx.compose.foundation.layout.Box {
         Knob(
             label = label, value = (value - range.first).toFloat() / span, display = display,
@@ -313,7 +317,7 @@ internal fun CountKnob(
         )
         if (choices != null) {
             val scroll = androidx.compose.foundation.rememberScrollState()
-            androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            androidx.compose.material3.DropdownMenu(expanded = listShown, onDismissRequest = { open = false }) {
                 ScaledMenu(scroll) {
                     choices.forEachIndexed { i, name ->
                         val v = range.first + i
@@ -330,8 +334,8 @@ internal fun CountKnob(
                 }
             }
             // Open scrolled to the current value, not the top of a list of 128.
-            androidx.compose.runtime.LaunchedEffect(open) {
-                if (!open) return@LaunchedEffect
+            androidx.compose.runtime.LaunchedEffect(listShown) {
+                if (!listShown) return@LaunchedEffect
                 val max = androidx.compose.runtime.snapshotFlow { scroll.maxValue }.first { it > 0 && it < Int.MAX_VALUE }
                 val at = (value - range.first).toFloat() / (choices.size - 1).coerceAtLeast(1)
                 scroll.scrollTo((max * at).roundToInt())

@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -294,7 +295,7 @@ fun ClipSettingsDialog(
 
 @Composable
 internal fun WindowCard(title: String, content: @Composable () -> Unit) =
-    Group(title, perLine = 4, centred = true, background = com.rm.acidulous.ui.theme.Acid.colors.cardAlt, content = content)
+    Group(title, perLine = 4, centred = true, background = com.rm.acidulous.ui.theme.Acid.colors.cardAlt, wrap = true, content = content)
 
 /** The height every machine row shares: a name and its line. */
 private val MACHINE_ROW_H = 68.dp
@@ -699,6 +700,12 @@ private fun PackedCards(gap: Dp, content: @Composable () -> Unit) {
     if (fit != null) androidx.compose.runtime.DisposableEffect(fit) { onDispose { fit.forget(me) } }
     // Stacked cards wrap their controls, so a narrower card is a taller one.
     val canNarrow = LocalPanelStacked.current
+    val pageWidth = LocalPageWidth.current
+    if (pageWidth != null) androidx.compose.runtime.DisposableEffect(pageWidth) { onDispose { pageWidth.forget(me) } }
+    // The copies measured only, never placed; see [LocalMeasureOnly].
+    val measureOnly: @Composable () -> Unit = remember(content) {
+        { androidx.compose.runtime.CompositionLocalProvider(LocalMeasureOnly provides true) { content() } }
+    }
     androidx.compose.ui.layout.SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
         val width = constraints.maxWidth
         val space = gap.roundToPx()
@@ -708,7 +715,7 @@ private fun PackedCards(gap: Dp, content: @Composable () -> Unit) {
         // the window shrinks to one card a line and has to scroll.
         val reference = if (fit != null) maxOf(width, fit.probe, (FitMaxW - FitChromeW).roundToPx()) else width
         val loose = androidx.compose.ui.unit.Constraints(maxWidth = reference)
-        val parts = subcompose("widths", content)
+        val parts = subcompose("widths", measureOnly)
         // The narrowest each card can be without cutting anything off (a
         // switch, a knob, a word). Only asked when a page is being tried next
         // to another. A card Compose can't answer for (one built on a
@@ -728,7 +735,7 @@ private fun PackedCards(gap: Dp, content: @Composable () -> Unit) {
             fun used(line: List<Int>) = line.sumOf { natural[it] } + space * (line.size - 1)
             val alone = lines.indices.filter { l -> lines[l].size == 1 && natural[lines[l][0]] * 2 <= width }
             if (alone.isNotEmpty()) {
-                val tries = subcompose("narrow", content)
+                val tries = subcompose("narrow", measureOnly)
                 for (l in alone.reversed()) {
                     val i = lines[l].singleOrNull() ?: continue
                     // One try per card: a measurable measures once per pass.
@@ -746,6 +753,7 @@ private fun PackedCards(gap: Dp, content: @Composable () -> Unit) {
                 }
             }
         }
+        pageWidth?.report(me, lines.maxOfOrNull { l -> l.sumOf { natural[it] } + space * (l.size - 1) } ?: 0)
         // Each line's cards share out the leftover width in proportion. The
         // widest unstretched line is reported to the window below.
         val widths = IntArray(natural.size)
@@ -759,7 +767,7 @@ private fun PackedCards(gap: Dp, content: @Composable () -> Unit) {
                 widths[i] = natural[i] + extra
             }
         }
-        val tall = subcompose("heights", content).mapIndexed { i, m ->
+        val tall = subcompose("heights", measureOnly).mapIndexed { i, m ->
             m.measure(androidx.compose.ui.unit.Constraints.fixedWidth(widths[i])).height
         }
         // The same lines at the reference width, for the window.
@@ -1173,6 +1181,8 @@ fun TabbedDialog(
     pageNames: List<String>? = null,
     onSelectPage: ((Int) -> Unit)? = null,
     chips: (@Composable () -> Unit)? = null,
+    /** Sideways, let a short page wrap its cards into more lines to fill the window; see [TallestOf]. */
+    fillShortPages: Boolean = false,
 ) {
     val tabs: (@Composable () -> Unit)? = chips ?: if (pageNames != null && onSelectPage != null) {
         { SectionChips(pageNames, selected) { onSelectPage(it) } }
@@ -1190,7 +1200,7 @@ fun TabbedDialog(
         title, onDismiss, dismissLabel, maxBodyHeight,
         confirmLabel = confirmLabel, confirmEnabled = confirmEnabled, onConfirm = onConfirm, chips = tabs, wideHeader = wideHeader, keys = keys,
     ) {
-        TallestOf(selected, pages, spacing)
+        TallestOf(selected, pages, spacing, fillShortPages)
     }
 }
 
@@ -1249,6 +1259,8 @@ private fun DialogShell(
     body: @Composable () -> Unit,
 ) {
     var bodyViewport by remember { androidx.compose.runtime.mutableIntStateOf(Int.MAX_VALUE) }
+    // The most the body could be, in px: what the screen leaves it.
+    var bodyRoom by remember { androidx.compose.runtime.mutableIntStateOf(Int.MAX_VALUE) }
     val c = com.rm.acidulous.ui.theme.Acid.colors
     // The height cap is the smaller of what was asked for and the screen.
     // 560dp suits an upright phone, but a turned phone has less than that,
@@ -1278,6 +1290,8 @@ private fun DialogShell(
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPanelStacked provides false,
             LocalStackedPerLine provides StackedPerLine,
+            LocalLeastLines provides 1,
+            LocalPageWidth provides null,
         ) {
         // A dialog is its own window, so its keys don't pass through
         // MainActivity. The hub is asked here instead, before and after the
@@ -1401,6 +1415,11 @@ private fun DialogShell(
                         // of the screen.
                         Modifier.weight(1f, fill = false)
                             .heightIn(max = maxBodyHeight)
+                            .layout { m, c ->
+                                if (c.hasBoundedHeight) bodyRoom = c.maxHeight
+                                val p = m.measure(c)
+                                layout(p.width, p.height) { p.place(0, 0) }
+                            }
                             .onSizeChanged { bodyViewport = it.height }
                             .verticalScrollWithBar(bodyScroll)
                             .padding(end = if (bodyScroll.maxValue in 1 until Int.MAX_VALUE) 10.dp else 0.dp)
@@ -1415,6 +1434,7 @@ private fun DialogShell(
                             LocalDialogCompact provides compact,
                             LocalDialogFit provides (if (wide && roomy) fit else null),
                             LocalDialogViewport provides bodyViewport,
+                            LocalDialogRoom provides bodyRoom,
                         ) { body() }
                     }
                     // No dismiss label and no action means no footer at all,
@@ -1469,6 +1489,9 @@ private val FitMinTabsW = 640.dp
 /** The narrowest window that lays a window's cards side by side; see [DialogShell]. */
 private val WideCardsMinW = 600.dp
 
+/** The most the window's body could be, in px, with the screen's height. */
+private val LocalDialogRoom = androidx.compose.runtime.compositionLocalOf { Int.MAX_VALUE }
+
 /** How tall the window's body shows, in px, so a short page isn't padded past it. */
 private val LocalDialogViewport = androidx.compose.runtime.compositionLocalOf { Int.MAX_VALUE }
 
@@ -1476,28 +1499,115 @@ private val LocalDialogViewport = androidx.compose.runtime.compositionLocalOf { 
  * Measures every page, shows one, and takes the height of the biggest, but
  * no taller than the body shows: a page that fits never scrolls through
  * space left for a longer one.
+ *
+ * With [fillShort], in a wide window whose tallest page takes at least half
+ * the height the screen leaves, a page under two thirds of it is also tried with its cards in at least two lines (see
+ * [LocalLeastLines]), and shown that way if it still fits and fills the
+ * window better, so a page isn't one long row with the window empty under it.
  */
 @Composable
-private fun TallestOf(selected: Int, pages: List<@Composable () -> Unit>, spacing: Dp) {
+private fun TallestOf(selected: Int, pages: List<@Composable () -> Unit>, spacing: Dp, fillShort: Boolean = false) {
     val viewport = LocalDialogViewport.current
+    val bodyRoom = LocalDialogRoom.current
+    val wide = LocalDialogWide.current
+    val outerMeasureOnly = LocalMeasureOnly.current
+    // Kept from pass to pass, so a pass with nothing new recomposes no page:
+    // each copy's card widths, its content, and which copy is placed.
+    val widths = remember { HashMap<Any, PageWidth>() }
+    val contents = remember { HashMap<Any, PageContent>() }
+    var shownKey by remember { mutableStateOf<Any?>(null) }
     androidx.compose.ui.layout.SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
         val loose = constraints.copy(minHeight = 0)
-        // Each page is wrapped in a column here rather than trusted to be one
-        // box. Otherwise a page with three sibling sections would be measured
-        // as three children and placed on top of each other.
-        val measured = pages.indices.map { i ->
-            subcompose(i) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing)) {
-                    pages[i]()
+        fun measure(key: Any, i: Int, least: Int): Pair<List<androidx.compose.ui.layout.Placeable>, Int> {
+            // How wide this copy's cards are, before they're stretched.
+            val used = widths.getOrPut(key) { PageWidth() }
+            val page = pages[i]
+            val content = contents[key]?.takeIf { it.page === page && it.spacing == spacing && it.outer == outerMeasureOnly }?.content ?: run {
+                // Each page is wrapped in a column here rather than trusted to be one
+                // box. Otherwise a page with three sibling sections would be measured
+                // as three children and placed on top of each other.
+                val made: @Composable () -> Unit = {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalLeastLines provides least, LocalPageWidth provides used,
+                        LocalMeasureOnly provides (outerMeasureOnly || shownKey != key),
+                    ) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing)) {
+                            page()
+                        }
+                    }
                 }
-            }.map { it.measure(loose) }
+                contents[key] = PageContent(page, spacing, outerMeasureOnly, made)
+                made
+            }
+            val placed = subcompose(key, content).map { it.measure(loose) }
+            return placed to used.px
         }
-        val tallest = measured.maxOfOrNull { page -> page.maxOfOrNull { it.height } ?: 0 } ?: 0
-        val shown = measured.getOrNull(selected).orEmpty()
-        val height = maxOf(shown.maxOfOrNull { it.height } ?: 0, minOf(tallest, viewport))
+        fun height(page: List<androidx.compose.ui.layout.Placeable>) = page.maxOfOrNull { it.height } ?: 0
+        val measured = pages.indices.map { i -> measure(i, i, 1) }
+        // How much of the room a page fills, by whichever way it fills less.
+        fun filled(page: Pair<List<androidx.compose.ui.layout.Placeable>, Int>): Float {
+            val w = if (page.second > 0) page.second.toFloat() / constraints.maxWidth.coerceAtLeast(1) else 1f
+            return minOf(w, height(page.first).toFloat() / bodyRoom)
+        }
+        // Only once the window is tall anyway, at least half the room: a
+        // window that floats on a big screen stays as compact as it is.
+        val tallest = measured.maxOfOrNull { height(it.first) } ?: 0
+        val fill = fillShort && wide && bodyRoom != Int.MAX_VALUE && tallest * 2 >= bodyRoom
+        // Only a page under two thirds of the room is tried, since a second
+        // line is rarely less than half as tall again. It's kept if it fits
+        // and fills the window better, so a page of a few controls isn't made
+        // narrow and tall.
+        val chosenKeys = arrayOfNulls<Any>(pages.size)
+        val chosen = if (!fill) measured.mapIndexed { i, page -> chosenKeys[i] = i; page.first } else measured.mapIndexed { i, page ->
+            chosenKeys[i] = i
+            if (height(page.first) * 3 > bodyRoom * 2) return@mapIndexed page.first
+            val key = "more $i"
+            val more = measure(key, i, 2)
+            if (height(more.first) in (height(page.first) + 1)..bodyRoom && filled(more) > filled(page)) {
+                chosenKeys[i] = key
+                more.first
+            } else page.first
+        }
+        val shown = chosen.getOrNull(selected).orEmpty()
+        // Only the placed copy opens its menus; the rest are measured only.
+        val nowShown = chosenKeys.getOrNull(selected)
+        if (shownKey != nowShown) shownKey = nowShown
+        // The body's room once it's known, since the viewport is only as
+        // tall as the pages were last time.
+        val cap = if (fillShort && wide && bodyRoom != Int.MAX_VALUE) bodyRoom else viewport
+        val height = maxOf(height(shown), minOf(chosen.maxOfOrNull { height(it) } ?: 0, cap))
         layout(constraints.maxWidth, height) { shown.forEach { it.place(0, 0) } }
     }
 }
+
+/** One page copy's content in [TallestOf], kept while what it was made from is the same. */
+private class PageContent(val page: @Composable () -> Unit, val spacing: Dp, val outer: Boolean, val content: @Composable () -> Unit)
+
+/**
+ * The widest line of cards on a page, in px, before they're stretched; see [TallestOf].
+ * Each card block reports its own, when it changes. Plain fields, read only in layout.
+ */
+internal class PageWidth {
+    private val reports = HashMap<Any, Int>()
+    val px: Int get() = reports.values.maxOrNull() ?: 0
+    fun report(who: Any, px: Int) { if (reports[who] != px) reports[who] = px }
+    fun forget(who: Any) { reports.remove(who) }
+}
+
+/**
+ * A copy of the content composed only to be measured and never placed, as in
+ * [TallestOf] and [PackedCards]. Menus stay shut in it, so a menu whose state
+ * is shared between copies opens once, in the placed copy.
+ */
+internal val LocalMeasureOnly = androidx.compose.runtime.compositionLocalOf { false }
+
+internal val LocalPageWidth = androidx.compose.runtime.compositionLocalOf<PageWidth?> { null }
+
+/**
+ * The fewest lines a window card wraps its controls into when sideways; see
+ * [TallestOf] and WrapLines.
+ */
+internal val LocalLeastLines = androidx.compose.runtime.compositionLocalOf { 1 }
 
 // --- The vocabulary every window shares --------------------------------------------
 

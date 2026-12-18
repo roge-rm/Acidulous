@@ -597,7 +597,7 @@ fun EditScreen(
             if (!landscape && views < 3) Spacer(Modifier.barSpace())
             BarButton(
                 "\u21B6", anchor, enabled = editor.canUndo(trackIndex),
-                description = stringResource(Res.string.a11y_undo), caption = stringResource(Res.string.bar_undo),
+                description = stringResource(Res.string.a11y_undo), icon = true,
             ) { selection = emptySet(); editor.undo(trackIndex) }
             // Mapping mode on a long press of redo, same as the arranger.
             BarButton(
@@ -605,7 +605,7 @@ fun EditScreen(
                 anchor.onLongPress { UiPrefs.chooseMapMode(!UiPrefs.mapMode) }.holdMark(),
                 colour = if (UiPrefs.mapMode) Acid.colors.accent else Color.Unspecified,
                 enabled = editor.canRedo(trackIndex),
-                description = stringResource(Res.string.a11y_redo), caption = stringResource(Res.string.bar_redo),
+                description = stringResource(Res.string.a11y_redo), icon = true,
                 actions = listOf(
                     action(stringResource(if (UiPrefs.mapMode) Res.string.a11y_mapping_off else Res.string.a11y_mapping_on)) {
                         UiPrefs.chooseMapMode(!UiPrefs.mapMode)
@@ -615,7 +615,7 @@ fun EditScreen(
             // One glyph each so they read as one group at any width.
             BarButton(
                 "\u21C5", anchor,
-                description = stringResource(Res.string.a11y_panel), caption = stringResource(Res.string.bar_mix),
+                description = stringResource(Res.string.a11y_panel), icon = true,
                 state = stringResource(if (panel == 2) Res.string.a11y_open else Res.string.a11y_closed),
                 colour = if (panel == 2 && !(square && squareKeys)) Acid.colors.accent else Color.Unspecified,
             ) {
@@ -631,7 +631,7 @@ fun EditScreen(
                 anchor.mappable(MapTargets.action(Action.RecordArm.name)),
                 border = if (armed) Acid.colors.red else null,
                 onLongPress = { if (!UiPrefs.mapMode) onClick(!clickOn) },
-                description = stringResource(Res.string.a11y_record), caption = stringResource(Res.string.bar_rec),
+                description = stringResource(Res.string.a11y_record), icon = true,
                 state = stringResource(if (armed) Res.string.a11y_armed else Res.string.a11y_not_armed)
                     .let { if (clickOn) stringResource(Res.string.a11y_with_click, it) else it },
                 holdName = stringResource(if (clickOn) Res.string.a11y_click_off else Res.string.a11y_click_on),
@@ -644,7 +644,7 @@ fun EditScreen(
                 // same reason.
                 onLongPress = { if (!UiPrefs.mapMode) panicEverything() },
                 description = stringResource(if (playing) Res.string.a11y_stop else Res.string.a11y_play),
-                caption = stringResource(if (playing) Res.string.bar_stop else Res.string.bar_play),
+                icon = true,
                 holdName = stringResource(Res.string.a11y_stop_all),
             ) {
                 if (playing) NativeEngine.transportStop() else com.rm.acidulous.engine.EngineSync.play(song.scenes.indexOf(scene), UiPrefs.clipMode)

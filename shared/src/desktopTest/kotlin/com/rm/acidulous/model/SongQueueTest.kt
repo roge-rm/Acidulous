@@ -473,6 +473,35 @@ class SongQueueTest {
     }
 
     @Test
+    fun theCrossfaderStaysWhileItTurnsDownTheSongLeftAlone() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }
+        assertTrue(queue.showsCrossfader)
+        // All the way to the open song, then a change into the queued one and the old one unloads.
+        queue.moveCrossfader(0f)
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        queue.poll(main.song)
+        queue.poll(main.song)
+        assertFalse(queue.twoSongs)
+        // Next is alone and turned down: the crossfader stays where it was, and shows.
+        assertEquals(0f, queue.crossfader)
+        assertEquals(1f, queue.crossfaderToOther)
+        assertTrue(queue.showsCrossfader)
+        assertTrue(queue.showsSongStrips)
+        assertNull(queue.nameIn(0, main.song.name))
+        assertEquals("Next", queue.nameIn(1, main.song.name))
+        queue.settle()
+        assertTrue(queue.showsCrossfader)
+        // Moved to the centre it hides, as with one song.
+        queue.moveCrossfaderToOther(0.5f)
+        assertFalse(queue.showsCrossfader)
+        assertFalse(queue.showsSongStrips)
+    }
+
+    @Test
     fun theSongLeftAloneBecomesSlotZeroAndTheNextComesInAfterIt() = withSongFile { dir, read ->
         for (n in listOf("B", "C")) songFile(dir, Fixtures.song().copy(name = n))
         val decks = FakeDecks()
@@ -641,6 +670,76 @@ class SongQueueTest {
         assertEquals("clear 0", decks.log.last())
         assertEquals(1, decks.lead)
         assertFalse(queue.active)
+    }
+
+    @Test
+    fun backInSongModeAQueuedSongPlayingByHandIsArmedAgain() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song()) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }
+        queue.poll(main.song)
+        assertNotNull(decks.follows[1])
+        // Clip mode: a scene launched on the queued song, the change is off.
+        queue.launchScene(7L)
+        decks.sounding[1] = true
+        decks.quiet[1] = false
+        queue.poll(main.song, clipMode = true)
+        assertNull(decks.follows[1])
+        assertTrue(queue.queuedSounding)
+        // Song mode again: armed as before, and the engine takes the playing deck over at the open song's end.
+        queue.poll(main.song)
+        assertEquals(listOf(0L, 0L, 0L), decks.follows[1])
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        queue.poll(main.song)
+        assertEquals(1, queue.playingDeck)
+        assertEquals("Next", main.song.name)
+    }
+
+    @Test
+    fun afterAHandLaunchedTakeOverASongQueuedOnTheFreedDeckStartsFromATappedScene() = withSongFile { dir, read ->
+        for (n in listOf("Next", "Again")) songFile(dir, Fixtures.song().copy(name = n))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song()) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }
+        // Started by hand in clip mode, then taken over in song mode at the open song's end.
+        queue.launchScene(7L)
+        decks.sounding[1] = true
+        decks.quiet[1] = false
+        queue.poll(main.song, clipMode = true)
+        decks.sounding[1] = false
+        queue.poll(main.song)
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        queue.poll(main.song)
+        assertEquals(1, queue.playingDeck)
+        assertEquals(1, decks.open)
+        assertEquals(1, decks.lead)
+        // The old song stops and unloads, and its deck is cleared.
+        decks.quiet[0] = true
+        queue.poll(main.song)
+        assertNull(queue.otherSong)
+        assertTrue("clear 0" in decks.log)
+        assertNull(decks.follows[1])
+        // Queued on the freed deck: armed after the open one, not playing by hand.
+        runBlocking { queue.queue("Again") }
+        assertEquals(0, queue.queued?.deck)
+        queue.poll(main.song)
+        assertEquals(listOf(1L, 0L, 0L), decks.follows[0])
+        assertFalse(queue.queuedSounding)
+        assertFalse(queue.focusQueued)
+        // A tap on its first scene: it comes in there, at the end of the open song's scene.
+        queue.jumpTo(0)
+        queue.poll(main.song, playingScene = 0)
+        assertEquals(0, decks.jumps[0])
+        assertEquals(0, queue.jumpScene)
+        decks.state[0] = DeckHost.STARTED or DeckHost.ENDED
+        queue.poll(main.song)
+        assertEquals(0, queue.playingDeck)
+        assertEquals(0, decks.open)
+        assertEquals("Again", main.song.name)
+        assertEquals(-1, queue.jumpScene)
     }
 
     @Test

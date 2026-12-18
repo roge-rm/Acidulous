@@ -1180,9 +1180,12 @@ internal fun SwitchMenu(
     labels: List<String>,
     selected: Int,
     modifier: Modifier = Modifier,
+    /** Whether the menu is open, for a caller that keeps it; see [LocalMeasureOnly]. */
+    menuOpen: androidx.compose.runtime.MutableState<Boolean>? = null,
     onPick: (Int) -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
+    val ownOpen = remember { mutableStateOf(false) }
+    var open by (menuOpen ?: ownOpen)
     val current = labels.getOrNull(selected).orEmpty()
     val name = if (label.isEmpty()) current else stringResource(Res.string.a11y_named, label, current)
     // A knob-sized square like the other buttons, as wide as its word needs.
@@ -1203,7 +1206,7 @@ internal fun SwitchMenu(
                 )
             }
             val scroll = rememberScrollState()
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenu(expanded = open && !LocalMeasureOnly.current, onDismissRequest = { open = false }) {
                 ScaledMenu(scroll) {
                     labels.forEachIndexed { i, l ->
                         val on = i == selected
@@ -1625,6 +1628,12 @@ internal fun Group(
      * also a window's, so cards in a window need a different one to be visible.
      */
     background: Color = Acid.colors.card,
+    /**
+     * Sideways, wrap the controls into even lines when one row is wider than
+     * the card can be, instead of cutting them off. Windows use it; a
+     * machine panel's row scrolls instead.
+     */
+    wrap: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (inGridCards()) { GridCard(title, background, content); return }
@@ -1672,6 +1681,10 @@ internal fun Group(
             ) { content() }
             return@Column
         }
+        if (wrap) {
+            WrapLines(if (centred) Modifier.align(Alignment.CenterHorizontally) else Modifier) { content() }
+            return@Column
+        }
         Row(
             // A window's card, stretched to share a line, keeps its controls
             // in the middle, as it does upright.
@@ -1696,36 +1709,10 @@ private fun EvenLines(modifier: Modifier, perLine: Int, centred: Boolean, conten
         val lineGap = 4.dp.roundToPx()
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val placeables = measurables.map { it.measure(loose) }
-        val n = placeables.size
         val most = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
         val widths = placeables.map { it.width }
         fun lineWidth(from: Int, to: Int) = (from until to).sumOf { widths[it] } + gap * (to - from - 1).coerceAtLeast(0)
-        fun fits(from: Int, to: Int) = to - from <= perLine.coerceAtLeast(1) && (to - from == 1 || lineWidth(from, to) <= most)
-        // The fewest lines it takes, then the split into that many whose
-        // widest line is narrowest (ties go to the earlier, fuller lines).
-        val breaks = mutableListOf<Int>()
-        if (n > 0) {
-            var lines = 1
-            while (lines < n) {
-                // best[k][i]: the narrowest widest line putting the first i in k lines.
-                val inf = Int.MAX_VALUE
-                val best = Array(lines + 1) { IntArray(n + 1) { inf } }
-                val from = Array(lines + 1) { IntArray(n + 1) { -1 } }
-                best[0][0] = 0
-                for (k in 1..lines) for (i in 1..n) for (j in k - 1 until i) {
-                    if (best[k - 1][j] == inf || !fits(j, i)) continue
-                    val worst = maxOf(best[k - 1][j], lineWidth(j, i))
-                    if (worst < best[k][i]) { best[k][i] = worst; from[k][i] = j }
-                }
-                if (best[lines][n] != inf) {
-                    var i = n
-                    for (k in lines downTo 1) { breaks.add(0, i); i = from[k][i] }
-                    break
-                }
-                lines++
-            }
-            if (breaks.isEmpty()) for (i in 1..n) breaks.add(i)
-        }
+        val breaks = evenBreaks(widths, gap, most, perLine)
         // Each line as wide as its controls and as tall as its tallest.
         var start = 0
         val rows = breaks.map { end -> (start until end).also { start = end } }
@@ -1739,6 +1726,97 @@ private fun EvenLines(modifier: Modifier, perLine: Int, centred: Boolean, conten
                 for (i in r) {
                     placeables[i].placeRelative(x, y)
                     x += placeables[i].width + gap
+                }
+                y += heights[line] + lineGap
+            }
+        }
+    }
+}
+
+/**
+ * Where controls of these [widths] break into lines (each line's end index):
+ * as few lines of [most] as fit, at most [perLine] to a line and no fewer
+ * than [fewest], then the split whose widest line is narrowest (ties go to
+ * the earlier, fuller lines).
+ */
+private fun evenBreaks(widths: List<Int>, gap: Int, most: Int, perLine: Int, fewest: Int = 1): List<Int> {
+    val n = widths.size
+    fun lineWidth(from: Int, to: Int) = (from until to).sumOf { widths[it] } + gap * (to - from - 1).coerceAtLeast(0)
+    fun fits(from: Int, to: Int) = to - from <= perLine.coerceAtLeast(1) && (to - from == 1 || lineWidth(from, to) <= most)
+    // The fewest lines it takes, then the split into that many whose
+    // widest line is narrowest (ties go to the earlier, fuller lines).
+    val breaks = mutableListOf<Int>()
+    if (n > 0) {
+        var lines = fewest.coerceAtLeast(1)
+        while (lines < n) {
+            // best[k][i]: the narrowest widest line putting the first i in k lines.
+            val inf = Int.MAX_VALUE
+            val best = Array(lines + 1) { IntArray(n + 1) { inf } }
+            val from = Array(lines + 1) { IntArray(n + 1) { -1 } }
+            best[0][0] = 0
+            for (k in 1..lines) for (i in 1..n) for (j in k - 1 until i) {
+                if (best[k - 1][j] == inf || !fits(j, i)) continue
+                val worst = maxOf(best[k - 1][j], lineWidth(j, i))
+                if (worst < best[k][i]) { best[k][i] = worst; from[k][i] = j }
+            }
+            if (best[lines][n] != inf) {
+                var i = n
+                for (k in lines downTo 1) { breaks.add(0, i); i = from[k][i] }
+                break
+            }
+            lines++
+        }
+        if (breaks.isEmpty()) for (i in 1..n) breaks.add(i)
+    }
+    return breaks
+}
+
+/**
+ * A window card's controls sideways: one row, bottom aligned, while they fit
+ * the card's width (and [LocalLeastLines] allows), and otherwise
+ * [evenBreaks] lines. Each line is as tall as
+ * its tallest control, and a control that fills its height (a switch) is
+ * stretched to it, as in a Row of IntrinsicSize.Max.
+ *
+ * Composed twice: once loose for the widths, and once to ask each line's
+ * height and show them, since asking first means measuring only once.
+ */
+@Composable
+private fun WrapLines(modifier: Modifier, content: @Composable () -> Unit) {
+    val least = LocalLeastLines.current
+    // The widths copy is never placed; see [LocalMeasureOnly].
+    val measureOnly: @Composable () -> Unit = remember(content) {
+        { androidx.compose.runtime.CompositionLocalProvider(LocalMeasureOnly provides true) { content() } }
+    }
+    androidx.compose.ui.layout.SubcomposeLayout(modifier) { constraints ->
+        val gap = 6.dp.roundToPx()
+        val lineGap = 6.dp.roundToPx()
+        val most = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+        val sized = subcompose("sizes", measureOnly).map { it.measure(Constraints(maxWidth = most)) }
+        val widths = sized.map { it.width }
+        var start = 0
+        val breaks = evenBreaks(widths, gap, most, Int.MAX_VALUE, fewest = minOf(least, widths.size))
+        val rows = breaks.map { end -> (start until end).also { start = end } }
+        val shown = subcompose("shown", content)
+        // As tall as its tallest control asks, as a Row of IntrinsicSize.Max
+        // works it out. Measured loose, a switch is as tall as its cap.
+        val heights = rows.map { r -> r.maxOf { shown.getOrNull(it)?.maxIntrinsicHeight(widths[it]) ?: sized[it].height } }
+        val placed = arrayOfNulls<androidx.compose.ui.layout.Placeable>(sized.size)
+        rows.forEachIndexed { line, r ->
+            for (i in r) placed[i] = shown.getOrNull(i)?.measure(Constraints(maxWidth = most, maxHeight = heights[line]))
+        }
+        fun lineW(r: IntRange) = r.sumOf { placed[it]?.width ?: 0 } + gap * (r.count() - 1).coerceAtLeast(0)
+        val width = maxOf(constraints.minWidth, rows.maxOfOrNull { lineW(it) } ?: 0).coerceAtMost(most)
+        val height = (heights.sum() + lineGap * (rows.size - 1).coerceAtLeast(0)).coerceAtLeast(constraints.minHeight)
+        layout(width, height) {
+            var y = 0
+            rows.forEachIndexed { line, r ->
+                // Each line centred, like the card's single row.
+                var x = ((width - lineW(r)) / 2).coerceAtLeast(0)
+                for (i in r) {
+                    val p = placed[i] ?: continue
+                    p.placeRelative(x, y + heights[line] - p.height)
+                    x += p.width + gap
                 }
                 y += heights[line] + lineGap
             }

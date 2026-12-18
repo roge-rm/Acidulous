@@ -513,7 +513,7 @@ object UiPrefs {
         store?.edit()?.putBoolean(KEY_SECOND_SCREEN, on)?.apply()
     }
 
-    /** The second screen's page under the song screen: 0 mixer, 1 effects, 2 hold, 3 pad, 4 live, 5 decks. */
+    /** The second screen's page under the song screen: 0 mixer, 1 effects, 2 hold, 3 pad, 4 live, 5 deck B (the song in place B, its grid). */
     var secondPageHome by mutableStateOf(0)
         private set
     /** The second screen's page under a track's editor: 0 the keys or pads, 1 the machine's panel. */

@@ -152,7 +152,9 @@ directement à la place libérée.
   mixage, avec un fader par morceau, et sur **direct**, et on peut l’affecter
   à un contrôleur MIDI. Quand un morceau est retiré et que l’autre prend la
   place A, un fader affecté ne fait rien tant que vous ne l’avez pas passé
-  là où est le crossfader, pour que le niveau ne saute pas.
+  là où est le crossfader, pour que le niveau ne saute pas. Quand il ne
+  reste qu’un morceau, le crossfader reste tant qu’il baisse ce morceau, et
+  disparaît quand vous le ramenez au centre ou au-delà.
 - **Lâcher** dans le menu du séparateur termine l’un ou l’autre morceau :
   choisissez **À la prochaine ligne** ou **À la fin de la boucle**. Ses clips
   s’arrêtent là, leurs queues résonnent et il est retiré, avec la question de

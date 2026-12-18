@@ -783,7 +783,7 @@ private fun SongStrips(queue: com.rm.acidulous.model.SongQueue, faderH: Dp, room
                 androidx.compose.runtime.key(deck) { SongStrip(queue, deck, name, faderH, fullH != Dp.Unspecified && !tight) }
             }
         }
-        if (two && !LocalCrossfaderRow.current) CrossfaderBar(queue, Modifier.width(STRIP_W * 2 + 6.dp).height(28.dp))
+        if (queue.showsCrossfader && !LocalCrossfaderRow.current) CrossfaderBar(queue, Modifier.width(if (two) STRIP_W * 2 + 6.dp else STRIP_W).height(28.dp))
         SetRecordButton(Modifier.width(if (two) STRIP_W * 2 + 6.dp else STRIP_W))
     }
 }
@@ -801,7 +801,6 @@ private val SONG_STRIPS_W: Dp get() = STRIP_W * 2 + 6.dp + 8.dp
 @Composable
 private fun SongRows(queue: com.rm.acidulous.model.SongQueue) {
     val c = Acid.colors
-    val other = queue.otherSong
     @Composable
     fun row(deck: Int, name: String) {
         val fader = queue.faders[deck]
@@ -825,7 +824,7 @@ private fun SongRows(queue: com.rm.acidulous.model.SongQueue) {
     }
     val openName = com.rm.acidulous.AppState.song.value.name
     for (slot in 0..1) queue.nameIn(slot, openName)?.let { row(queue.deckIn(slot), it) }
-    if (other != null) {
+    if (queue.showsCrossfader) {
         if (!LocalCrossfaderRow.current) CrossfaderBar(queue, Modifier.fillMaxWidth().height(ROW_CHIP_H).clip(RoundedCornerShape(6.dp)).background(c.cardAlt).padding(horizontal = 6.dp))
     }
     SetRecordButton(Modifier.fillMaxWidth())

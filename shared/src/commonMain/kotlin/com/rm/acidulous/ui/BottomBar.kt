@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -214,9 +215,7 @@ fun BottomBar(
             // unbounded width gets no space and isn't drawn. The header row is
             // only as wide as its contents, so every pill gets its anchored
             // size.
-            CompositionLocalProvider(LocalBarCaptions provides true) {
-                BarScope(false, true, { m, _ -> m.width(BarAnchor) }).content()
-            }
+            BarScope(false, true, { m, _ -> m.width(BarAnchor) }).content()
         }
         return
     }
@@ -427,8 +426,9 @@ fun BarButton(
     holdName: String? = null,
     /** Actions for a hold handled elsewhere, like a `Modifier.onLongPress` at the call site. */
     actions: List<androidx.compose.ui.semantics.CustomAccessibilityAction> = emptyList(),
-    /** A word under the glyph, shown only where the bar says there's room (sideways). */
-    caption: String? = null,
+    /** A transport pill (undo, redo, mix, rec, play): [label] is a glyph drawn at [iconSize], centred. */
+    icon: Boolean = false,
+    iconSize: TextUnit = BarIconSize,
     /**
      * Every label the pill can show. It's as wide as the widest of them, so
      * it keeps one size as its label changes.
@@ -466,7 +466,6 @@ fun BarButton(
             }
         }
         .holdMark()
-    val captioned = caption != null && LocalBarCaptions.current
     val named = actions + listOfNotNull(if (holdName != null && onLongPress != null) action(holdName, onLongPress) else null)
     // Material's buttons draw their own ripple and skip the app's focus ring,
     // so focus shows here as a thick accent outline round the pill.
@@ -480,17 +479,16 @@ fun BarButton(
         }).hint(description),
         onClick = { if (suppressClick) suppressClick = false else onClick() },
         enabled = enabled,
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = if (captioned) 0.dp else 8.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = if (icon) 0.dp else 8.dp),
         // Fall back to Material's outline, not null. Null means no border
         // at all and would strip the outline from every pill.
         border = if (focused) BorderStroke(2.dp, Acid.colors.accent)
             else border?.let { BorderStroke(1.dp, it) } ?: ButtonDefaults.outlinedButtonBorder,
         interactionSource = interactions,
     ) {
-        if (captioned) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, color = colour, fontSize = AcidText.body, fontFamily = fontFamily, maxLines = 1, softWrap = false, lineHeight = 14.sp)
-            Text(caption!!, color = Acid.colors.textDim, fontSize = 9.sp, maxLines = 1, softWrap = false, lineHeight = 10.sp)
-        } else Box(contentAlignment = Alignment.Center) {
+        // No padding above and below, so it centres in a pill shorter than the usual 40 dp.
+        if (icon) Text(label, color = colour, fontSize = iconSize, lineHeight = iconSize, fontFamily = fontFamily, maxLines = 1, softWrap = false)
+        else Box(contentAlignment = Alignment.Center) {
             // The other labels take up room without showing, so the pill is as wide as the widest.
             sizedFor.forEach {
                 Text(it, Modifier.alpha(0f), fontSize = AcidText.body, fontFamily = fontFamily, maxLines = 1, softWrap = false)
@@ -500,8 +498,8 @@ fun BarButton(
     }
 }
 
-/** Whether pills show their [BarButton.caption]. On when the bar runs along the header, sideways. */
-internal val LocalBarCaptions = androidx.compose.runtime.compositionLocalOf { false }
+/** A transport pill's glyph, sized to fill its circle. */
+val BarIconSize = 20.sp
 
 /** A line of numbers above the row. */
 @Composable

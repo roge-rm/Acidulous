@@ -39,7 +39,7 @@ import kotlinx.coroutines.delay
  * something else when held. The same mark everywhere.
  */
 fun Modifier.holdMark(): Modifier = composed {
-    val colour = Acid.colors.textMid
+    val colour = Acid.colors.textFaint
     drawWithContent {
         drawContent()
         val s = 6.dp.toPx()

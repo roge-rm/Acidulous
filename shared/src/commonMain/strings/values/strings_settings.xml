@@ -132,7 +132,7 @@
     <string name="settings_arriving_track">track</string>
     <!-- The second screen's pages: the mixer, and a machine's panel. -->
     <string name="second_mix">mix</string>
-    <string name="second_decks">decks</string>
+    <string name="second_deck_b">deck B</string>
     <string name="second_panel">panel</string>
     <string name="second_grid">grid</string>
     <string name="second_piano">piano</string>
