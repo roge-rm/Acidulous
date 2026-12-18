@@ -145,7 +145,13 @@ private class GridState {
     /** The room, which also bounds a control measured for its natural size. */
     var viewW = 0
     var viewH = 0
+    /** Where each card was last placed, kept while a new card hasn't reported its need yet. */
+    var shown: Map<Any, Shown> = emptyMap()
+    var shownW = 0
 }
+
+/** A card's place in the last full layout: [x], [y] and [scale] on screen, its size [w] x [h] before scaling. */
+private class Shown(val x: Int, val y: Int, val w: Int, val h: Int, val scale: Float)
 
 private val LocalGridState = compositionLocalOf<GridState?> { null }
 
@@ -183,8 +189,9 @@ private val CellAir = 6.dp
  * does the panel scroll sideways.
  *
  * Each card reports its need while it's measured, and the next frame lays
- * out by it. A need only grows while the card keeps its control count, so
- * the layout settles instead of going back and forth.
+ * out by it. A need only grows while the card keeps the same controls, so
+ * the layout settles instead of going back and forth as values change. A
+ * card that comes in shows from the frame after, the others staying put.
  */
 @Composable
 internal fun GridCards(content: @Composable () -> Unit) {
@@ -218,6 +225,25 @@ internal fun GridCards(content: @Composable () -> Unit) {
         // The room as the cards see it, bigger than the screen's when they're drawn smaller.
         val roomW = (viewW / scale).toInt()
         val roomH = (h / scale).toInt()
+        if (!ready && state.shown.isNotEmpty()) {
+            // A card has just come and hasn't reported its need. It's measured
+            // so it does, and the rest stay where they were for this frame
+            // instead of the panel going blank.
+            val kept = kids.mapIndexed { i, k ->
+                val id = k.layoutId
+                val was = if (id is GridKey) state.shown[id] else null
+                val p = if (was != null) k.measure(Constraints.fixed(was.w, was.h))
+                else if (id is GridKey) k.measure(Constraints.fixed(plan.cards[i].width.coerceAtLeast(0), plan.bandH))
+                else k.measure(Constraints(maxWidth = roomW.coerceAtLeast(0), maxHeight = roomH)).also {
+                    val size = IntSize(it.width, it.height)
+                    if (others[i] != size) others[i] = size
+                }
+                was?.let { p to it }
+            }
+            return@SubcomposeLayout layout(state.shownW, h) {
+                for ((p, at) in kept.filterNotNull()) place(p, at)
+            }
+        }
         val placed = kids.mapIndexed { i, k ->
             val shape = plan.cards[i]
             if (k.layoutId is GridKey) {
@@ -230,24 +256,29 @@ internal fun GridCards(content: @Composable () -> Unit) {
             }
         }
         val contentW = if (plan.contentW <= roomW) viewW else (plan.contentW * scale).roundToInt()
-        layout(if (ready) contentW else viewW, h) {
-            // Until every card has reported, the layout would be wrong for a frame, so it waits.
-            if (!ready) return@layout
-            var x = 0
-            var band = 0
-            placed.forEachIndexed { i, p ->
-                val shape = plan.cards[i]
-                if (shape.band != band) { band = shape.band; x = 0 }
-                val y = band * (plan.bandH + gap)
-                if (scale >= 1f) p.place(x, y)
-                else p.placeWithLayer((x * scale).roundToInt(), (y * scale).roundToInt()) {
-                    scaleX = scale
-                    scaleY = scale
-                    transformOrigin = TransformOrigin(0f, 0f)
-                }
-                x += shape.width + gap
-            }
+        // Until every card has reported once, the layout would be wrong for a frame, so it waits.
+        if (!ready) return@SubcomposeLayout layout(viewW, h) {}
+        var x = 0
+        var band = 0
+        val ats = placed.mapIndexed { i, p ->
+            val shape = plan.cards[i]
+            if (shape.band != band) { band = shape.band; x = 0 }
+            val y = band * (plan.bandH + gap)
+            Shown((x * scale).roundToInt(), (y * scale).roundToInt(), p.width, p.height, scale).also { x += shape.width + gap }
         }
+        state.shown = buildMap { kids.forEachIndexed { i, k -> k.layoutId?.let { if (it is GridKey) put(it, ats[i]) } } }
+        state.shownW = contentW
+        layout(contentW, h) { placed.forEachIndexed { i, p -> place(p, ats[i]) } }
+    }
+}
+
+/** Places a card where [at] says, drawn smaller from its top left when its scale is under 1. */
+private fun androidx.compose.ui.layout.Placeable.PlacementScope.place(p: androidx.compose.ui.layout.Placeable, at: Shown) {
+    if (at.scale >= 1f) p.place(at.x, at.y)
+    else p.placeWithLayer(at.x, at.y) {
+        scaleX = at.scale
+        scaleY = at.scale
+        transformOrigin = TransformOrigin(0f, 0f)
     }
 }
 
@@ -281,8 +312,8 @@ internal fun fitBands(cards: List<CardNeed>, width: Int, height: Int, gap: Int, 
 
 /** A card's identity in [GridCards], and what it measures by. */
 private class GridKey {
-    /** The biggest control seen while the card has had [count] controls. */
-    var count = -1
+    /** The biggest control seen while the card has had these [controls]. */
+    var controls: List<Any> = emptyList()
     var cellW = 0
     var cellH = 0
 }
@@ -299,7 +330,7 @@ internal fun GridCard(title: String, background: Color, content: @Composable () 
         Modifier.layoutId(me).fillMaxSize().clip(RoundedCornerShape(6.dp)).background(background).padding(CardPad).together(),
     ) {
         Text(
-            if (title.isEmpty()) " " else panelWord(title), color = Acid.colors.teal, fontSize = 9.sp,
+            if (title.isEmpty()) " " else panelWord(title), color = Acid.colors.teal, fontSize = 9.sp, lineHeight = 9.sp,
             fontFamily = FontFamily.Monospace, maxLines = 1,
             // A fixed height, so the body's height is what GridCards planned for.
             modifier = Modifier.height(CardTitleH).semantics { heading() },
@@ -321,8 +352,12 @@ internal fun GridCard(title: String, background: Color, content: @Composable () 
                 val minW = dial.roundToPx() + CellAir.roundToPx() * 2
                 val w = maxOf(minW, ps.maxOfOrNull { it.width } ?: 0)
                 val h = ps.maxOfOrNull { it.height } ?: 0
-                if (me.count != ps.size) { me.count = ps.size; me.cellW = w; me.cellH = h }
-                else { me.cellW = maxOf(me.cellW, w); me.cellH = maxOf(me.cellH, h) }
+                // A control's measurable lasts as long as the control, so a
+                // different one in its place starts the size again, while a
+                // knob whose value text changes width keeps the biggest.
+                if (me.controls.size != ms.size || ms.indices.any { ms[it] !== me.controls[it] }) {
+                    me.controls = ms.toList(); me.cellW = w; me.cellH = h
+                } else { me.cellW = maxOf(me.cellW, w); me.cellH = maxOf(me.cellH, h) }
                 val need = CardNeed(ps.size, me.cellW, me.cellH)
                 if (state != null && state.needs[me] != need) state.needs[me] = need
                 val (cols, lines) = cardGrid(ps.size, me.cellH, c.maxHeight)
