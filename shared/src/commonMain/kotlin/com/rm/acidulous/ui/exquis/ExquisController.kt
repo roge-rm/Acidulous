@@ -23,6 +23,8 @@ class ExquisController(private val act: (LpAction) -> Unit) {
     var notesOnly = false
     /** How it's held, so the pages turn to match. */
     var hold = com.rm.acidulous.midi.exquis.XqHold.Upright
+    /** The focus and whether the pages reach across, as [frame] last saw them. */
+    private var followed: Pair<Boolean, Boolean>? = null
 
     fun attach() {
         MidiHub.exquisInput = { status, d1, d2 -> input(status, d1, d2) }
@@ -50,7 +52,15 @@ class ExquisController(private val act: (LpAction) -> Unit) {
     fun frame() {
         if (notesOnly && state.page != XqPage.Play) state = state.copy(page = XqPage.Play)
         if (state.hold != hold) state = state.copy(hold = hold)
+        val v = view
+        // The focus moved or a second song came up: show the focused song's block.
+        val focus = v.focusOther to com.rm.acidulous.midi.launchpad.Surface.across(v)
+        if (focus != followed) {
+            followed = focus
+            com.rm.acidulous.midi.launchpad.Surface.follow(v, state.sceneOffset, ExquisSurface.scenesShown(state))
+                ?.let { state = state.copy(sceneOffset = it) }
+        }
         MidiHub.setExquisOctave(state.playOctave)
-        MidiHub.showExquis(ExquisSurface.zones(state), ExquisSurface.render(view, state))
+        MidiHub.showExquis(ExquisSurface.zones(state), ExquisSurface.render(v, state))
     }
 }

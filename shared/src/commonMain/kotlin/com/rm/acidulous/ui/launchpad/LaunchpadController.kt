@@ -28,6 +28,8 @@ class LaunchpadController(private val act: (LpAction) -> Unit) {
     var notesOnly = false
     /** What the surface shows now, or null when it has to be redrawn whole. */
     private var shown: IntArray? = null
+    /** The focus and whether the pages reach across, as [frame] last saw them. */
+    private var followed: Pair<Boolean, Boolean>? = null
 
     fun attach() {
         MidiHub.launchpadInput = { status, d1, d2 -> postToMain { input(status, d1, d2) } }
@@ -66,7 +68,14 @@ class LaunchpadController(private val act: (LpAction) -> Unit) {
         if (notesOnly && state.page != com.rm.acidulous.midi.launchpad.LpPage.Note) {
             state = state.copy(page = com.rm.acidulous.midi.launchpad.LpPage.Note)
         }
-        val leds = Surface.render(view, state)
+        val v = view
+        // The focus moved or a second song came up: show the focused song's block.
+        val focus = v.focusOther to Surface.across(v)
+        if (focus != followed) {
+            followed = focus
+            Surface.follow(v, state.sceneOffset, 8)?.let { state = state.copy(sceneOffset = it) }
+        }
+        val leds = Surface.render(v, state)
         val before = shown
         val changes = LEDS.filter { before == null || before[it] != leds[it] }.map { it to leds[it] }
         if (changes.isEmpty()) return

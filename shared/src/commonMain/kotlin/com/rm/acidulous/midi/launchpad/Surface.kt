@@ -335,15 +335,37 @@ object Surface {
      * the pages don't reach across.
      */
     fun jump(view: LpView, offset: Int, shown: Int): Pair<Int, Boolean>? {
-        val other = view.other?.takeIf { across(view) } ?: return null
-        val last = maxOf(0, columns(view) - shown)
+        if (!across(view)) return null
         val toOther = !view.focusOther
+        return blockOffset(view, offset, shown, toOther) to toOther
+    }
+
+    /**
+     * The column offset that brings the focused song's block into view, at
+     * the same scene, when none of its columns are among the [shown] ones
+     * from [offset]. Null when one is, or the pages don't reach across.
+     * The controllers call it when the focus changes or two songs come up,
+     * so a page opens on the song you're working on.
+     */
+    fun follow(view: LpView, offset: Int, shown: Int): Int? {
+        if (!across(view)) return null
+        val inView = (offset until offset + shown).any {
+            val col = column(view, it)
+            if (view.focusOther) col is LpColumn.Other else col is LpColumn.Open
+        }
+        return if (inView) null else blockOffset(view, offset, shown, view.focusOther)
+    }
+
+    /** The offset of the other song's block ([toOther]) or the open song's, keeping the scene of [offset]. */
+    private fun blockOffset(view: LpView, offset: Int, shown: Int, toOther: Boolean): Int {
+        val otherScenes = view.other?.scenes ?: 0
+        val last = maxOf(0, columns(view) - shown)
         val target = if (toOther) {
-            view.scenes + 1 + offset.coerceIn(0, maxOf(0, other.scenes - 1))
+            view.scenes + 1 + offset.coerceIn(0, maxOf(0, otherScenes - 1))
         } else {
             (offset - view.scenes - 1).coerceIn(0, maxOf(0, view.scenes - 1))
         }
-        return target.coerceIn(0, last) to toOther
+        return target.coerceIn(0, last)
     }
 
     /** The jump button's light: the colour of the song it goes to, dark when there's nowhere to go. */

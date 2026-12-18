@@ -81,7 +81,8 @@ knob 1 goes on across the divider. A row is that track in both songs. On the
 scene row the open song's scenes are green and the second song's violet.
 
 A pad launches on its own song and a scene pad plays the scene on its own song
-only. The song you last pressed gets the focus, as on the screen.
+only. The song you last pressed gets the focus, as on the screen. When the
+focus moves to a song with none of its scenes in view, Session moves to it.
 
 - Click **knob 3** to jump to the other song's scenes, at the same scene if it
   has one, with the focus. Click again to come back. It's lit in the colour of
