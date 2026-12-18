@@ -72,7 +72,9 @@ n’est plus visible.
 
 Un pad lance le clip dans son propre morceau, et un bouton de scène joue la
 scène dans son propre morceau seulement. Le dernier morceau touché prend le
-focus, comme à l’écran, et les boutons de droite sont ses pistes.
+focus, comme à l’écran, et les boutons de droite sont ses pistes. Quand le
+focus passe à un morceau dont aucune scène n’est en vue, depuis l’écran ou
+quand un deuxième morceau arrive, **Session** se déplace vers lui.
 
 **Fixed Length** saute au bloc de l’autre morceau, à la même scène s’il en a une,
 et y déplace le focus. Appuyez de nouveau pour revenir. Il est allumé de la

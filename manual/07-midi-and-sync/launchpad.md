@@ -64,7 +64,9 @@ is with the divider out of view.
 
 A pad launches on its own song, and a scene button plays the scene on its own
 song only. The song you last pressed gets the focus, as on the screen, and the
-buttons down the right are its tracks.
+buttons down the right are its tracks. When the focus moves to a song with none
+of its scenes in view, from the screen or when a second song comes in,
+**Session** moves to it.
 
 **Fixed Length** jumps to the other song's block, at the same scene if it has
 one, and moves the focus there. Press it again to come back. It's lit in the

@@ -30,6 +30,21 @@
 using namespace acidulous;
 using namespace acidulous::seq;
 
+// Counts allocations made on this thread while counting is on, for the
+// launch test: the audio thread mustn't allocate.
+namespace {
+thread_local bool tCounting = false;
+thread_local int64_t tAllocs = 0;
+} // namespace
+
+void *operator new(std::size_t n) {
+    if (tCounting) ++tAllocs;
+    if (void *p = std::malloc(n > 0 ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+
 namespace {
 
 constexpr int32_t kBar = 4 * kPPQN;
@@ -157,6 +172,70 @@ struct Mix {
 void holdPerform(ParamSet &p) {
     set(p, "killlow", 1.0f);
     set(p, "x", 0.3f);
+}
+
+/**
+ * Both decks in clip mode, launching scenes and single clips on both every
+ * beat for 16 beats: what the audio thread allocates while it does (nothing
+ * is right), and the worst block against the worst of a stretch as long
+ * with no launches.
+ */
+struct LaunchCost {
+    int64_t allocs = 0;
+    double steadyWorstUs = 0, launchWorstUs = 0;
+};
+
+LaunchCost launchCost() {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    for (int32_t d : {0, 1}) {
+        e.decks[d].transport.setLauncher(true);
+        e.decks[d].transport.setLaunchQuantise(kPPQN);
+        e.decks[d].transport.launchScene(1);
+        e.decks[d].transport.requestPlay(0);
+    }
+    // Two bars in, so every voice and tail has been used once.
+    while (e.clock.blockEnd() < 2 * kBar) e.renderBlock(nullptr, scratch);
+    auto timed = [&]() {
+        const auto t0 = std::chrono::steady_clock::now();
+        e.renderBlock(nullptr, scratch);
+        return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+    };
+    LaunchCost r;
+    const int64_t steadyEnd = e.clock.blockEnd() + 16 * kPPQN;
+    while (e.clock.blockEnd() < steadyEnd) r.steadyWorstUs = std::max(r.steadyWorstUs, timed());
+    tCounting = true;
+    for (int32_t beat = 0; beat < 16; ++beat) {
+        const int64_t scene = beat % 2 == 0 ? 2 : 1;
+        for (int32_t d : {0, 1}) {
+            if (beat % 4 == 3) {
+                for (int32_t t = 0; t < kTracks; t += 2) e.decks[d].transport.launchClip(t, scene);
+            } else {
+                e.decks[d].transport.launchScene(scene);
+            }
+        }
+        const int64_t next = (e.clock.blockEnd() / kPPQN + 1) * kPPQN;
+        while (e.clock.blockEnd() < next + kPPQN / 2) r.launchWorstUs = std::max(r.launchWorstUs, timed());
+    }
+    tCounting = false;
+    r.allocs = tAllocs;
+    for (Rack &rack : e.racks) {
+        for (int32_t s = 0; s < kEffectSlots; ++s) delete rack.swapEffect(s, nullptr);
+        delete rack.swapMachine(nullptr);
+    }
+    for (Engine::Deck &deck : e.decks) {
+        for (int32_t s = 0; s < kMasterInsertSlots; ++s) delete deck.master.swapInsert(s, nullptr);
+        delete deck.scheduler.swapSnapshot(nullptr);
+    }
+    return r;
 }
 
 std::vector<float> render(bool deck0, bool deck1, int32_t blocks, bool *deck1Quiet = nullptr, const Mix &mix = Mix()) {
@@ -1604,6 +1683,12 @@ int main(int argc, char **argv) {
                     (long long)p.originBefore, (long long)p.originAfter, p.deck1Plays, p.open1, p.lead1, p.started);
         check(p.end > 0 && p.deck1Plays && p.open1 && p.lead1 && p.started && p.originBefore == p.originAfter,
               "a change armed with the queued song already playing: deck 0 ends though it loops, deck 1 carries on and takes over");
+    }
+    {
+        const LaunchCost c = launchCost();
+        std::printf("  launches on both decks: worst block %.0f us, %.0f us without launches; %lld allocations\n",
+                    c.launchWorstUs, c.steadyWorstUs, static_cast<long long>(c.allocs));
+        check(c.allocs == 0, "launching scenes and clips on both decks allocates nothing on the audio thread");
     }
     {
         const HandRequeue h = handTakeOverRequeue();

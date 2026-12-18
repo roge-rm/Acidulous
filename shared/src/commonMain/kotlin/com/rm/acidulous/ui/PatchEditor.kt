@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -741,7 +742,7 @@ private fun DrawScope.drawPatch(
             m, screen(Offset(m.x, m.y)), zoom, textZoom,
             selected = (selection as? Selection.Module)?.slot == m.slot,
             live = slotLit(m.slot), scope = scope, measurer = measurer, col = col,
-            monoTag = monoTag, word = word, knobs = knobs,
+            word = word, knobs = knobs,
         )
     }
 
@@ -760,6 +761,15 @@ private fun DrawScope.drawPatch(
         plugged += b to tint
     }
     for ((at, tint) in plugged) drawPlug(at, tint, zoom, col)
+    // The names over the cables, so a hanging cable never hides one.
+    for (m in patch.modules) {
+        if (!visible(m)) continue
+        drawModuleName(
+            m, screen(Offset(m.x, m.y)), zoom, textZoom,
+            selected = (selection as? Selection.Module)?.slot == m.slot,
+            measurer = measurer, col = col, monoTag = monoTag,
+        )
+    }
 
     pulling?.let { (jack, at) ->
         val m = patch.moduleAt(jack.slot)
@@ -847,7 +857,6 @@ private fun DrawScope.drawModule(
     scope: FloatArray,
     measurer: TextMeasurer,
     col: AcidColors,
-    monoTag: String,
     word: (String) -> String,
     knobs: KnobLook,
 ) {
@@ -866,31 +875,8 @@ private fun DrawScope.drawModule(
     drawRoundRect(col.faceShadow, u(1f, 4f), Size(w, h), corner)
     drawRoundRect(Brush.linearGradient(listOf(col.nodeHi, col.nodeBg), at, u(face.w * 0.3f, face.h)), at, Size(w, h), corner)
 
-    // The stripe with the module's name, in its family's colour.
-    val band = FACE_HEADER * zoom
-    drawRoundRect(tint, at, Size(w, band), corner)
-    drawRect(tint, u(0f, FACE_HEADER - 3f), Size(w, 3f * zoom))
-    drawRect(
-        Brush.verticalGradient(listOf(col.cableShine.copy(alpha = col.cableShine.alpha * 0.5f), col.faceShadow.copy(alpha = 0.12f)), at.y, at.y + band),
-        at, Size(w, band),
-    )
-    if (textZoom > 0.45f) {
-        val title = measurer.fitted(
-            m.type.uppercase(), 9.5f, textZoom, col.onAccent, w - 26f * zoom, bold = true, spaced = true,
-        )
-        drawText(title, topLeft = Offset(at.x + (w - title.size.width) / 2f, at.y + (band - title.size.height) / 2f))
-    }
-
-    // Slot number and mono tag on a little badge, and the LED opposite.
-    if (labels) {
-        val badge = measurer.fitted(
-            "%02d".format(m.slot) + if (m.poly) "" else monoTag, 7f, textZoom, col.textDim, w - 26f * zoom,
-        )
-        val pad = 3f * zoom
-        val badgeAt = u(5f, FACE_HEADER + 4f)
-        drawRoundRect(col.faceShadow.copy(alpha = 0.3f), badgeAt, Size(badge.size.width + 2 * pad, badge.size.height + pad), CornerRadius(3f * zoom))
-        drawText(badge, topLeft = badgeAt + Offset(pad, pad / 2f))
-    }
+    // The name stripe and slot badge come later, over the cables; see drawModuleName.
+    // The LED, opposite the slot badge.
     val led = u(face.w - 10f, FACE_HEADER + 10f)
     if (live > 0.01f) drawCircle(tint.copy(alpha = 0.35f * live), 7f * zoom, led)
     drawCircle(lerp(col.jackHole, tint, 0.25f + 0.75f * live), 3.2f * zoom, led)
@@ -904,7 +890,8 @@ private fun DrawScope.drawModule(
     } else {
         listOf(9f to 5f, face.w - 9f to face.h - 7f)
     }
-    screws.forEachIndexed { i, (x, y) -> drawScrew(u(x, y), zoom, m.slot * 4 + i, col) }
+    // The top ones go on the name stripe, drawn with it.
+    screws.forEachIndexed { i, (x, y) -> if (y > FACE_HEADER) drawScrew(u(x, y), zoom, m.slot * 4 + i, col) }
 
     // The scope's screen, with its trace.
     face.screen?.let { r ->
@@ -971,6 +958,60 @@ private fun DrawScope.drawModule(
         if (selected) col.accent else col.nodeEdge, at, Size(w, h), corner,
         style = Stroke(if (selected) 2.5f * zoom.coerceAtMost(1.5f) else 1f),
     )
+}
+
+/**
+ * A module's name stripe, with its top screws, and its slot badge. Drawn
+ * after the cables, so a cable hanging across a module never hides its name.
+ */
+private fun DrawScope.drawModuleName(
+    m: NexusModule,
+    at: Offset,
+    zoom: Float,
+    textZoom: Float,
+    selected: Boolean,
+    measurer: TextMeasurer,
+    col: AcidColors,
+    monoTag: String,
+) {
+    val face = faceOf(m)
+    fun u(x: Float, y: Float) = Offset(at.x + x * zoom, at.y + y * zoom)
+    val w = face.w * zoom
+    val corner = CornerRadius(2.5f * zoom)
+    val tint = familyColour(m.type, col)
+    val band = FACE_HEADER * zoom
+    drawRoundRect(tint, at, Size(w, band), corner)
+    drawRect(tint, u(0f, FACE_HEADER - 3f), Size(w, 3f * zoom))
+    drawRect(
+        Brush.verticalGradient(listOf(col.cableShine.copy(alpha = col.cableShine.alpha * 0.5f), col.faceShadow.copy(alpha = 0.12f)), at.y, at.y + band),
+        at, Size(w, band),
+    )
+    if (textZoom > 0.45f) {
+        val title = measurer.fitted(
+            m.type.uppercase(), 9.5f, textZoom, col.onAccent, w - 26f * zoom, bold = true, spaced = true,
+        )
+        drawText(title, topLeft = Offset(at.x + (w - title.size.width) / 2f, at.y + (band - title.size.height) / 2f))
+    }
+    val wide = face.w > 70f
+    val screws = if (wide) listOf(9f to 5f, face.w - 9f to 5f) else listOf(9f to 5f)
+    screws.forEachIndexed { i, (x, y) -> drawScrew(u(x, y), zoom, m.slot * 4 + i, col) }
+    // The panel's edge along the stripe, which the stripe just covered.
+    clipRect(at.x - 4f * zoom, at.y - 4f * zoom, at.x + w + 4f * zoom, at.y + band) {
+        drawRoundRect(
+            if (selected) col.accent else col.nodeEdge, at, Size(w, face.h * zoom), corner,
+            style = Stroke(if (selected) 2.5f * zoom.coerceAtMost(1.5f) else 1f),
+        )
+    }
+    // Slot number and mono tag on a little badge.
+    if (textZoom > 0.75f) {
+        val badge = measurer.fitted(
+            "%02d".format(m.slot) + if (m.poly) "" else monoTag, 7f, textZoom, col.textDim, w - 26f * zoom,
+        )
+        val pad = 3f * zoom
+        val badgeAt = u(5f, FACE_HEADER + 4f)
+        drawRoundRect(col.faceShadow.copy(alpha = 0.3f), badgeAt, Size(badge.size.width + 2 * pad, badge.size.height + pad), CornerRadius(3f * zoom))
+        drawText(badge, topLeft = badgeAt + Offset(pad, pad / 2f))
+    }
 }
 
 private fun DrawScope.drawScrew(at: Offset, zoom: Float, seed: Int, col: AcidColors) {

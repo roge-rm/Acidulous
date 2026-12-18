@@ -1508,7 +1508,7 @@ private fun SongSlotCell(
                 start = { k -> holds[k].beginSong(editor) },
                 change = { k, n, nv ->
                     NativeEngine.setParam(deck.base, unitOf(slot), n, nv, record = false)
-                    holds[k].updateSong { s -> withParam(s, slot, n, nv) }
+                    holds[k].updateSongPart(n) { s -> withParam(s, slot, n, nv) }
                 },
                 end = { k -> holds[k].end() },
                 set = { n, nv ->

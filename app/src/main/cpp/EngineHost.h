@@ -306,6 +306,8 @@ class EngineHost {
     // unit: "machine" | "effect1".."effect4" | "mod1".."mod3" | "channel".
     // value is normalised 0..1. Names are resolved here, on the UI thread.
     // `record`: a user gesture that can be recorded, not the song syncing state.
+    // False only for a name the mounted unit doesn't have: when the engine's
+    // queue is full the value waits in the host and lands in order.
     bool setParam(int rack, const std::string &unit, const std::string &name, float value, bool record,
                   int quantise = 0);
 

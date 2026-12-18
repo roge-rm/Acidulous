@@ -713,16 +713,9 @@ private fun PackedCards(gap: Dp, content: @Composable () -> Unit) {
         // packed at the widest a window may be, not at its width now.
         // Otherwise each frame's narrower window wraps the cards tighter, and
         // the window shrinks to one card a line and has to scroll.
-        val reference = if (fit != null) maxOf(width, fit.probe, (FitMaxW - FitChromeW).roundToPx()) else width
+        val reference = if (fit != null) maxOf(width, (FitMaxW - FitChromeW).roundToPx()) else width
         val loose = androidx.compose.ui.unit.Constraints(maxWidth = reference)
         val parts = subcompose("widths", measureOnly)
-        // The narrowest each card can be without cutting anything off (a
-        // switch, a knob, a word). Only asked when a page is being tried next
-        // to another. A card Compose can't answer for (one built on a
-        // SubcomposeLayout) is assumed to fit.
-        val least = if ((fit?.probe ?: 0) > 0) parts.map { m ->
-            runCatching { m.minIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) }.getOrDefault(0)
-        } else null
         val sized = parts.map { it.measure(loose) }
         val said = sized.map { it.width }
         val natural = said.map { minOf(it, width) }.toMutableList()
@@ -774,11 +767,7 @@ private fun PackedCards(gap: Dp, content: @Composable () -> Unit) {
         val widest = said.map { minOf(it, reference) }.let { ws ->
             cardLines(ws, reference, space).maxOfOrNull { l -> l.sumOf { ws[it] } + space * (l.size - 1) } ?: 0
         }
-        fit?.tell(
-            me,
-            widest,
-            least?.indices?.any { i -> least[i] > widths[i] } ?: false,
-        )
+        fit?.tell(me, widest)
         val lineH = IntArray(natural.size)
         for (line in lines) {
             val h = line.maxOf { tall[it] }
@@ -857,25 +846,14 @@ internal val LocalDialogWide = androidx.compose.runtime.compositionLocalOf { fal
  * full 1100dp even for one small card. A window with no cards (text, a list)
  * keeps its usual width.
  */
-internal class DialogFit(
-    /**
-     * How wide a card may say it is beyond the width it's laid out in. A page
-     * next to another measures its cards against the whole window, so one that
-     * doesn't wrap reports its real width. 0 means the width it's in.
-     */
-    val probe: Int = 0,
-) {
+internal class DialogFit {
     private val widths = androidx.compose.runtime.mutableStateMapOf<Any, Int>()
-    private val cramped = androidx.compose.runtime.mutableStateMapOf<Any, Boolean>()
     /** The widest line any of the window's card blocks wants, in px; 0 when none has reported. */
     val natural: Int get() = widths.values.maxOrNull() ?: 0
-    /** Whether some card was laid out narrower than it can be without cutting something off. */
-    val squeezed: Boolean get() = cramped.values.any { it }
-    fun tell(who: Any, px: Int, cut: Boolean = false) {
+    fun tell(who: Any, px: Int) {
         if (widths[who] != px) widths[who] = px
-        if (cramped[who] != cut) cramped[who] = cut
     }
-    fun forget(who: Any) { widths.remove(who); cramped.remove(who) }
+    fun forget(who: Any) { widths.remove(who) }
 }
 
 internal val LocalDialogFit = androidx.compose.runtime.compositionLocalOf<DialogFit?> { null }

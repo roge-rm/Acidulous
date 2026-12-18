@@ -404,8 +404,9 @@ class SongQueue(
     /**
      * The crossfader shows: two songs are loaded, or one is left and the
      * crossfader turns it down. Moved to the centre or past it, it hides.
+     * Within [CENTRE_NEAR] of the centre counts as the centre.
      */
-    val showsCrossfader: Boolean get() = twoSongs || crossfaderToOther > 0.5f
+    val showsCrossfader: Boolean get() = twoSongs || crossfaderToOther > 0.5f + CENTRE_NEAR
 
     /** The song strips show: the crossfader does, or the open song's fader was left off unity. */
     val showsSongStrips: Boolean get() = showsCrossfader || faders[playingDeck] != SongFader()
@@ -1027,7 +1028,8 @@ class SongQueue(
      * The song that played out is unloaded, and asked about if it changed.
      * With only one song left the crossfader goes back to the centre if
      * that doesn't change the open song's level (it's at unity from the
-     * centre to its own deck's end).
+     * centre to its own deck's end), or changes it by a hair, within
+     * [CENTRE_NEAR] of the centre.
      */
     private fun finishOutgoing() {
         val o = outgoing ?: return
@@ -1038,7 +1040,8 @@ class SongQueue(
         host.clear(o.deck)
         deckEmptied(o.deck)
         applyPerform()
-        if (crossfaderToOther < 0.5f) moveCrossfaderAlone(0.5f)
+        val toOther = crossfaderToOther
+        if (toOther != 0.5f && toOther <= 0.5f + CENTRE_NEAR) moveCrossfaderAlone(0.5f)
         if (o.dirty) asking += o.song
         waiting?.let { w ->
             waiting = null
@@ -1075,6 +1078,12 @@ class SongQueue(
             val sig = if (first != null) incoming.signatureOf(first) else incoming.signature
             return s.glideBars * sig.ticksPerBar.toLong()
         }
+
+        /**
+         * How far from the centre a crossfader left by hand still counts as
+         * centred: a few pixels' drag, under 0.3 dB on the song turned down.
+         */
+        const val CENTRE_NEAR = 0.02f
 
         /** How close a controller's value has to come to the crossfader to pick it up: two CC steps. */
         const val PICKUP_NEAR = 2f / 127f

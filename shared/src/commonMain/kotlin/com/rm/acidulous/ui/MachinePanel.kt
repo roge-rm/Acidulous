@@ -359,7 +359,7 @@ class ParamBinding(
                 else com.rm.acidulous.model.Locks.set(was, spans, v, ticks),
             )
         }
-        if (gesture) holds[under].updateClip(LockEdit.sceneId, f = f) else editor.editClip(trackIndex, LockEdit.sceneId, f = f)
+        if (gesture) holds[under].updateClipPart(name, LockEdit.sceneId, f = f) else editor.editClip(trackIndex, LockEdit.sceneId, f = f)
         return true
     }
     fun display(name: String): String = info.firstOrNull { it.name == name }?.format(value(name)) ?: ""
@@ -375,7 +375,7 @@ class ParamBinding(
         if (lock(name, v, gesture = true, under)) return
         values.value = values.value + (name to v)
         NativeEngine.setParam(rack, unit, name, v, record = true)
-        holds[under].update { t -> apply(t, name, v) }
+        holds[under].updatePart(name) { t -> apply(t, name, v) }
     }
     fun end(name: String) {
         dragging.value = dragging.value.filter { it.first != name }

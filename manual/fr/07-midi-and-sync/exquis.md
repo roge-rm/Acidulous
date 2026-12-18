@@ -91,7 +91,8 @@ ouvert sont vertes et celles du deuxième violettes.
 
 Un pad lance le clip dans son propre morceau et un pad de scène joue la scène
 dans son propre morceau seulement. Le dernier morceau touché prend le focus,
-comme à l’écran.
+comme à l’écran. Quand le focus passe à un morceau dont aucune scène n’est en
+vue, Session se déplace vers lui.
 
 - Cliquez le **bouton 3** pour sauter aux scènes de l’autre morceau, à la même
   scène s’il en a une, avec le focus. Cliquez de nouveau pour revenir. Il est

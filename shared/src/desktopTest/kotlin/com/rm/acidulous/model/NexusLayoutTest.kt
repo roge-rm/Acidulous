@@ -174,4 +174,18 @@ class NexusLayoutTest {
         val (wrapped, _) = fitted(bleeps(), 2.2f)
         assertTrue("aspect 2.2 wrapped", !wrapped)
     }
+
+    @Test
+    fun aShortLastBandIsCentredUnderTheOthers() {
+        // Upright, a long chain wraps into bands; 7 leaves the last one short.
+        val p = chain(7).arranged(0.6f, w, h)
+        val bands = p.modules.groupBy { it.y }.toSortedMap().values.toList()
+        assertTrue("should wrap: ${bands.size} bands", bands.size > 1)
+        val first = bands.first()
+        val last = bands.last()
+        assertTrue("last band should be shorter", last.size < first.size)
+        val mid = { b: List<NexusModule> -> (b.minOf { it.x } + b.maxOf { it.x } + w) / 2f }
+        assertEquals(mid(first), mid(last), 0.5f)
+        assertNoOverlaps(p)
+    }
 }

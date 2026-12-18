@@ -72,6 +72,7 @@ internal object FactoryBanks {
         "fx.Transient" -> fx_transient
         "fx.Midside" -> fx_midside
         "fx.Deesser" -> fx_deesser
+        "fx.Venue" -> fx_venue
         "fx.Vessel" -> fx_vessel
         "mod.Arp" -> mod_arp
         else -> emptyList()
@@ -17620,6 +17621,80 @@ internal object FactoryBanks {
         family = "throw")
 
     private val fx_deesser: List<Patch> by lazy { listOf(fx_deesser0(), fx_deesser1(), fx_deesser2(), fx_deesser3(), fx_deesser4(), fx_deesser5(), fx_deesser6(), fx_deesser7(), fx_deesser8(), fx_deesser9(), fx_deesser10(), fx_deesser11(), fx_deesser12(), fx_deesser13(), fx_deesser14(), fx_deesser15(), fx_deesser16(), fx_deesser17()) }
+
+    private fun fx_venue0() = Patch("fx.Venue", "Init", emptyMap(),
+        family = "room")
+
+    private fun fx_venue1() = Patch("fx.Venue", "Small Room",
+        mapOf("predelay" to 0.016f, "mix" to 0.25f),
+        mapOf("impulse" to "factory:small-room"),
+        family = "room")
+
+    private fun fx_venue2() = Patch("fx.Venue", "Wooden Hall",
+        mapOf("predelay" to 0.06f, "lowcut" to 0.389075637f),
+        mapOf("impulse" to "factory:wooden-hall"),
+        family = "room")
+
+    private fun fx_venue3() = Patch("fx.Venue", "Stone Church",
+        mapOf("predelay" to 0.12f, "lowcut" to 0.437530637f, "highcut" to 0.7334516f, "mix" to 0.35f),
+        mapOf("impulse" to "factory:stone-church"),
+        family = "room")
+
+    private fun fx_venue4() = Patch("fx.Venue", "Metal Plate",
+        mapOf("predelay" to 0.04f, "lowcut" to 0.5f, "mix" to 0.25f),
+        mapOf("impulse" to "factory:metal-plate"),
+        family = "room")
+
+    private fun fx_venue5() = Patch("fx.Venue", "Closet", emptyMap(),
+        mapOf("impulse" to "factory:closet"),
+        family = "room")
+
+    private fun fx_venue6() = Patch("fx.Venue", "Drum Room",
+        mapOf("lowcut" to 0.588045657f, "width" to 0.7f, "mix" to 0.4f),
+        mapOf("impulse" to "factory:small-room"),
+        family = "close")
+
+    private fun fx_venue7() = Patch("fx.Venue", "Cupboard",
+        mapOf("highcut" to 0.598104f, "width" to 0.25f, "mix" to 0.55f),
+        mapOf("impulse" to "factory:closet"),
+        family = "close")
+
+    private fun fx_venue8() = Patch("fx.Venue", "Vocal Plate",
+        mapOf("predelay" to 0.14f, "lowcut" to 0.650515f, "highcut" to 0.64956075f, "mix" to 0.22f),
+        mapOf("impulse" to "factory:metal-plate"),
+        family = "close")
+
+    private fun fx_venue9() = Patch("fx.Venue", "Back Of The Hall",
+        mapOf("predelay" to 0.24f, "highcut" to 0.5372436f, "mix" to 0.55f),
+        mapOf("impulse" to "factory:wooden-hall"),
+        family = "far")
+
+    private fun fx_venue10() = Patch("fx.Venue", "Far Church",
+        mapOf("predelay" to 0.36f, "lowcut" to 0.349485f, "highcut" to 0.502073348f, "mix" to 0.6f),
+        mapOf("impulse" to "factory:stone-church"),
+        family = "far")
+
+    private fun fx_venue11() = Patch("fx.Venue", "Short Church",
+        mapOf("predelay" to 0.048f, "length" to 0.588045657f, "mix" to 0.35f),
+        mapOf("impulse" to "factory:stone-church"),
+        family = "shaped")
+
+    private fun fx_venue12() = Patch("fx.Venue", "Big Hall",
+        mapOf("predelay" to 0.1f, "lowcut" to 0.389075637f, "stretch" to 0.792481244f, "mix" to 0.35f),
+        mapOf("impulse" to "factory:wooden-hall"),
+        family = "shaped")
+
+    private fun fx_venue13() = Patch("fx.Venue", "Tight Plate",
+        mapOf("decay" to 0.338175178f, "lowcut" to 0.548455f),
+        mapOf("impulse" to "factory:metal-plate"),
+        family = "shaped")
+
+    private fun fx_venue14() = Patch("fx.Venue", "Tiny Room",
+        mapOf("stretch" to 0.131517231f, "mix" to 0.35f),
+        mapOf("impulse" to "factory:small-room"),
+        family = "shaped")
+
+    private val fx_venue: List<Patch> by lazy { listOf(fx_venue0(), fx_venue1(), fx_venue2(), fx_venue3(), fx_venue4(), fx_venue5(), fx_venue6(), fx_venue7(), fx_venue8(), fx_venue9(), fx_venue10(), fx_venue11(), fx_venue12(), fx_venue13(), fx_venue14()) }
 
     private fun fx_vessel0() = Patch("fx.Vessel", "Init", emptyMap(),
         family = "wood")

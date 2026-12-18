@@ -1,10 +1,16 @@
 #pragma once
 #include <engine/effect/Effect.h>
+#include <engine/effect/EffectRegistry.h>
+#include <engine/effect/Venue.h>
+#include <engine/format/WavReader.h>
 #include <engine/machine/Machine.h>
 #include <engine/machine/formulate/Expr.h>
 #include <engine/machine/nexus/Graph.h>
 #include <engine/machine/nexus/Modules.h>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -23,11 +29,69 @@ namespace acidulous::audition {
  * makes no sound.
  */
 /**
+ * The impulse a Venue setting names, read and normalised as
+ * EngineHost::loadImpulse does. Only our rooms ("factory:<id>"), read from
+ * shared/src/commonMain/files under ACIDULOUS_ROOT. Kept once read.
+ */
+inline const SampleData *venueRoom(const std::string &setting) {
+    static std::map<std::string, std::unique_ptr<SampleData>> rooms;
+    const auto it = rooms.find(setting);
+    if (it != rooms.end()) return it->second.get();
+    const std::string prefix = "factory:";
+    if (setting.compare(0, prefix.size(), prefix) != 0) {
+        std::fprintf(stderr, "impulse: only our rooms can be played here, not %s\n", setting.c_str());
+        return nullptr;
+    }
+    const char *root = std::getenv("ACIDULOUS_ROOT");
+    const std::string path = std::string(root != nullptr ? root : ".") + "/shared/src/commonMain/files/impulse-" +
+                             setting.substr(prefix.size()) + ".wav";
+    std::string error;
+    auto data = WavReader::read(path, kSampleRate, error, 20);
+    if (!data) {
+        std::fprintf(stderr, "impulse: %s: %s\n", path.c_str(), error.c_str());
+        return nullptr;
+    }
+    effect::normaliseImpulse(data->left, data->right);
+    return (rooms[setting] = std::move(data)).get();
+}
+
+/**
+ * Mounts a Venue's room, shaped by its length, decay and stretch as they are
+ * now, so set the knobs first. No setting is the app's default room, an empty
+ * one no room (VenueRooms.kt).
+ */
+inline bool mountVenueRoom(Effect *fx, const std::vector<std::pair<std::string, std::string>> &settings) {
+    std::string setting = "factory:wooden-hall";
+    for (const auto &kv : settings) {
+        if (kv.first == "impulse") setting = kv.second;
+    }
+    effect::VenueImpulse *built = nullptr;
+    if (!setting.empty()) {
+        const SampleData *room = venueRoom(setting);
+        if (room == nullptr) return false;
+        int32_t count = 0;
+        const ParamDef *defs = EffectRegistry::paramDefs("Venue", count);
+        const ParamSet &ps = fx->params();
+        effect::VenueShape shape;
+        shape.length = defs[effect::Venue::Length].map(ps.normalized(effect::Venue::Length));
+        shape.decay = defs[effect::Venue::Decay].map(ps.normalized(effect::Venue::Decay));
+        shape.stretch = defs[effect::Venue::Stretch].map(ps.normalized(effect::Venue::Stretch));
+        built = effect::buildVenueImpulse(room->left.data(), room->stereo ? room->right.data() : nullptr, room->frames,
+                                          kSampleRate, shape).release();
+    }
+    delete static_cast<effect::VenueImpulse *>(fx->swapObject(0, built));
+    // In place at once, without the fade from the last room.
+    fx->reset();
+    return true;
+}
+
+/**
  * An effect's word settings, as the app hands them over: a Formula effect's
- * "formula" is compiled and swapped in. Returns false and prints why if it
- * won't parse.
+ * "formula" is compiled and swapped in, and a Venue's room mounted (see
+ * mountVenueRoom). Returns false and prints why if one won't load.
  */
 inline bool applyEffectSettings(Effect *fx, const std::vector<std::pair<std::string, std::string>> &settings) {
+    if (dynamic_cast<effect::Venue *>(fx) != nullptr) return mountVenueRoom(fx, settings);
     for (const auto &kv : settings) {
         if (kv.first != "formula") continue;
         auto *expr = new machine::formulate::Expr();

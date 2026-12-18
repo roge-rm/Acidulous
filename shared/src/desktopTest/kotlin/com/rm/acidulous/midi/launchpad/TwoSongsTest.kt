@@ -9,6 +9,7 @@ import com.rm.acidulous.midi.launchpad.LaunchpadPro.Control
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -151,6 +152,25 @@ class TwoSongsTest {
         val one = two.copy(other = null, crossfader = null)
         assertEquals(Rgb.OFF, Surface.render(one, session)[Button.FixedLength.cc])
         assertEquals(session to emptyList<LpAction>(), cc(one, session, Button.FixedLength.cc))
+    }
+
+    @Test
+    fun `the view follows the focus to a song with none of its columns showing`() {
+        // An open song of eight scenes fills the Launchpad's view; fifteen columns in all.
+        val wide = two.copy(scenes = 8)
+        val focused = wide.copy(focusOther = true)
+        assertEquals(7, Surface.follow(focused, 0, 8))
+        // Back on the open song from there: its scene 7 still shows, so the view stays.
+        assertNull(Surface.follow(wide, 7, 8))
+        // Already on the focused song, or a straddling view that shows some of it.
+        assertNull(Surface.follow(focused, 7, 8))
+        assertNull(Surface.follow(two.copy(focusOther = true), 0, 8))
+        // The Exquis shows five: open scene 2 goes to the second song's scene 2, and back.
+        assertEquals(10, Surface.follow(focused, 2, ExquisSurface.scenesShown(xq)))
+        assertEquals(1, Surface.follow(wide, 10, ExquisSurface.scenesShown(xq)))
+        // With one song, or in song mode, nothing moves.
+        assertNull(Surface.follow(focused.copy(other = null, crossfader = null), 0, 8))
+        assertNull(Surface.follow(focused.copy(clipMode = false), 0, 8))
     }
 
     // --- The Exquis -----------------------------------------------------------------

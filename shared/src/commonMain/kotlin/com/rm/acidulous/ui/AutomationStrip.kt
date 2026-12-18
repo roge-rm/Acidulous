@@ -1,7 +1,6 @@
 package com.rm.acidulous.ui
 
 import com.rm.acidulous.ui.theme.AcidText
-import com.rm.acidulous.util.format
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -341,43 +340,6 @@ fun AutomationStrip(
                     .padding(horizontal = 4.dp, vertical = 1.dp),
             )
         }
-        }
-    }
-}
-
-/**
- * A row of live parameter sliders for the loaded machine. They follow the
- * engine (so a lane moves them) except while being dragged, and show their
- * normalised value.
- */
-@Composable
-fun ParamStrip(rack: Int, machineType: String, modifier: Modifier = Modifier) {
-    val c = Acid.colors
-    val names = remember(machineType) { com.rm.acidulous.engine.NativeEngine.machineParamNames(machineType) }
-    var values by remember(machineType, rack) { mutableStateOf(FloatArray(names.size) { 0.5f }) }
-    var dragging by remember { mutableStateOf(-1) }
-    androidx.compose.runtime.LaunchedEffect(machineType, rack) {
-        while (true) {
-            val next = FloatArray(names.size) { i ->
-                if (i == dragging) values[i]
-                else com.rm.acidulous.engine.NativeEngine.paramNormalized(rack, "machine", names[i]).takeIf { it >= 0f } ?: values[i]
-            }
-            values = next
-            kotlinx.coroutines.delay(100)
-        }
-    }
-    Row(modifier.background(c.panel), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-        names.forEachIndexed { i, name ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(name, color = Acid.colors.textDim, fontSize = 8.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
-                MiniSlider(
-                    value = values[i], modifier = Modifier.width(56.dp).height(20.dp),
-                    onStart = { dragging = i },
-                    onChange = { v -> values = values.copyOf().also { it[i] = v }; com.rm.acidulous.engine.NativeEngine.setParam(rack, "machine", name, v) },
-                    onEnd = { dragging = -1 },
-                )
-                Text("%.2f".format(values[i]), color = Acid.colors.accent, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
-            }
         }
     }
 }

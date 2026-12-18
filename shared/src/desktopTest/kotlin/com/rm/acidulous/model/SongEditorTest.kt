@@ -381,4 +381,120 @@ class SongEditorTest {
         e.undoSong()
         assertFalse(e.song.tracks[0].clips[verse]!!.mute)
     }
+
+    @Test
+    fun aDragAcrossSeveralValuesKeepsEveryOneAsOneUndoStep() {
+        val e = Spy().editor
+        val before = e.song.tracks[0]
+        val h = GestureHold()
+        // As the mod step bars: one gesture, each step its own part, the first moved twice.
+        h.begin(e, 0)
+        h.updatePart("step1") { t -> t.withParam("step1", 0.2f) }
+        h.updatePart("step2") { t -> t.withParam("step2", 0.4f) }
+        h.updatePart("step1") { t -> t.withParam("step1", 0.3f) }
+        h.updatePart("step3") { t -> t.withParam("step3", 0.6f) }
+        h.end()
+        val p = e.song.tracks[0].machine.params
+        assertEquals(0.3f, p["step1"])
+        assertEquals(0.4f, p["step2"])
+        assertEquals(0.6f, p["step3"])
+        e.undo(0)
+        assertSame(before, e.song.tracks[0])
+        // A gesture begun after keeps none of the last one's parts.
+        h.begin(e, 0)
+        h.updatePart("step2") { t -> t.withParam("step2", 0.9f) }
+        h.end()
+        assertEquals(null, e.song.tracks[0].machine.params["step1"])
+        assertEquals(0.9f, e.song.tracks[0].machine.params["step2"])
+    }
+
+    @Test
+    fun aSongDragAcrossSeveralValuesKeepsEveryOne() {
+        val e = Spy().editor
+        val before = e.song
+        val h = GestureHold()
+        h.beginSong(e)
+        h.updateSongPart("tempo") { s -> s.copy(tempo = 140f) }
+        h.updateSongPart("volume") { s -> s.copy(master = s.master.copy(volume = 0.2f)) }
+        h.updateSongPart("tempo") { s -> s.copy(tempo = 141f) }
+        h.end()
+        assertEquals(141f, e.song.tempo)
+        assertEquals(0.2f, e.song.master.volume)
+        e.undoSong()
+        assertSame(before, e.song)
+    }
+
+    @Test
+    fun aRecordingUnderANoteDragMovesTheNotesOnce() {
+        val e = Spy().editor
+        val was = e.song.tracks[0].clips[verse]!!.notes
+        val moved = was.indices.toSet()
+        // As the roll: the dragged notes by index, moved from the drag's base.
+        val g = e.beginGesture(0)
+        e.updateGestureClip(g, verse) { c -> c.copy(notes = c.notes.mapIndexed { i, n -> if (i in moved) n.copy(tick = n.tick + 60) else n }) }
+        // The recorder adds a note to the track as shown.
+        e.recorded(0, e.song.tracks[0].let { t ->
+            val c = t.clips[verse]!!
+            t.copy(clips = t.clips + (verse to c.copy(notes = c.notes + Note(900, 10, 60, 100))))
+        })
+        e.updateGestureClip(g, verse) { c -> c.copy(notes = c.notes.mapIndexed { i, n -> if (i in moved) n.copy(tick = n.tick + 120) else n }) }
+        e.endGesture(g)
+        val notes = e.song.tracks[0].clips[verse]!!.notes
+        assertEquals(was.size + 1, notes.size)
+        for (i in was.indices) assertEquals(was[i].tick + 120, notes[i].tick)
+        assertEquals(900, notes.last().tick)
+    }
+
+    @Test
+    fun aRecordingThatTakesNotesOutUnderANoteDragLeavesTheDragOnItsNotes() {
+        val e = Spy().editor
+        val was = e.song.tracks[0].clips[verse]!!.notes
+        val before = e.song.tracks[0]
+        val dragged = was.size - 1
+        // As the roll: the last note by index, moved from the drag's base.
+        val g = e.beginGesture(0)
+        fun drag(by: Int) = e.updateGestureClip(g, verse) { c -> c.copy(notes = c.notes.mapIndexed { i, n -> if (i == dragged) n.copy(tick = n.tick + by) else n }) }
+        drag(60)
+        // The recorder takes the first note out of the track as shown.
+        e.recorded(0, e.song.tracks[0].let { t ->
+            val c = t.clips[verse]!!
+            t.copy(clips = t.clips + (verse to c.copy(notes = c.notes.drop(1))))
+        })
+        assertEquals(was.size - 1, e.song.tracks[0].clips[verse]!!.notes.size)
+        drag(120)
+        e.endGesture(g)
+        val notes = e.song.tracks[0].clips[verse]!!.notes
+        assertEquals(was.size - 1, notes.size)
+        assertTrue(notes.none { it === was[0] })
+        assertEquals(was[dragged].tick + 120, notes.last().tick)
+        for (i in 1 until dragged) assertSame(was[i], notes[i - 1])
+        // Undo takes back the drag, then the take.
+        e.undo(0)
+        assertEquals(was.size - 1, e.song.tracks[0].clips[verse]!!.notes.size)
+        assertEquals(was[dragged].tick, e.song.tracks[0].clips[verse]!!.notes.last().tick)
+        e.undo(0)
+        assertSame(before, e.song.tracks[0])
+    }
+
+    @Test
+    fun aSongEditUnderASongGestureRunsOnce() {
+        val e = Spy().editor
+        var runs = 0
+        val g = e.beginSongGesture()
+        e.updateSongGesture(g) { s -> s.copy(master = s.master.copy(volume = 0.3f)) }
+        e.editSong { runs++; it.addScene() }
+        assertEquals(1, runs)
+        val ids = e.song.scenes.map { it.id }
+        assertEquals(0.3f, e.song.master.volume)
+        e.updateSongGesture(g) { s -> s.copy(master = s.master.copy(volume = 0.2f)) }
+        assertEquals(ids, e.song.scenes.map { it.id })
+        e.endSongGesture(g)
+        assertEquals(ids, e.song.scenes.map { it.id })
+        assertEquals(0.2f, e.song.master.volume)
+        // The gesture's undo keeps the new scene, the scene's takes it out.
+        e.undoSong()
+        assertEquals(ids, e.song.scenes.map { it.id })
+        e.undoSong()
+        assertEquals(ids.size - 1, e.song.scenes.size)
+    }
 }

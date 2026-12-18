@@ -401,10 +401,10 @@ fun EditScreen(
     val maxScroll = (clipLen - pageTicks).coerceAtLeast(0f)
     scrollTick = scrollTick.coerceIn(0f, maxScroll)
     // When a pinch that zoomed time lets go, the window eases onto whole bars,
-    // starting on a bar line. A new pinch stops the ease.
+    // starting on a bar line. A new pinch, a pan or a page change stops the ease.
     val snapScope = androidx.compose.runtime.rememberCoroutineScope()
-    val snapJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
-    fun stopSnap() { snapJob[0]?.cancel(); snapJob[0] = null }
+    var snapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun stopSnap() { snapJob?.cancel(); snapJob = null }
     fun snapToBars() {
         if (kind == MachineKind.Audio) return
         val bar = ticksPerBar.toFloat().coerceAtLeast(1f)
@@ -416,10 +416,14 @@ fun EditScreen(
         val toScroll = ((fromScroll / bar).roundToInt() * bar).coerceIn(0f, (span - toTicks).coerceAtLeast(0f))
         if (toTicks == fromTicks && toScroll == fromScroll) return
         stopSnap()
-        snapJob[0] = snapScope.launch {
-            androidx.compose.animation.core.animate(0f, 1f, animationSpec = androidx.compose.animation.core.tween(160)) { t, _ ->
-                zoomTicks = fromTicks + (toTicks - fromTicks) * t
-                scrollTick = fromScroll + (toScroll - fromScroll) * t
+        snapJob = snapScope.launch {
+            try {
+                androidx.compose.animation.core.animate(0f, 1f, animationSpec = androidx.compose.animation.core.tween(160)) { t, _ ->
+                    zoomTicks = fromTicks + (toTicks - fromTicks) * t
+                    scrollTick = fromScroll + (toScroll - fromScroll) * t
+                }
+            } finally {
+                if (snapJob === coroutineContext[kotlinx.coroutines.Job]) snapJob = null
             }
         }
     }
@@ -434,12 +438,21 @@ fun EditScreen(
     else pageTicks.toInt()
     val pages = kotlin.math.ceil(clipLen / pageTicks).toInt().coerceAtLeast(1)
     val page = (scrollTick / pageTicks).toInt().coerceIn(0, pages - 1)
-    // While playing, follow the playhead onto its own page.
+    // While playing, follow the playhead onto its own page. Not during the
+    // bar-snap ease, which moves the window itself; the page is picked up
+    // once it lands.
     val latestPlayhead by rememberUpdatedState(playhead)
-    LaunchedEffect(playing, pageTicks, pages) {
+    val latestPageTicks by rememberUpdatedState(pageTicks)
+    val latestPages by rememberUpdatedState(pages)
+    LaunchedEffect(playing, clipLen > 0) {
         if (!playing || clipLen <= 0) return@LaunchedEffect
-        androidx.compose.runtime.snapshotFlow { latestPlayhead()?.let { (it / pageTicks).toInt() } ?: -1 }
-            .collect { p -> if (p in 0 until pages) scrollTick = p * pageTicks }
+        androidx.compose.runtime.snapshotFlow {
+            if (snapJob != null) null
+            else latestPageTicks to (latestPlayhead()?.let { (it / latestPageTicks).toInt() } ?: -1)
+        }.collect { at ->
+            val (ticks, p) = at ?: return@collect
+            if (p in 0 until latestPages) scrollTick = p * ticks
+        }
     }
 
     fun preview(pitch: Int) {
@@ -460,8 +473,8 @@ fun EditScreen(
         KeyAction.Panel to {
             if (square && squareKeys) { squareKeys = false; panel = 2 } else panel = if (panel == 2) 0 else 2
         },
-        KeyAction.PagePrev to { if (pages > 1) scrollTick = ((page - 1 + pages) % pages) * pageTicks },
-        KeyAction.PageNext to { if (pages > 1) scrollTick = ((page + 1) % pages) * pageTicks },
+        KeyAction.PagePrev to { if (pages > 1) { stopSnap(); scrollTick = ((page - 1 + pages) % pages) * pageTicks } },
+        KeyAction.PageNext to { if (pages > 1) { stopSnap(); scrollTick = ((page + 1) % pages) * pageTicks } },
         KeyAction.TrackPrev to { onTrack((trackIndex - 1 + song.tracks.size) % song.tracks.size) },
         KeyAction.TrackNext to { onTrack((trackIndex + 1) % song.tracks.size) },
         KeyAction.ScenePrev to { song.scenes.getOrNull((song.scenes.indexOf(scene) - 1 + song.scenes.size) % song.scenes.size)?.let { onOpenClip(trackIndex, it.id) } },
@@ -768,13 +781,13 @@ fun EditScreen(
             // height.
             if (pages > 1) {
                 val pageSaid = stringResource(Res.string.a11y_page, page + 1, pages)
-                HeaderButton("◀", description = stringResource(Res.string.a11y_prev_page)) { scrollTick = ((page - 1 + pages) % pages) * pageTicks }
+                HeaderButton("◀", description = stringResource(Res.string.a11y_prev_page)) { stopSnap(); scrollTick = ((page - 1 + pages) % pages) * pageTicks }
                 Text(
                     "${page + 1}/$pages", color = Acid.colors.accent, fontSize = AcidText.body,
                     fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
                     modifier = Modifier.semantics { contentDescription = pageSaid },
                 )
-                HeaderButton("▶", description = stringResource(Res.string.a11y_next_page)) { scrollTick = ((page + 1) % pages) * pageTicks }
+                HeaderButton("▶", description = stringResource(Res.string.a11y_next_page)) { stopSnap(); scrollTick = ((page + 1) % pages) * pageTicks }
             }
             // In landscape the transport goes in the header, which has spare
             // width. Upright it stays in the bottom bar.
@@ -813,7 +826,7 @@ fun EditScreen(
             playheadTick = playhead,
             firstTick = firstTick,
             visibleTicks = visibleTicks,
-            onScrollTime = { ticks -> scrollTick = (scrollTick + ticks).coerceIn(0f, maxScroll) },
+            onScrollTime = { ticks -> stopSnap(); scrollTick = (scrollTick + ticks).coerceIn(0f, maxScroll) },
             onZoomTime = { scale ->
                 stopSnap()
                 val was = if (zoomTicks > 0f) zoomTicks else defaultTicks
@@ -923,7 +936,7 @@ fun EditScreen(
             // Same clamp as the octave buttons, so the window can't run off
             // either end of the keyboard.
             onScrollPitch = { delta -> lowestPitch = (lowestPitch + delta).coerceIn(0, 127 - rows) },
-            onScrollTime = { ticks -> scrollTick = (scrollTick + ticks).coerceIn(0f, maxScroll) },
+            onScrollTime = { ticks -> stopSnap(); scrollTick = (scrollTick + ticks).coerceIn(0f, maxScroll) },
             // Zoom compounds in the state itself, never in rows or pageTicks.
             // Those are computed during composition, and a pinch sends many
             // events per frame, so multiplying them would lose most of the
@@ -1272,7 +1285,7 @@ fun EditScreen(
             val keysTaken = if (kind == MachineKind.Audio || dropKeys) 0.dp
                 else if (UiPrefs.keysFolded) (if (kind == MachineKind.Drums) PADS_FOLDED_H else KEYS_FOLDED_H)
                 else (if (kind == MachineKind.Drums) PADS_H else KEYS_H) / scale * (if (large) LARGE_KEYS else 1f) * keysStretch
-            val fxPanelMax = (maxHeight - lanes - keysTaken - FxRollMin).coerceAtLeast(FX_PANEL_MAX_H)
+            val fxPanelMax = (maxHeight - lanes - keysTaken - FxRollMin).coerceAtLeast(FxUprightMin)
             Column(Modifier.fillMaxSize().then(pad)) {
                 gridSlot()
                 if (kind != MachineKind.Audio) noteLaneSlot(LaneH)
@@ -1391,6 +1404,13 @@ private val FX_PANEL_MAX_H = 300.dp
 
 /** What the roll keeps upright when the fx slots grow into a tall screen, the keyboard's strip included. */
 private val FxRollMin = 200.dp
+
+/**
+ * The least the fx slots get upright, even from the roll: one slot open with
+ * a row of knobs and the other three empty, so a phone shows them without
+ * scrolling.
+ */
+private val FxUprightMin = 330.dp
 
 /**
  * The keyboard's share of the square editor's height, not counting header and

@@ -502,6 +502,30 @@ class SongQueueTest {
     }
 
     @Test
+    fun aCrossfaderLeftAHairOffCentreCountsAsCentred() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }
+        // Dragged back to the centre by hand, a few pixels towards the old song.
+        queue.moveCrossfader(0.49f)
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        queue.poll(main.song)
+        queue.poll(main.song)
+        assertFalse(queue.twoSongs)
+        // Next is alone, a hair down: the crossfader centres and goes.
+        assertEquals(0.5f, queue.crossfader)
+        assertFalse(queue.showsCrossfader)
+        assertEquals(0.5f, decks.engineFader)
+        // Moved by hand with one song, it shows once it's past a hair from the centre.
+        queue.moveCrossfaderToOther(0.5f + SongQueue.CENTRE_NEAR / 2)
+        assertFalse(queue.showsCrossfader)
+        queue.moveCrossfaderToOther(0.6f)
+        assertTrue(queue.showsCrossfader)
+    }
+
+    @Test
     fun theSongLeftAloneBecomesSlotZeroAndTheNextComesInAfterIt() = withSongFile { dir, read ->
         for (n in listOf("B", "C")) songFile(dir, Fixtures.song().copy(name = n))
         val decks = FakeDecks()

@@ -198,6 +198,9 @@ fun MixerPanel(
     val dial = if (short && !wrap) compactKnobDial(trackRoom - 12.dp) else null
     val compact = dial != null
     val tight = short && !compact
+    // Tall, the channel faders take the extra height. A strip that scrolls
+    // has none to give, so its fader stays at faderH, which is FADER_MIN then.
+    val grow = tall && !tight
     // Aligned to the right edge, since the master is the last strip and the one
     // you reach for. The row gets a minimum width of the viewport so
     // Alignment.End has room to push. Once the strips are wider it scrolls as
@@ -206,6 +209,8 @@ fun MixerPanel(
         // The send sliders are labelled with whatever effect is on each send.
         val density = androidx.compose.ui.platform.LocalDensity.current
         var stripH by remember { mutableStateOf(Dp.Unspecified) }
+        // The first channel's fader as it grew, which the groups and master take so their faders match.
+        var grownH by remember { mutableStateOf(Dp.Unspecified) }
         val sendNames = List(SEND_SLOTS) { slot ->
             song.master.sendAt(slot).type.lowercase().ifEmpty { stringResource(Res.string.mixer_send, slot + 1) }
         }
@@ -222,7 +227,8 @@ fun MixerPanel(
                     ChannelStrip(track, index, { rackPeaks().getOrElse(deck.rack(index)) { 0f } }, editor, trackColour(index, track.colour), automated,
                         sendNames = sendNames, groups = groups, stripW = COMPACT_STRIP_W, knobDial = dial ?: Dp.Unspecified, compact = true)
                 } else {
-                    ChannelStrip(track, index, { rackPeaks().getOrElse(deck.rack(index)) { 0f } }, editor, trackColour(index, track.colour), automated, faderH, trackRoom, tight, sendNames, groups, grow = tall)
+                    ChannelStrip(track, index, { rackPeaks().getOrElse(deck.rack(index)) { 0f } }, editor, trackColour(index, track.colour), automated, faderH, trackRoom, tight, sendNames, groups, grow = grow,
+                        onGrown = if (index == 0) { h -> grownH = h } else null)
                 }
             }
         }
@@ -234,9 +240,10 @@ fun MixerPanel(
                 if (song.master.groups.size < MAX_GROUPS) AddGroupStrip(editor, Dp.Infinity, fullH, thin = true)
                 MasterStrip(song, editor, masterPeak, clickOn, onClick, fullH = fullH, stripW = COMPACT_MASTER_W, knobDial = dial ?: Dp.Unspecified, compact = true)
             } else {
-                song.master.groups.forEachIndexed { g, group -> GroupStrip(g, group, song, editor, faderH, trackRoom, tight, fullH) }
+                val outH = if (grow && song.tracks.isNotEmpty() && grownH != Dp.Unspecified) grownH else faderH
+                song.master.groups.forEachIndexed { g, group -> GroupStrip(g, group, song, editor, outH, trackRoom, tight, fullH) }
                 if (song.master.groups.size < MAX_GROUPS) AddGroupStrip(editor, trackRoom, fullH)
-                MasterStrip(song, editor, masterPeak, clickOn, onClick, faderH, trackRoom, tight, fullH)
+                MasterStrip(song, editor, masterPeak, clickOn, onClick, outH, trackRoom, tight, fullH)
             }
         }
     }
@@ -932,6 +939,8 @@ private fun ChannelStrip(
     knobDial: Dp = Dp.Unspecified,
     /** The strip fills the height and the fader takes what's left, as with knobs. */
     grow: Boolean = false,
+    /** Told the fader's height when it grows. */
+    onGrown: ((Dp) -> Unit)? = null,
     /** Knobs in a column beside the fader and the MIDI tag on the name line, for a short mixer like a phone's sideways. Needs [knobDial]. */
     compact: Boolean = false,
 ) {
@@ -1064,8 +1073,10 @@ private fun ChannelStrip(
                 ),
             )
         }
+        val density = androidx.compose.ui.platform.LocalDensity.current
         Row(
-            if (knobs || grow) Modifier.weight(1f).heightIn(min = FADER_MIN) else Modifier.height(faderH),
+            (if (knobs || grow) Modifier.weight(1f).heightIn(min = FADER_MIN) else Modifier.height(faderH))
+                .then(if (grow && onGrown != null) Modifier.onSizeChanged { onGrown(with(density) { it.height.toDp() }) } else Modifier),
             horizontalArrangement = Arrangement.spacedBy(if (knobs) 3.dp else 4.dp),
         ) {
             LiveMeter(peak, Modifier.width(8.dp).fillMaxHeight())
@@ -1737,13 +1748,38 @@ fun SongSlotDialog(
                 }
         }
     }
+    fun setBypass(bypass: Boolean) {
+        editor.editSong { s -> withBypass(s, slot, bypass) }
+        NativeEngine.setParam(deck.base, unitOf(slot), "bypass", if (bypass) 1f else 0f, record = false)
+        edits++
+    }
+    // In the header the on/bypass switch goes beside the menu, like a track
+    // slot's, so it doesn't take a line of its own above the cards.
+    val header: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            typeMenu()
+            if (!send.isEmpty) {
+                val on = !send.bypass
+                TextButton(
+                    onClick = { setBypass(on) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(toggleFill(on, c.green)),
+                ) {
+                    Text(
+                        stringResource(if (on) Res.string.slot_on else Res.string.slot_bypass),
+                        color = toggleInk(on, c.green), fontSize = AcidText.caption, maxLines = 1, softWrap = false,
+                    )
+                }
+            }
+        }
+    }
     PlainDialog(
         title,
         onDismiss = { revert(); onDismiss() },
         dismissLabel = stringResource(Res.string.cancel),
         confirmLabel = stringResource(Res.string.ok),
         onConfirm = onDismiss,
-        wideHeader = typeMenu,
+        wideHeader = header,
         // The reverb with its mod on is taller than the usual cap; the window
         // still stops at the screen.
         maxBodyHeight = if (send.type == "Reverb") 720.dp else 560.dp,
@@ -1763,13 +1799,10 @@ fun SongSlotDialog(
                 }
             }
             if (!send.isEmpty) {
-                SwitchGrid(
-                    stringResource(Res.string.mixer_slot_state), stringArrayResource(Res.array.off_on).toList(), if (send.bypass) 0 else 1,
-                ) { v ->
-                    val bypass = v == 0
-                    editor.editSong { s -> withBypass(s, slot, bypass) }
-                    NativeEngine.setParam(deck.base, unitOf(slot), "bypass", if (bypass) 1f else 0f, record = false)
-                    edits++
+                if (!LocalDialogHeaderRow.current) {
+                    SwitchGrid(
+                        stringResource(Res.string.mixer_slot_state), stringArrayResource(Res.array.off_on).toList(), if (send.bypass) 0 else 1,
+                    ) { v -> setBypass(v == 0) }
                 }
                 // The knobs read the document, not the engine. Nothing else
                 // controls this slot, and a parameter the song never set shows
@@ -1780,7 +1813,7 @@ fun SongSlotDialog(
                     start = { k -> holds[k].beginSong(editor) },
                     change = { k, n, nv ->
                         NativeEngine.setParam(deck.base, unitOf(slot), n, nv, record = false)
-                        holds[k].updateSong { s -> withParam(s, slot, n, nv) }
+                        holds[k].updateSongPart(n) { s -> withParam(s, slot, n, nv) }
                         edits++
                     },
                     end = { k -> holds[k].end() },
