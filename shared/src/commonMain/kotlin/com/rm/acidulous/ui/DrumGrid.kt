@@ -366,7 +366,8 @@ fun DrumGrid(
                     // Same width and size as the roll's pitch gutter.
                     Text(
                         voice.short, color = if (voice.note == selectedNote) colors.accent else colors.textMid,
-                        fontSize = NameTextSize, fontFamily = FontFamily.Monospace,
+                        // One line as tall as the letters, so a short row doesn't cut them off.
+                        fontSize = NameTextSize, lineHeight = NameTextSize, fontFamily = FontFamily.Monospace,
                         maxLines = 1, softWrap = false,
                         // Every step says its voice's full name.
                         modifier = Modifier.width(GutterWidth).silent(),
