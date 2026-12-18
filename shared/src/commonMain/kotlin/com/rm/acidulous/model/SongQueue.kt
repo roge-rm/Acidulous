@@ -383,21 +383,6 @@ class SongQueue(
      */
     fun settle() {
         if (topDeck == playingDeck || otherName != null || loading != null || waiting != null) return
-        swapSlots()
-    }
-
-    /**
-     * The open song moves to slot 0 as soon as it's open, and a song playing
-     * out goes to slot 1, for the second screen's deck B tab, where slot 0 is
-     * the top screen's song. As [settle], the crossfader's ends swap and the
-     * engine's value stays. Does nothing while a song is queued.
-     */
-    fun openOnTop() {
-        if (topDeck == playingDeck || queued != null) return
-        swapSlots()
-    }
-
-    private fun swapSlots() {
         topDeck = playingDeck
         crossfader = 1f - crossfader
         // A hardware fader stays where it was, now at the other end's meaning.

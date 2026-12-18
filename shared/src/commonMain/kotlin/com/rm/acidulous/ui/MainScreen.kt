@@ -282,11 +282,6 @@ fun MainScreen(
         val gone = (d as? Dialog.OfSong)?.other == true && queue.queued == null
         if (!gone && dialog == null) dialog = d
     }
-    // With deck B on the bottom, the song that just started comes up top at once and the one
-    // playing out goes down to the bottom.
-    LaunchedEffect(bottomB, queue.playingDeck, queue.queued == null) {
-        if (bottomB) queue.openOnTop()
-    }
     // A window on song B, top or bottom, closes when the song goes or another takes its place,
     // so it doesn't open on the next one queued. One opened on a song playing out closes at once.
     val queuedNow = queue.queued
