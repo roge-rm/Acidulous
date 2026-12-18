@@ -1255,17 +1255,15 @@ object EngineSync {
      * values, and a song and its export would sound different depending on
      * what was open before.
      *
-     * Main thread only, like every other parameter push, since the engine's
-     * queue has one producer. It pauses every couple of hundred messages so
-     * the queue (512 entries) can drain.
+     * Main thread only, like every other parameter push. A burst bigger than
+     * the engine's queue waits in the host and lands in order (EngineHost's
+     * ParamBacklog), so nothing here pauses.
      */
     fun pushUnnamedDefaults(song: Song) = unnamedDefaults(song, base = 0)
 
     private fun unnamedDefaults(song: Song, base: Int) {
-        var sent = 0
         fun send(rack: Int, unit: String, name: String, v: Float) {
             NativeEngine.setParam(base + rack, unit, name, v, record = false)
-            if (++sent % 200 == 0) com.rm.acidulous.util.sleepMs(15)
         }
         song.tracks.forEachIndexed { rack, track ->
             if (rack >= RACKS || track.machine.type.isEmpty()) return@forEachIndexed
@@ -1300,7 +1298,7 @@ object EngineSync {
     /**
      * A slot's mod settings the song doesn't name, back to their defaults, but
      * only where the engine's differ: an effect kept from the last song keeps
-     * its mod, and sending all 27 for every slot would fill the queue. Within
+     * its mod, and sending all 27 for every slot would be a lot of messages. Within
      * a hair, since a default read back through the curve can differ in the
      * last bit.
      */
@@ -1326,18 +1324,13 @@ object EngineSync {
      */
     fun pushForRender(song: Song, base: Int = 0) {
         unnamedDefaults(song, base)
-        var sent = 0
         song.tracks.forEachIndexed { track, t ->
             if (track >= RACKS) return@forEachIndexed
             val rack = base + track
             pushChannel(rack, t, song.swingOf(t))
-            for ((name, v) in t.machine.params) {
-                NativeEngine.setParam(rack, "machine", name, v, record = false)
-                if (++sent % 200 == 0) com.rm.acidulous.util.sleepMs(15)
-            }
+            for ((name, v) in t.machine.params) NativeEngine.setParam(rack, "machine", name, v, record = false)
             for (slot in 0 until EFFECT_SLOTS) pushSlot(rack, effectUnit(slot), t.effectAt(slot))
             for (slot in 0 until MODIFIER_SLOTS) pushSlot(rack, modifierUnit(slot), t.modifierAt(slot))
-            com.rm.acidulous.util.sleepMs(2)
         }
         pushMaster(song.master, base)
         pushSends(song.master, base)
@@ -1345,10 +1338,11 @@ object EngineSync {
         if (base == 0) pushInputFx(song)
     }
 
+    /** A full queue doesn't refuse a parameter (see [pushUnnamedDefaults]), so a refusal is a name the machine doesn't have. */
     fun pushMachineParams(rack: Int, params: Map<String, Float>) {
         var rejected = 0
         for ((name, v) in params) if (!NativeEngine.setParam(rack, "machine", name, v, record = false)) rejected++
-        if (rejected > 0) Log.w(TAG, "rack $rack: $rejected of ${params.size} machine parameters were not accepted")
+        if (rejected > 0) Log.w(TAG, "rack $rack: $rejected of ${params.size} machine parameters have no such name")
     }
 
     fun pushSlot(rack: Int, unit: String, slot: com.rm.acidulous.model.UnitSlot) {

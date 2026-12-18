@@ -53,6 +53,8 @@
 #include <engine/rack/Engine.h>
 #include <sequencer/Song.h>
 #include <thread>
+#include <condition_variable>
+#include <deque>
 
 #define LOG_TAG "Acidulous.Engine"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -71,6 +73,82 @@ MasterBus &deckMaster(int deck) { return sEngine.decks[deck >= 0 && deck < kDeck
 AudioDriver sAudio;
 /** Link, created once and kept, since the audio thread holds a pointer to it. */
 LinkTimebase sLink;
+
+/**
+ * Parameters the engine's queue had no room for, sent on in order by a worker
+ * as the audio thread makes room. While any are waiting, new ones join the
+ * back, so a newer value never lands before an older one for the same
+ * parameter. Every push to the queue goes through here; the audio thread
+ * never touches it.
+ */
+class ParamBacklog {
+  public:
+    ~ParamBacklog() {
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            quit = true;
+        }
+        wake.notify_all();
+        if (worker.joinable()) worker.join();
+    }
+
+    /** Queues [p] now, or holds it for the worker. Always delivered. */
+    void send(const ParamMessage &p) {
+        std::lock_guard<std::mutex> lock(mtx);
+        if (waiting.empty() && sEngine.pushParam(p)) return;
+        waiting.push_back(p);
+        if (!worker.joinable()) worker = std::thread([this] { run(); });
+        wake.notify_one();
+    }
+
+    /** Waits up to [timeoutMs] for everything held to reach the engine's queue. False if some is still held. */
+    bool flush(int timeoutMs) {
+        std::unique_lock<std::mutex> lock(mtx);
+        return emptied.wait_for(lock, std::chrono::milliseconds(timeoutMs), [this] { return waiting.empty(); });
+    }
+
+    /** Drops what's held, for an engine that's stopping. */
+    void clear() {
+        std::lock_guard<std::mutex> lock(mtx);
+        waiting.clear();
+        emptied.notify_all();
+    }
+
+  private:
+    void run() {
+        std::unique_lock<std::mutex> lock(mtx);
+        while (!quit) {
+            while (!waiting.empty() && sEngine.pushParam(waiting.front())) waiting.pop_front();
+            if (waiting.empty()) {
+                emptied.notify_all();
+                wake.wait(lock, [this] { return quit || !waiting.empty(); });
+            } else {
+                // The queue is full: the audio thread empties it every block.
+                lock.unlock();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                lock.lock();
+            }
+        }
+    }
+
+    std::mutex mtx;
+    std::condition_variable wake, emptied;
+    std::deque<ParamMessage> waiting;
+    std::thread worker;
+    bool quit = false;
+};
+
+ParamBacklog &paramBacklog() {
+    static ParamBacklog backlog;
+    return backlog;
+}
+
+/** How long a render waits for held parameters before it takes the engine off the device. */
+constexpr int kParamFlushMs = 2000;
+
+void flushParamsBeforeOffline() {
+    if (!paramBacklog().flush(kParamFlushMs)) LOGE("parameters still waiting for the engine after %d ms", kParamFlushMs);
+}
 
 Unit unitFromName(const std::string &u) {
     if (u == "effect1") return Unit::Effect1;
@@ -171,6 +249,7 @@ bool EngineHost::start() {
 void EngineHost::stop() {
     if (!running) return;
     running = false;
+    paramBacklog().clear();
     sAudio.stop(); // once the callback has stopped nothing else touches the racks
     sEngine.setWorkers(0);
     sEngine.stop();
@@ -1187,7 +1266,7 @@ void pushPerformance(int rack, int32_t index, uint8_t value, bool record) {
     p.index = index;
     p.value = static_cast<float>(value) / 127.0f;
     p.record = record;
-    sEngine.pushParam(p);
+    paramBacklog().send(p);
 }
 } // namespace
 
@@ -1374,7 +1453,8 @@ bool EngineHost::setParam(int rack, const std::string &unit, const std::string &
     p.record = record;
     p.quantise = quantise;
     p.deck = deck;
-    return sEngine.pushParam(p);
+    paramBacklog().send(p);
+    return true;
 }
 
 namespace {
@@ -1457,6 +1537,8 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
         sinks.push_back(std::move(sink));
     }
 
+    // Parameters still waiting land while the audio thread runs.
+    flushParamsBeforeOffline();
     // Take the engine off the device so we can pull every block ourselves,
     // at full quality whatever the setting says, since there's no deadline.
     const OfflineRender renderingAtFullQuality;
@@ -1495,7 +1577,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     ParamMessage click;
     click.rack = deck * kRackCount; click.deck = deck; click.unit = Unit::Master;
     click.index = song.master.params().indexOf("clickon"); click.value = 0.0f; click.record = false;
-    sEngine.pushParam(click);
+    paramBacklog().send(click);
     transport.requestPlay(startScene);
 
     float raw[kBlockFrames * 2];
@@ -1582,7 +1664,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     transport.setLoopScene(loopSceneBefore);
     transport.setLauncher(launcherBefore);
     click.value = clickBefore;
-    sEngine.pushParam(click);
+    paramBacklog().send(click);
     sEngine.restoreChanges(held);
     if (!sAudio.start()) LOGE("audio failed to restart after render");
     rendering.store(false);
@@ -2791,6 +2873,7 @@ std::string EngineHost::compCell(int rack, int64_t sceneId, int32_t frames, floa
             flag.store(false);
         }
     } offline{rendering};
+    flushParamsBeforeOffline();
     sAudio.stop();
     // The tape pushed just before this call can still be queued; land it so
     // the comp plays the cell it was asked about.
@@ -2872,6 +2955,7 @@ std::string EngineHost::freezeClip(int rack, int64_t sceneId, const std::string 
         }
         ~Offline() { restart(); }
     } offline;
+    flushParamsBeforeOffline();
     sAudio.stop();
     // Listening through a phrase plays instead of the song.
     sEngine.landMounts();
