@@ -48,10 +48,13 @@ fun NexusPatch.arranged(aspect: Float, size: (NexusModule) -> Pair<Float, Float>
     val layout = best ?: return this
 
     val at = HashMap<Int, Pair<Float, Float>>()
+    // A band narrower than the widest, like a short last one, is centred under it.
+    val bandW = layout.chunks.chunked(layout.perBand).map { band -> band.sumOf { c -> (c.maxOf(width) + GAP_X).toDouble() }.toFloat() - GAP_X }
+    val widest = bandW.max()
     var x = 0f
     layout.chunks.forEachIndexed { i, chunk ->
         val band = i / layout.perBand
-        if (i % layout.perBand == 0) x = 0f
+        if (i % layout.perBand == 0) x = (widest - bandW[band]) / 2f
         val colW = chunk.maxOf(width)
         // A short column is centred in its band, and a narrow module in its column.
         val drop = (layout.rows - chunk.size) * cellH / 2f
