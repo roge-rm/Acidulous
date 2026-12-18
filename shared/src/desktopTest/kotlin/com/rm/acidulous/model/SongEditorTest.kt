@@ -423,4 +423,47 @@ class SongEditorTest {
         e.undoSong()
         assertSame(before, e.song)
     }
+
+    @Test
+    fun aRecordingUnderANoteDragMovesTheNotesOnce() {
+        val e = Spy().editor
+        val was = e.song.tracks[0].clips[verse]!!.notes
+        val moved = was.indices.toSet()
+        // As the roll: the dragged notes by index, moved from the drag's base.
+        val g = e.beginGesture(0)
+        e.updateGestureClip(g, verse) { c -> c.copy(notes = c.notes.mapIndexed { i, n -> if (i in moved) n.copy(tick = n.tick + 60) else n }) }
+        // The recorder adds a note to the track as shown.
+        e.recorded(0, e.song.tracks[0].let { t ->
+            val c = t.clips[verse]!!
+            t.copy(clips = t.clips + (verse to c.copy(notes = c.notes + Note(900, 10, 60, 100))))
+        })
+        e.updateGestureClip(g, verse) { c -> c.copy(notes = c.notes.mapIndexed { i, n -> if (i in moved) n.copy(tick = n.tick + 120) else n }) }
+        e.endGesture(g)
+        val notes = e.song.tracks[0].clips[verse]!!.notes
+        assertEquals(was.size + 1, notes.size)
+        for (i in was.indices) assertEquals(was[i].tick + 120, notes[i].tick)
+        assertEquals(900, notes.last().tick)
+    }
+
+    @Test
+    fun aSongEditUnderASongGestureRunsOnce() {
+        val e = Spy().editor
+        var runs = 0
+        val g = e.beginSongGesture()
+        e.updateSongGesture(g) { s -> s.copy(master = s.master.copy(volume = 0.3f)) }
+        e.editSong { runs++; it.addScene() }
+        assertEquals(1, runs)
+        val ids = e.song.scenes.map { it.id }
+        assertEquals(0.3f, e.song.master.volume)
+        e.updateSongGesture(g) { s -> s.copy(master = s.master.copy(volume = 0.2f)) }
+        assertEquals(ids, e.song.scenes.map { it.id })
+        e.endSongGesture(g)
+        assertEquals(ids, e.song.scenes.map { it.id })
+        assertEquals(0.2f, e.song.master.volume)
+        // The gesture's undo keeps the new scene, the scene's takes it out.
+        e.undoSong()
+        assertEquals(ids, e.song.scenes.map { it.id })
+        e.undoSong()
+        assertEquals(ids.size - 1, e.song.scenes.size)
+    }
 }

@@ -232,10 +232,36 @@ class SongEditor(
     fun recorded(trackIndex: Int, track: Track, push: Boolean = false) {
         val before = song.tracks.getOrNull(trackIndex) ?: return
         if (track === before) return
-        if (takes[before.id] === before) quietly(trackIndex, push) { track }
-        else edit(trackIndex, push) { track }
+        // The recorder worked on the track as shown, open drags and all, so
+        // under a drag only what it added or took out goes in.
+        val made: (Track) -> Track =
+            if (before.id in trackOverlaps) { under -> recordedOnto(under, before, track) } else { _ -> track }
+        if (takes[before.id] === before) quietly(trackIndex, push, made)
+        else edit(trackIndex, push, made)
         // What's there now, which under an open gesture isn't [track] itself.
         song.tracks.getOrNull(trackIndex)?.let { takes[it.id] = it }
+    }
+
+    /**
+     * [under] with what the recorder did between [shown] and [made]: notes
+     * added or taken out (by identity) and lanes it wrote, clip by clip.
+     */
+    private fun recordedOnto(under: Track, shown: Track, made: Track): Track {
+        var clips = under.clips
+        for ((sceneId, clip) in made.clips) {
+            val was = shown.clips[sceneId]
+            if (clip === was) continue
+            val base = under.clips[sceneId] ?: if (was == null) { clips = clips + (sceneId to clip); continue } else song.emptyClipFor(sceneId)
+            val wasNotes = was?.notes ?: emptyList()
+            val added = clip.notes.filter { n -> wasNotes.none { it === n } }
+            val gone = wasNotes.filter { n -> clip.notes.none { it === n } }
+            val lanes = clip.automation.filter { (k, lane) -> was?.automation?.get(k) !== lane }
+            if (added.isEmpty() && gone.isEmpty() && lanes.isEmpty()) continue
+            val notes = if (added.isEmpty() && gone.isEmpty()) base.notes
+                else base.notes.filterNot { n -> gone.any { it === n } } + added
+            clips = clips + (sceneId to base.copy(notes = notes, automation = base.automation + lanes))
+        }
+        return if (clips === under.clips) under else under.copy(clips = clips)
     }
 
     /** The take is over, so the next recorded notes start a new undo step. */
@@ -359,18 +385,17 @@ class SongEditor(
      */
     fun editSong(f: (Song) -> Song) {
         val base = withTrackRoots(song)
-        val made = f(base)
-        if (made === base) return
         val o = songOverlap
-        songUndo.addLast(if (o == null) base else mergeTracks(o.root, o.last ?: o.root, base))
+        // Under an open song gesture [f] runs once, on the song without the
+        // gesture, which then goes back on top.
+        val under = if (o == null) base else mergeTracks(o.root, o.last ?: o.root, base)
+        val made = f(under)
+        if (made === under) return
+        songUndo.addLast(under)
         if (songUndo.size > MAX_HISTORY) songUndo.removeFirst()
         songRedo.clear()
         historyChanges++
-        if (o != null) {
-            o.root = f(o.root)
-            o.result()
-        }
-        song = withTrackDrags(made)
+        song = withTrackDrags(if (o == null) made else { o.root = made; o.result() })
         onChange(song, true)
     }
 
