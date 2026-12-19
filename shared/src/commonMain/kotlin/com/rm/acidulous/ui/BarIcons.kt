@@ -20,7 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.TextUnit
 
 /** The icons a transport pill can show. */
-enum class BarIcon { Undo, Redo, Panel, Record, Armed, Play, Stop }
+enum class BarIcon { Undo, Redo, Panel, Record, Armed, Play, Stop, Keys, Pads, Fx, Fill, Accent, Quantise, LoopSong, LoopScene, LoopEnd }
 
 /**
  * A transport pill's icon, drawn on a 24 unit square centred on 12,12 and
@@ -70,6 +70,52 @@ private fun DrawScope.drawBarIcon(icon: BarIcon, ink: Color, click: Boolean) {
             }, ink, style = Stroke(width = 1f, join = StrokeJoin.Round))
         }
         BarIcon.Stop -> drawRoundRect(ink, Offset(c - 6.5f, c - 6.5f), Size(13f, 13f), CornerRadius(1.5f))
+        // Piano keys: a box with two white-key dividers and two black keys.
+        BarIcon.Keys -> {
+            drawRoundRect(ink, Offset(c - 8f, c - 7f), Size(16f, 14f), CornerRadius(1.5f), style = line)
+            for (x in listOf(c - 2.7f, c + 2.7f)) drawLine(ink, Offset(x, c + 1f), Offset(x, c + 7f), line.width, StrokeCap.Round)
+            for (x in listOf(c - 2.7f, c + 2.7f)) drawRect(ink, Offset(x - 1.5f, c - 7f), Size(3f, 8f))
+        }
+        // Four pads.
+        BarIcon.Pads -> for (dx in listOf(-1, 1)) for (dy in listOf(-1, 1)) {
+            drawRoundRect(ink, Offset(c + dx * 4.25f - 3.5f, c + dy * 4.25f - 3.5f), Size(7f, 7f), CornerRadius(1.5f))
+        }
+        // A four-point sparkle and a small one.
+        BarIcon.Fx -> {
+            sparkle(ink, c - 1.5f, c + 1.5f, 8.5f)
+            sparkle(ink, c + 6f, c - 6f, 3.5f)
+        }
+        // Two forward wedges.
+        BarIcon.Fill -> for (dx in listOf(-4.5f, 3.5f)) {
+            drawPath(Path().apply {
+                moveTo(c + dx - 1f, c - 6.5f); lineTo(c + dx + 5f, c); lineTo(c + dx - 1f, c + 6.5f)
+            }, ink, style = line)
+        }
+        // A note head under an accent mark.
+        BarIcon.Accent -> {
+            drawPath(Path().apply {
+                moveTo(c - 6f, c - 8f); lineTo(c + 6f, c - 4.5f); lineTo(c - 6f, c - 1f)
+            }, ink, style = line)
+            drawOval(ink, Offset(c - 4.5f, c + 3f), Size(9f, 6.5f))
+        }
+        // Grid lines with a note snapping onto one.
+        BarIcon.Quantise -> {
+            for (x in listOf(c - 7f, c, c + 7f)) drawLine(ink, Offset(x, c - 8f), Offset(x, c + 8f), line.width, StrokeCap.Round)
+            drawCircle(ink, 3f, Offset(c, c))
+        }
+        BarIcon.LoopSong -> loopArrow(ink, line)
+        BarIcon.LoopScene -> {
+            loopArrow(ink, line)
+            drawLine(ink, Offset(c, c - 3.5f), Offset(c, c + 3.5f), line.width, StrokeCap.Round)
+        }
+        // An arrow running into a bar.
+        BarIcon.LoopEnd -> {
+            drawLine(ink, Offset(c - 8f, c), Offset(c + 3f, c), line.width, StrokeCap.Round)
+            drawPath(Path().apply {
+                moveTo(c - 1f, c - 5f); lineTo(c + 4f, c); lineTo(c - 1f, c + 5f)
+            }, ink, style = line)
+            drawLine(ink, Offset(c + 8f, c - 7f), Offset(c + 8f, c + 7f), line.width, StrokeCap.Round)
+        }
     }
 }
 
@@ -109,4 +155,26 @@ private fun DrawScope.note(ink: Color, x: Float) {
     drawPath(Path().apply {
         moveTo(stemX, 5.5f); cubicTo(stemX + 1f, 8f, stemX + 4f, 8.5f, stemX + 3f, 11.5f)
     }, ink, style = Stroke(width = 1.4f, cap = StrokeCap.Round))
+}
+
+/** A four-point star centred at [x], [y], [r] from its centre to a tip. */
+private fun DrawScope.sparkle(ink: Color, x: Float, y: Float, r: Float) {
+    val k = r * 0.25f
+    drawPath(Path().apply {
+        moveTo(x, y - r); lineTo(x + k, y - k); lineTo(x + r, y); lineTo(x + k, y + k)
+        lineTo(x, y + r); lineTo(x - k, y + k); lineTo(x - r, y); lineTo(x - k, y - k); close()
+    }, ink)
+}
+
+/** A circle of arrow going clockwise, open at the top right, with a head there. */
+private fun DrawScope.loopArrow(ink: Color, line: Stroke) {
+    val c = 12f
+    val r = 7.5f
+    drawArc(ink, -40f, 290f, false, Offset(c - r, c - r), Size(2 * r, 2 * r), style = line)
+    // The head at the arc's start, pointing along the circle.
+    val tx = c + r * 0.766f
+    val ty = c - r * 0.643f
+    drawPath(Path().apply {
+        moveTo(tx - 1f, ty - 5f); lineTo(tx + 4.5f, ty + 1f); lineTo(tx - 4.5f, ty + 2f); close()
+    }, ink)
 }

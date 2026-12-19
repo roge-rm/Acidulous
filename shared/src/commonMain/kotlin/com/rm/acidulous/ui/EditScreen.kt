@@ -563,10 +563,11 @@ fun EditScreen(
             // mixer bring the panel up.
             if (hasKeysPill) BarButton(
                 stringResource(if (kind == MachineKind.Drums) Res.string.edit_pads else Res.string.edit_keys), view,
+                icon = if (kind == MachineKind.Drums) BarIcon.Pads else BarIcon.Keys,
                 colour = if (squareKeys) Acid.colors.accent else Color.Unspecified,
             ) { squareKeys = !squareKeys }
             BarButton(
-                stringResource(Res.string.edit_fx), view,
+                stringResource(Res.string.edit_fx), view, icon = BarIcon.Fx,
                 colour = if (panel == 1 && !(square && squareKeys)) Acid.colors.accent else Color.Unspecified,
             ) {
                 if (square && squareKeys) { squareKeys = false; panel = 1 }
@@ -598,7 +599,7 @@ fun EditScreen(
                 BarHoldButton(
                     stringResource(Res.string.edit_fill),
                     view.mappable(MapTargets.action(com.rm.acidulous.model.Action.Fill.name)),
-                    held = UiPrefs.fillHeld,
+                    held = UiPrefs.fillHeld, icon = BarIcon.Fill,
                 ) { UiPrefs.holdFill(it) }
             }
             if (hasSteps) {
@@ -610,10 +611,8 @@ fun EditScreen(
                 ) { steps = !steps }
             }
             if (onGrid) {
-                // A word with no glyph to fall back on, so it keeps a word's
-                // width and the row squeezes the rest instead of clipping it.
                 BarButton(
-                    stringResource(Res.string.edit_accent), Modifier.width(BarWord),
+                    stringResource(Res.string.edit_accent), anchor, icon = BarIcon.Accent,
                     colour = if (accentOn) Acid.colors.accent else Color.Unspecified,
                     description = stringResource(Res.string.a11y_accent_toggle),
                     state = stringResource(if (accentOn) Res.string.a11y_on else Res.string.a11y_off),

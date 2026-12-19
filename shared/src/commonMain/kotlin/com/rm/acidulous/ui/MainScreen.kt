@@ -694,7 +694,8 @@ fun MainScreen(
             // so it's clear what the number means.
             BarButton(
                 if (words) stringResource(Res.string.main_quantise_pill, quantiseShort(UiPrefs.launchQuantise)) else quantiseShort(UiPrefs.launchQuantise),
-                word,
+                anchor, icon = BarIcon.Quantise,
+                description = stringResource(Res.string.main_quantise_pill, quantiseShort(UiPrefs.launchQuantise)),
             ) { dialog = Dialog.Quantise }
         } else {
             // Narrow, it's just the glyph.
@@ -711,13 +712,12 @@ fun MainScreen(
                     loopScene -> stringResource(Res.string.main_loop_scene)
                     else -> stringResource(Res.string.main_loop_song)
                 },
-                modifier = word.mappable(MapTargets.action(Action.LoopScene.name)),
-                // One size whichever it says, so the pill doesn't jump under the finger.
-                sizedFor = if (words) listOf(
-                    stringResource(Res.string.main_loop_end),
-                    stringResource(Res.string.main_loop_scene),
-                    stringResource(Res.string.main_loop_song),
-                ) else emptyList(),
+                modifier = anchor.mappable(MapTargets.action(Action.LoopScene.name)),
+                icon = when {
+                    !repeating -> BarIcon.LoopEnd
+                    loopScene -> BarIcon.LoopScene
+                    else -> BarIcon.LoopSong
+                },
                 colour = if (repeating) Acid.colors.teal else Acid.colors.textDim,
                 description = stringResource(Res.string.a11y_loop),
                 state = stringResource(

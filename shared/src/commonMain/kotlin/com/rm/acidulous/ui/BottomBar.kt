@@ -355,6 +355,7 @@ fun BarHoldButton(
     label: String,
     modifier: Modifier = Modifier,
     held: Boolean = false,
+    icon: BarIcon? = null,
     onHold: (Boolean) -> Unit,
 ) {
     if (LocalBarProbe.current) { Spacer(modifier); return }
@@ -378,10 +379,11 @@ fun BarHoldButton(
         },
         onClick = {},
         // The same padding, outline and size as BarButton.
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = if (icon != null) 0.dp else 8.dp),
         border = if (held) BorderStroke(1.dp, Acid.colors.accent) else ButtonDefaults.outlinedButtonBorder,
     ) {
-        Text(
+        if (icon != null) BarIconView(icon, if (held) Acid.colors.accent else Color.Unspecified, BarIconSize)
+        else Text(
             label, maxLines = 1, softWrap = false, fontSize = AcidText.body,
             color = if (held) Acid.colors.accent else Color.Unspecified,
         )
@@ -442,6 +444,7 @@ fun BarButton(
     onClick: () -> Unit,
 ) {
     if (LocalBarProbe.current) {
+        if (icon != null) { Box(modifier); return }
         // The same padding and text style as the button below, so the width
         // matches. A button sets its text in labelLarge.
         Box(modifier.padding(horizontal = 4.dp)) {
@@ -477,7 +480,7 @@ fun BarButton(
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     OutlinedButton(
-        modifier = (if (description != null || state != null || named.isNotEmpty()) {
+        modifier = (if (icon != null || description != null || state != null || named.isNotEmpty()) {
             gestures.button(description ?: label, state, named)
         } else {
             gestures
