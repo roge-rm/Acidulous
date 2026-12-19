@@ -2,9 +2,8 @@ package com.rm.acidulous.ui
 
 import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
@@ -266,7 +265,7 @@ fun PlayStrip(
             if (foldable) FoldMark(keysFolded, Modifier.fillMaxHeight()) { UiPrefs.foldKeys(!keysFolded) }
             if (gridWindow) {
                 val autoSteps = GridNotes(Scales.activeFor(song, track), Scales.rootFor(song, track), octave).rowStep
-                GridDialog(autoSteps) { gridWindow = false }
+                GridDialog(autoSteps, editor = !roomy) { gridWindow = false }
             }
         }
         }
@@ -375,7 +374,7 @@ private fun LayoutHalf(
         modifier.fillMaxHeight()
             .then(
                 if (onHold == null) Modifier.clickable(onClick = onClick)
-                else Modifier.pointerInput(onHold) { detectTapGestures(onLongPress = { onHold() }, onTap = { onClick() }) },
+                else Modifier.combinedClickable(onClick = onClick, onLongClick = onHold),
             )
             .choice(label, on, onClick = onClick, actions = if (onHold == null) emptyList() else listOf(action(holdLabel) { onHold() })),
         contentAlignment = Alignment.Center,
@@ -422,6 +421,8 @@ internal val PadsGrip = 18.dp
  * a little over [PadMin].
  */
 internal val GridStripMin = 34.dp + (PadMin + 8.dp) * 2
+/** The least it's ever dragged to with pads showing: two rows at [PadMin]. */
+internal val GridStripLeast = 34.dp + PadMin * 2 + 2.dp
 /** The keyboard's strip of chips, and the pads' grip when it holds the patch. */
 internal val KeysStripH = 36.dp
 /** About what the patch bar takes in the strip with a typical name, see [PerfWideMin]. */

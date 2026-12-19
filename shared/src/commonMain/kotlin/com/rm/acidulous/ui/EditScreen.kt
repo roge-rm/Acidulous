@@ -1285,11 +1285,15 @@ fun EditScreen(
             // The instrument's height before the drag's stretch. The base is
             // divided by the interface scale (see below). Note pads get at
             // least two rows.
+            val notePads = kind == MachineKind.Keyboard && UiPrefs.usesGrid(track.id)
             val keysBase = ((if (kind == MachineKind.Drums) PADS_H else KEYS_H) / scale * (if (large) LARGE_KEYS else 1f))
-                .let { if (kind == MachineKind.Keyboard && UiPrefs.usesGrid(track.id)) it.coerceAtLeast(GridStripMin) else it }
+                .let { if (notePads) it.coerceAtLeast(GridStripMin) else it }
+            // The stretch is shared with keys tracks and goes down to a third,
+            // so the pads' height is clamped to two rows here, not the stretch.
+            val stretched = (keysBase * keysStretch).let { if (notePads) it.coerceAtLeast(GridStripLeast) else it }
             val keysTaken = if (kind == MachineKind.Audio || dropKeys) 0.dp
                 else if (UiPrefs.keysFolded) (if (kind == MachineKind.Drums) PADS_FOLDED_H else KEYS_FOLDED_H)
-                else keysBase * keysStretch
+                else stretched
             val fxPanelMax = (maxHeight - lanes - keysTaken - FxRollMin).coerceAtLeast(FxUprightMin)
             Column(Modifier.fillMaxSize().then(pad)) {
                 gridSlot()
@@ -1305,7 +1309,7 @@ fun EditScreen(
                 // keyboard stays the same physical size and the roll gets the
                 // extra height, as taller rows. At 1.0 this changes nothing. A
                 // tablet's keys are 1.5x taller.
-                val keysH = if (kind == MachineKind.Audio || dropKeys) 0.dp else keysBase * keysStretch
+                val keysH = if (kind == MachineKind.Audio || dropKeys) 0.dp else stretched
                 keysSlot(
                     if (UiPrefs.keysFolded) {
                         if (kind == MachineKind.Drums) PADS_FOLDED_H else KEYS_FOLDED_H
