@@ -70,7 +70,7 @@ internal class FilesFlow(private val scope: CoroutineScope) {
     }
 
     private fun choose(dir: File, toDefault: Boolean) {
-        if (SetRecorder.recording) {
+        if (SetRecorder.recording || FilesFolder.busy()) {
             progress = AppStrings.getString(Res.string.files_recording) to true
             return
         }

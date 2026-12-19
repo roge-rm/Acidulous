@@ -435,10 +435,12 @@ fun App(modifier: Modifier = Modifier) {
     fun copyIn(uri: Doc, folder: String, fallback: String): com.rm.acidulous.io.File {
         val display = AppHost.current.docName(uri, fallback)
         val safe = display.replace(Regex("[^A-Za-z0-9 _.-]"), "_").ifEmpty { fallback }
-        val dir = File(EngineAssets.userRoot(), folder).apply { mkdirs() }
-        val dest = File(dir, safe)
-        AppHost.current.copyFromDoc(uri, dest)
-        return dest
+        return com.rm.acidulous.model.FilesFolder.writing {
+            val dir = File(EngineAssets.userRoot(), folder).apply { mkdirs() }
+            val dest = File(dir, safe)
+            AppHost.current.copyFromDoc(uri, dest)
+            dest
+        }
     }
 
     // Something the user did that didn't work. The engine reports decode
@@ -612,10 +614,12 @@ fun App(modifier: Modifier = Modifier) {
             converting = Triple(AppHost.current.docName(uri, fallback), 1, 1)
             val result = try {
                 withContext(Dispatchers.IO) {
-                    runCatching { copyIn(uri, "samples", fallback) }.mapCatching { dest ->
-                        val converted = NativeEngine.importAudio(dest.absolutePath, maxSeconds)
-                        if (converted.isFailure) { dest.delete(); throw converted.exceptionOrNull()!! }
-                        converted.getOrThrow()
+                    com.rm.acidulous.model.FilesFolder.holding {
+                        runCatching { copyIn(uri, "samples", fallback) }.mapCatching { dest ->
+                            val converted = NativeEngine.importAudio(dest.absolutePath, maxSeconds)
+                            if (converted.isFailure) { dest.delete(); throw converted.exceptionOrNull()!! }
+                            converted.getOrThrow()
+                        }
                     }
                 }
             } finally {
@@ -668,14 +672,14 @@ fun App(modifier: Modifier = Modifier) {
                     // sitting on "1 of 13".
                     converting = Triple(display, i + 1, wanted)
                     withContext(Dispatchers.IO) {
-                        runCatching {
+                        com.rm.acidulous.model.FilesFolder.holding { runCatching {
                             val dest = copyIn(uri, "samples", display)
                             val converted = NativeEngine.importAudio(dest.absolutePath)
                             if (converted.isFailure) { dest.delete(); throw converted.exceptionOrNull()!! }
                             val imported = converted.getOrThrow()
                             if (imported.truncated) shortened += display
                             assigned += "p%02d_sample".format(pad) to "samples/" + File(imported.path).name
-                        }.onFailure { refused += display }
+                        }.onFailure { refused += display } }
                     }
                 }
             } finally {
@@ -736,12 +740,12 @@ fun App(modifier: Modifier = Modifier) {
         // a browser it waits on the imports.
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { runCatching {
             val existing = com.rm.acidulous.model.Zones.decode(at.track()?.machine?.settings?.get("zones"))
-            val added = uris.mapNotNull { uri ->
+            val added = com.rm.acidulous.model.FilesFolder.holding { uris.mapNotNull { uri ->
                 val dest = copyIn(uri, "samples", "sample.wav")
                 val converted = NativeEngine.importAudio(dest.absolutePath)
                 if (converted.isFailure) { dest.delete(); null }
                 else com.rm.acidulous.model.Zone(path = "samples/" + File(converted.getOrThrow().path).name)
-            }
+            } }
             at.edit { t ->
                 t.withSetting("sf2", null).withSetting("sf2preset", null)
                     .withSetting("zones", com.rm.acidulous.model.Zones.encode(existing + added))
@@ -1339,7 +1343,7 @@ fun App(modifier: Modifier = Modifier) {
                 val tmp = File(EngineAssets.cacheRoot(), Incoming.tempName("import", "acpreset"))
                 AppHost.current.copyFromDoc(uri, tmp)
                 try {
-                    com.rm.acidulous.model.PresetFile.read(tmp, EngineAssets.userRoot())
+                    com.rm.acidulous.model.FilesFolder.holding { com.rm.acidulous.model.PresetFile.read(tmp, EngineAssets.userRoot()) }
                 } finally {
                     tmp.delete()
                 }
@@ -1390,10 +1394,10 @@ fun App(modifier: Modifier = Modifier) {
                                 preset = true
                                 null
                             } else if (com.rm.acidulous.model.voice.VoiceImport.kindOf(tmp) == com.rm.acidulous.model.voice.VoiceImport.Kind.Voice) {
-                                voice = com.rm.acidulous.model.voice.VoiceImport.read(tmp, EngineAssets.userRoot())
+                                voice = com.rm.acidulous.model.FilesFolder.holding { com.rm.acidulous.model.voice.VoiceImport.read(tmp, EngineAssets.userRoot()) }
                                 null
                             } else {
-                                com.rm.acidulous.model.SongBundle.read(tmp, EngineAssets.userRoot())
+                                com.rm.acidulous.model.FilesFolder.holding { com.rm.acidulous.model.SongBundle.read(tmp, EngineAssets.userRoot()) }
                             }
                         } finally {
                             tmp.delete()
@@ -1437,7 +1441,9 @@ fun App(modifier: Modifier = Modifier) {
                         val text = AppHost.current.readDoc(uri).decodeToString()
                         val tuning = com.rm.acidulous.model.Tunings.parseScl(text, stem)
                         val dir = com.rm.acidulous.model.TuningStore.directory(EngineAssets.userRoot())
-                        File(dir, stem.replace(Regex("[^A-Za-z0-9 _.-]"), "_") + ".scl").writeTextSafely(text)
+                        com.rm.acidulous.model.FilesFolder.writing {
+                            File(dir, stem.replace(Regex("[^A-Za-z0-9 _.-]"), "_") + ".scl").writeTextSafely(text)
+                        }
                         tuning
                     }
                 }

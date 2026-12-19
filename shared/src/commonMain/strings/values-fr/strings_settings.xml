@@ -171,6 +171,6 @@
     <string name="files_cant_write">Impossible d\'écrire dans %1$s.</string>
     <string name="files_unusable">Le dossier des fichiers %1$s est inutilisable, le dossier de l\'app est utilisé pour l\'instant.</string>
     <string name="files_not_local">Ce dossier n\'est pas dans le stockage de l\'appareil. Choisissez-en un dans le stockage interne ou sur une carte.</string>
-    <string name="files_recording">Une liste est en cours d\'enregistrement. Arrêtez-la avant de changer de dossier.</string>
+    <string name="files_recording">Un enregistrement ou une importation est en cours. Attendez qu\'il se termine avant de changer de dossier.</string>
     <string name="files_skipped">%1$d liens ont été laissés où ils sont.</string>
 </resources>

@@ -635,8 +635,10 @@ fun CompButton(
             scope.launch {
                 val peak = FloatArray(1)
                 val error = withContext(Dispatchers.Default) {
-                    NativeEngine.compCell(deck.rack(trackIndex), scene.engineId, frames, bpm,
-                                          file.absolutePath, peak)
+                    com.rm.acidulous.model.FilesFolder.holding {
+                        NativeEngine.compCell(deck.rack(trackIndex), scene.engineId, frames, bpm,
+                                              file.absolutePath, peak)
+                    }
                 }
                 if (error.isNotEmpty()) {
                     onProblem(Res.string.tape_comp_failed, arrayOf(error))

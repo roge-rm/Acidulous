@@ -585,7 +585,7 @@ private fun EditPage(file: File?, samples: File, onSaved: (File) -> Unit) {
                 val ops = opsNow()
                 val wanted = safeFileName(saveAs, file.nameWithoutExtension) + ".wav"
                 val target = if (wanted == file.name) file else File(samples, uniqueIn(samples, wanted))
-                val error = NativeEngine.editSample(file.absolutePath, target.absolutePath, ops)
+                val error = com.rm.acidulous.model.FilesFolder.holding { NativeEngine.editSample(file.absolutePath, target.absolutePath, ops) }
                 busy = false
                 if (error.isEmpty()) {
                     message = resources.getString(Res.string.sound_saved_file, target.name)

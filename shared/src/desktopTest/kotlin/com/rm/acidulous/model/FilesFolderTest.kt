@@ -182,6 +182,21 @@ class FilesFolderTest {
         assertFalse(File(to, "samples").exists())
     }
 
+    @Test fun aLinkInsideTheFolderIsRecreatedAsALink() = inTemp { dir ->
+        val from = EngineAssets.userRoot()
+        from.put("samples/kick.wav", "kick")
+        Files.createSymbolicLink(File(from, "songs").apply { mkdirs() }.toPath().resolve("k.wav"), File(from, "samples/kick.wav").toPath())
+        val to = File(dir, "synced").apply { mkdirs() }
+        val r = FilesFolder.transfer(from, to)
+        assertNull(r.problem)
+        assertEquals(1, r.copied)
+        val link = File(to, "songs/k.wav")
+        assertTrue(Files.isSymbolicLink(link.toPath()))
+        assertEquals("../samples/kick.wav", Files.readSymbolicLink(link.toPath()).toString())
+        assertEquals("kick", link.readText())
+        assertFalse(File(from, "songs/k.wav").exists())
+    }
+
     @Test fun leavingAChosenFolderCopiesAndDeletesNothing() = inTemp { dir ->
         val from = File(dir, "shared").apply { mkdirs() }
         from.put("songs/a.json", "song")

@@ -30,6 +30,9 @@ actual val File.parentFile: File? get() = this.parentFile
 actual val File.isFile: Boolean get() = this.isFile
 actual val File.isDirectory: Boolean get() = this.isDirectory
 actual val File.isSymbolicLink: Boolean get() = java.nio.file.Files.isSymbolicLink(this.toPath())
+actual fun File.makeLink(target: String): Boolean = try {
+    java.nio.file.Files.createSymbolicLink(this.toPath(), java.nio.file.Paths.get(target)); true
+} catch (e: Exception) { false }
 actual val File.extension: String get() = this.kExtension
 actual val File.nameWithoutExtension: String get() = this.kNameWithoutExtension
 

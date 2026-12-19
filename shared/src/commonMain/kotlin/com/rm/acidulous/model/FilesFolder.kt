@@ -58,6 +58,29 @@ object FilesFolder {
     /** Held while files move and the folder switches, and by every save into the user folder, so none lands in the old one. */
     val lock = Any()
 
+    private val holdLock = Any()
+    private var holds = 0
+
+    /**
+     * Runs a write into the user folder that takes a while (a file decoded
+     * into it, an import) so a folder change is refused until it's done.
+     * Short writes use [writing] instead.
+     */
+    inline fun <T> holding(block: () -> T): T {
+        enter()
+        try { return block() } finally { leave() }
+    }
+
+    @PublishedApi internal fun enter() { com.rm.acidulous.util.locked(holdLock) { holds++ } }
+    @PublishedApi internal fun leave() { com.rm.acidulous.util.locked(holdLock) { holds-- } }
+
+    /** A short write into the user folder, waiting for a folder change in progress, so it lands in the folder that stays. */
+    inline fun <T> writing(block: () -> T): T = com.rm.acidulous.util.locked(lock, block)
+
+    /** Whether something is writing into the folder for a long time: a recording, a capture or an import. A change waits for it. */
+    fun busy(): Boolean = com.rm.acidulous.util.locked(holdLock) { holds > 0 } ||
+        com.rm.acidulous.engine.NativeEngine.capturing || com.rm.acidulous.engine.NativeEngine.setRecording
+
     /** Whether [a] and [b] are the same folder, or one is inside the other. */
     fun overlaps(a: File, b: File): Boolean {
         val x = a.canonicalFile.invariantSeparatorsPath.trimEnd('/') + "/"
@@ -89,7 +112,9 @@ object FilesFolder {
     )
 
     /** What [scan] found under a folder, as paths relative to it. */
-    private class Found(val files: ArrayList<String> = ArrayList(), val dirs: ArrayList<String> = ArrayList(), val skipped: ArrayList<String> = ArrayList())
+    private class Found(val files: ArrayList<String> = ArrayList(), val dirs: ArrayList<String> = ArrayList(), val skipped: ArrayList<String> = ArrayList(),
+        /** Links to a file inside the folder: the link's path to the path it points at, both relative to the folder. */
+        val links: LinkedHashMap<String, String> = LinkedHashMap())
 
     /**
      * The files and folders under [from] that aren't per-device. Links to
@@ -105,7 +130,9 @@ object FilesFolder {
                 val path = if (rel.isEmpty()) entry.name else "$rel/${entry.name}"
                 when {
                     entry.isSymbolicLink ->
-                        if (entry.isFile && entry.canonicalFile.path.startsWith(base + FILE_SEPARATOR)) found.files += path else found.skipped += path
+                        if (entry.isFile && entry.canonicalFile.path.startsWith(base + FILE_SEPARATOR)) {
+                            found.links[path] = entry.canonicalFile.path.removePrefix(base + FILE_SEPARATOR).replace(FILE_SEPARATOR, "/")
+                        } else found.skipped += path
                     entry.isDirectory -> { found.dirs += path; visit(entry, path) }
                     entry.isFile -> found.files += path
                 }
@@ -164,6 +191,22 @@ object FilesFolder {
             }
             progress(i + 1, files.size)
         }
+        // A link inside the folder is made again pointing at the same file; where links can't be made the file is copied.
+        for ((rel, targetRel) in found.links) {
+            try {
+                val link = File(to, rel)
+                if (link.exists()) continue
+                link.parentFile?.mkdirs()
+                val up = "../".repeat(rel.count { it == '/' })
+                if (!link.makeLink(up + (renamed[targetRel] ?: targetRel))) {
+                    File(from, rel).copyTo(link, overwrite = false)
+                    copied++
+                    brought += rel
+                }
+            } catch (e: Exception) {
+                return Outcome(copied, same, kept, rel, found.skipped)
+            }
+        }
         try {
             if (renamed.isNotEmpty()) repointRenamed(to, renamed, brought)
             beforeDelete()
@@ -172,6 +215,7 @@ object FilesFolder {
         }
         if (deleteOriginals) {
             for (rel in files) File(from, rel).delete()
+            for (rel in found.links.keys) File(from, rel).delete()
             // Deepest first, and a folder with something left in it stays.
             for (rel in found.dirs.sortedByDescending { it.length }) File(from, rel).delete()
         }

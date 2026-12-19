@@ -258,7 +258,7 @@ fun RoomCaptureDialog(onDismiss: () -> Unit, onSaved: ((String) -> Unit)? = null
             // Finishes even if the window closes meanwhile, so a saved file is always put on the Venue.
             scope.launch {
                 withContext(NonCancellable) {
-                    val error = withContext(Dispatchers.Default) { NativeEngine.roomSave(file.absolutePath, frames) }
+                    val error = withContext(Dispatchers.Default) { com.rm.acidulous.model.FilesFolder.holding { NativeEngine.roomSave(file.absolutePath, frames) } }
                     saving = false
                     if (error.isEmpty()) {
                         message = resources.getString(Res.string.room_saved, file.nameWithoutExtension)

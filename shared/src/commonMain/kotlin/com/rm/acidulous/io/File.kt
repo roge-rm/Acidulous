@@ -33,6 +33,8 @@ expect val File.isFile: Boolean
 expect val File.isDirectory: Boolean
 /** Whether this is a symbolic link (never on the web). */
 expect val File.isSymbolicLink: Boolean
+/** Makes this path a symbolic link to [target] (relative to its folder). False where links can't be made. */
+expect fun File.makeLink(target: String): Boolean
 expect val File.extension: String
 expect val File.nameWithoutExtension: String
 

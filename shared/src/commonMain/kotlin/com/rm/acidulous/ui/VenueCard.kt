@@ -85,14 +85,14 @@ internal fun VenueImpulseControls(impulse: String, onPick: (String) -> Unit) {
         failed = null
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching {
+                com.rm.acidulous.model.FilesFolder.holding { runCatching {
                     val dir = File(EngineAssets.userRoot(), VenueRooms.FOLDER).apply { mkdirs() }
                     val dest = File(dir, uniqueIn(dir, safeFileName(AppHost.current.docName(doc, "impulse.wav"), "impulse.wav")))
                     AppHost.current.copyFromDoc(doc, dest)
                     val converted = NativeEngine.importAudio(dest.absolutePath, IMPULSE_SECONDS)
                     if (converted.isFailure) dest.delete()
                     "${VenueRooms.FOLDER}/${File(converted.getOrThrow().path).name}"
-                }
+                } }
             }
             importing = false
             result.onSuccess { onPick(it) }.onFailure { failed = it.message.orEmpty() }

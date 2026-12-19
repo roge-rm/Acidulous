@@ -97,8 +97,10 @@ data class VoiceBank(
 
         fun save(folder: File, bank: VoiceBank) {
             saves++
-            folder.mkdirs()
-            File(folder, INDEX).writeBytesSafely(json.encodeToString(serializer(), bank).encodeToByteArray())
+            com.rm.acidulous.model.FilesFolder.writing {
+                folder.mkdirs()
+                File(folder, INDEX).writeBytesSafely(json.encodeToString(serializer(), bank).encodeToByteArray())
+            }
         }
 
         /** Every recorded voice under [root], by name. */
