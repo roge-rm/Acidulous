@@ -1208,7 +1208,7 @@ fun EditScreen(
                 // Folded, it's just its control row, the share doesn't apply
                 // and there's no grip.
                 val keysFolded = UiPrefs.keysFolded
-                val foldedH = if (kind == MachineKind.Drums) (if (barInStrip) KeysStripH else PADS_FOLDED_H) else KEYS_FOLDED_H
+                val foldedH = if (kind == MachineKind.Drums) PADS_FOLDED_H else KEYS_FOLDED_H
                 // No instrument means the lanes get its height. On a tablet the
                 // share is capped at an instrument's height, otherwise a third
                 // of a landscape tablet is a huge keyboard and the roll runs

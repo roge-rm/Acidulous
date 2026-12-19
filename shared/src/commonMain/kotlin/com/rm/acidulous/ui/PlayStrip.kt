@@ -126,7 +126,7 @@ fun PlayStrip(
     val hold = remember { ArrowHold() }
     var pianoWindow by remember { mutableStateOf(false) }
     if (pianoWindow) PianoDialog(roomy) { pianoWindow = false }
-    val padsGrip = if (barInStrip) KeysStripH else PadsGrip
+    val padsGrip = PadsGrip
     // A tape has no instrument and no performance row, so the lanes get the
     // whole screen.
     if (kind == MachineKind.Audio) Unit
@@ -413,11 +413,11 @@ private val PerfIconW = 44.dp
 private val PerfWideMin = 52.dp + 112.dp + 52.dp + FoldMarkW + 20.dp + OctaveW + 32.dp
 
 /**
- * The blank above the drum pads, which is their drag handle. 18 dp is enough to
- * catch without looking like a band. The keyboard uses the gaps in its
- * performance row instead.
+ * The row above the drum pads, which is their drag handle and holds the fold
+ * mark. The same height as the keyboard's performance row, so the mark has
+ * the same touch area.
  */
-internal val PadsGrip = 18.dp
+internal val PadsGrip get() = KeysStripH
 /**
  * The least [PlayStrip] height for two rows of note pads in the editor: the
  * performance row and its gap (34 dp, see the keys row's height) and two pads
