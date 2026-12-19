@@ -40,7 +40,8 @@ song, your other songs, save as, import and export, then queuing a song and
 sets, then MIDI, settings and help. A dot after the name in the header means
 changes that aren't saved. New song and opening another song ask whether to
 save first, and save as and new song ask before replacing a song with the same
-name. Tap the name to rename the song and its file.
+name. Tap the name to rename the song and its file. The dice at the end of the
+name field gives a random title.
 
 ## The demo song
 

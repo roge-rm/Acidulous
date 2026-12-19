@@ -388,8 +388,15 @@ fun PickerDialog(title: String, options: List<String>, onDismiss: () -> Unit, on
 }
 
 @Composable
-fun TextInputDialog(title: String, initial: String, onDismiss: () -> Unit, maxWidth: Dp = Dp.Unspecified, onConfirm: (String) -> Unit) {
-    var value by remember { mutableStateOf(initial) }
+fun TextInputDialog(
+    title: String, initial: String, onDismiss: () -> Unit, maxWidth: Dp = Dp.Unspecified,
+    /** Gives a dice at the end of the field that fills it with this, selected so typing replaces it. */
+    onRandom: (() -> String)? = null,
+    onConfirm: (String) -> Unit,
+) {
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial)) }
+    val value = field.text
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     PlainDialog(
         title = title,
         onDismiss = onDismiss,
@@ -399,8 +406,17 @@ fun TextInputDialog(title: String, initial: String, onDismiss: () -> Unit, maxWi
         onConfirm = { if (value.isNotBlank()) onConfirm(value.trim()) },
     ) {
         OutlinedTextField(
-            value = value, onValueChange = { value = it }, singleLine = true,
-            modifier = Modifier.typing() then Modifier.fillMaxWidth(),
+            value = field, onValueChange = { field = it }, singleLine = true,
+            modifier = Modifier.typing() then Modifier.fillMaxWidth().focusRequester(focus),
+            trailingIcon = onRandom?.let { random ->
+                {
+                    DiceButton(stringResource(Res.string.main_random_title)) {
+                        val t = random()
+                        field = androidx.compose.ui.text.input.TextFieldValue(t, androidx.compose.ui.text.TextRange(0, t.length))
+                        runCatching { focus.requestFocus() }
+                    }
+                }
+            },
         )
     }
 }

@@ -541,15 +541,15 @@ fun MainScreen(
                 },
                 onDismiss = { put(null) },
             )
-            Dialog.SaveAs -> TextInputDialog(stringResource(Res.string.main_save_as_title), remember { SongStore.freeName(song.name) }, onDismiss = { put(null) }) { name ->
+            Dialog.SaveAs -> TextInputDialog(stringResource(Res.string.main_save_as_title), remember { SongStore.freeName(song.name) }, onDismiss = { put(null) }, onRandom = ::randomTitle) { name ->
                 put(null)
                 unlessTaken(name) { onSaveAs(name) }
             }
-            Dialog.NewSong -> TextInputDialog(stringResource(Res.string.main_new_song_title), remember { SongStore.freeName(untitled) }, onDismiss = { put(null) }) { name ->
+            Dialog.NewSong -> TextInputDialog(stringResource(Res.string.main_new_song_title), remember { SongStore.freeName(untitled) }, onDismiss = { put(null) }, onRandom = ::randomTitle) { name ->
                 put(null)
                 unlessTaken(name) { onNew(name) }
             }
-            Dialog.Rename -> TextInputDialog(stringResource(Res.string.main_rename_title), hSong.name, onDismiss = { put(null) }) { name ->
+            Dialog.Rename -> TextInputDialog(stringResource(Res.string.main_rename_title), hSong.name, onDismiss = { put(null) }, onRandom = ::randomTitle) { name ->
                 put(null)
                 val q = if (hOther) queue.otherCopy else null
                 if (name != hEditor.song.name) unlessTaken(name) {
@@ -2741,3 +2741,10 @@ class DeckBHost internal constructor(
         }
     }
 }
+
+/** A song title for the name field's dice, in the app's language, that no saved song has. */
+private fun randomTitle(): String =
+    com.rm.acidulous.model.SongTitles.shared.next(
+        french = androidx.compose.ui.text.intl.Locale.current.language == "fr",
+        taken = SongStore::exists,
+    )

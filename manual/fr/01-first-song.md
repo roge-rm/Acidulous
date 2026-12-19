@@ -44,6 +44,7 @@ point après le nom dans l’en-tête veut dire des changements non sauvés.
 Nouveau morceau et l’ouverture d’un autre morceau demandent s’il faut sauver
 d’abord, et enregistrer sous et nouveau morceau demandent avant de remplacer un
 morceau du même nom. Touchez le nom pour renommer le morceau et son fichier.
+Le dé au bout du champ du nom donne un titre au hasard.
 
 ## Le morceau de démo
 
