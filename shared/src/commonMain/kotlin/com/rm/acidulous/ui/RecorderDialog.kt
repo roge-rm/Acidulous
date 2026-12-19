@@ -87,7 +87,7 @@ fun RecorderDialog(
     onPick: ((String) -> Unit)? = null,
 ) {
     val c = Acid.colors
-    val samples = remember { File(EngineAssets.userRoot(), "samples").apply { mkdirs() } }
+    val samples = remember(UiPrefs.filesFolder) { File(EngineAssets.userRoot(), "samples").apply { mkdirs() } }
     // On a square phone the input card gets its own page after record, since
     // it doesn't fit on the record page.
     val inputPage = compactWindow()

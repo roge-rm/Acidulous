@@ -129,7 +129,7 @@ object SongStore {
      * Separate from the named songs in [directory]: this is what was open,
      * not what was saved, so leaving the app never loses an edit.
      */
-    fun sessionFile(): File = File(EngineAssets.userRoot(), "session.json")
+    fun sessionFile(): File = File(EngineAssets.localRoot(), "session.json")
 
     fun saveSession(song: Song) {
         // If the app is killed mid-write, the previous session is kept.
@@ -140,7 +140,7 @@ object SongStore {
         sessionFile().takeIf { it.isFile }?.let { runCatching { decode(it.readText()) }.getOrNull() }
 
     /** The queued song, kept beside the session so it comes back queued with its edits. */
-    fun queuedFile(): File = File(EngineAssets.userRoot(), "queued.json")
+    fun queuedFile(): File = File(EngineAssets.localRoot(), "queued.json")
 
     /** Writes the queued song, or removes the file with none. */
     fun saveQueued(queued: QueuedSession?) {
@@ -166,7 +166,7 @@ object SongStore {
     }
 
     /** The set's mix: crossfader, song faders and where the perform effects run. */
-    fun mixFile(): File = File(EngineAssets.userRoot(), "mix.json")
+    fun mixFile(): File = File(EngineAssets.localRoot(), "mix.json")
 
     /** Writes the set's mix, or removes the file when it's all at rest. */
     fun saveMix(mix: SetMixSession) {
@@ -179,7 +179,7 @@ object SongStore {
     }
 
     /** Songs still waiting for "save changes?", kept so the question is asked again after a quit. */
-    fun questionsFile(): File = File(EngineAssets.userRoot(), "asking.json")
+    fun questionsFile(): File = File(EngineAssets.localRoot(), "asking.json")
 
     /** Writes [songs], or removes the file with none. */
     fun saveQuestions(songs: List<Song>) {

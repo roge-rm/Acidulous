@@ -27,6 +27,7 @@ import com.rm.acidulous.AppRoot
 import com.rm.acidulous.engine.EngineAssets
 import com.rm.acidulous.engine.LinkHub
 import com.rm.acidulous.midi.MidiHub
+import com.rm.acidulous.model.FilesFolder
 import com.rm.acidulous.model.Names
 import com.rm.acidulous.res.AppStrings
 import com.rm.acidulous.res.Res
@@ -166,6 +167,7 @@ fun main(args: Array<String>) {
     // Desktops don't filter multicast, so Link needs no lock.
     LinkHub.multicastLock = null
     EngineAssets.install(data, cache)
+    FilesFolder.applyAtStart()
     watchPointer()
     // Right-click acts as a long press: see RightClickHold.
     RightClickHold.install()

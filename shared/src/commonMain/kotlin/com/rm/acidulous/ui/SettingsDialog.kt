@@ -61,6 +61,7 @@ fun SettingsDialog(
     // What's open from a page, kept here since the window composes each page
     // more than once and can switch which copy it shows on a resize.
     val open = remember { SettingsOpen() }
+    val (files, pickFiles) = rememberFilesFlow()
     // The same shell as the machine picker: the body is as tall as the
     // tallest tab so the window and the Done button don't move between tabs.
     TabbedDialog(
@@ -70,7 +71,7 @@ fun SettingsDialog(
             { DisplayTab(open) },
             { AudioTab(trackNames, readings) },
             { RecordTab(onSound) },
-            { NewSongSection(open) },
+            { NewSongSection(open, files, pickFiles) },
         ),
         onDismiss = onDismiss,
         spacing = 6.dp,
@@ -78,6 +79,7 @@ fun SettingsDialog(
         onSelectPage = { tab = it },
         fillShortPages = true,
     )
+    FilesFlowWindows(files)
     if (open.keys.value) KeysDialog { open.keys.value = false }
     if (open.machine.value) {
         MachinePickerDialog(
@@ -453,7 +455,7 @@ private fun RecordTab(onSound: ((RecorderPage) -> Unit)?) {
 }
 
 @Composable
-private fun NewSongSection(open: SettingsOpen) {
+private fun NewSongSection(open: SettingsOpen, files: FilesFlow, pickFiles: () -> Unit) {
     val sig = UiPrefs.newSignature
     WindowCards {
         WindowCard(stringResource(Res.string.settings_new_song)) {
@@ -486,6 +488,8 @@ private fun NewSongSection(open: SettingsOpen) {
                 }
             }
         }
+        // Not in the browser, which has no folders of its own.
+        if (com.rm.acidulous.AppHost.current.canChooseFilesFolder) FilesFolderCard(pickFiles, files)
     }
 }
 

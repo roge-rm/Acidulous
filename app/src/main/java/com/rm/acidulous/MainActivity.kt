@@ -183,6 +183,7 @@ class MainActivity : ComponentActivity() {
         com.rm.acidulous.midi.androidMidi(this)?.let { com.rm.acidulous.midi.MidiHub.start(it) }
         com.rm.acidulous.engine.LinkHub.multicastLock = com.rm.acidulous.engine.wifiMulticastLock(this)
         EngineAssets.install(filesDir, cacheDir)
+        com.rm.acidulous.model.FilesFolder.applyAtStart()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

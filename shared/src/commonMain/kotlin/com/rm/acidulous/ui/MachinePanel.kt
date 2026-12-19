@@ -6467,7 +6467,7 @@ private fun DictionVoiceKnob(
     track: Track, trackIndex: Int, editor: SongEditor,
     key: String = com.rm.acidulous.model.voice.VoiceBank.SETTING, none: String = stringResource(Res.string.diction_builtin),
 ) {
-    val names = remember { com.rm.acidulous.model.voice.VoiceBank.all(EngineAssets.userRoot()).map { it.name } }
+    val names = remember(UiPrefs.filesFolder) { com.rm.acidulous.model.voice.VoiceBank.all(EngineAssets.userRoot()).map { it.name } }
     val choices = listOf(none) + names
     val setting = track.machine.settings[key].orEmpty()
     val index = names.indexOf(com.rm.acidulous.model.voice.VoiceBank.nameOf(setting)) + 1

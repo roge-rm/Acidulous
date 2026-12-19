@@ -86,6 +86,8 @@ class DesktopHost(private val configDir: File, private val crashes: CrashReports
     override val hasDriverSdk: Boolean = onWindows
     override val usesMouse: Boolean = true
     override val onDesktop: Boolean = true
+    override val canChooseFilesFolder: Boolean = true
+    override fun filesFolderOf(doc: Doc): File? = doc.handle as? File
     /** Set only by `gradle :desktop:run` (desktop/build.gradle.kts), never by the packages. */
     override val debugBuild: Boolean = System.getProperty("acidulous.debug") == "true"
 

@@ -13,8 +13,29 @@ object EngineAssets {
     private lateinit var filesDir: File
     private lateinit var cacheDir: File
 
-    /** User songs, patches and imported samples. */
-    fun userRoot(): File = File(filesDir, "user").apply { mkdirs() }
+    /** The folder chosen in Settings, or null for [localRoot]. */
+    @Volatile private var chosen: File? = null
+
+    /**
+     * User songs, patches and imported samples: the folder chosen in
+     * Settings, or [localRoot]. It can be on a synced folder.
+     */
+    fun userRoot(): File = (chosen ?: localRoot()).apply { mkdirs() }
+
+    /**
+     * The app's own folder for user files, always on this device. Holds what
+     * must not be shared between devices, like the open song's session.
+     */
+    fun localRoot(): File = File(filesDir, "user").apply { mkdirs() }
+
+    /** The folder [userRoot] is using instead of [localRoot], or null. */
+    fun chosenRoot(): File? = chosen
+
+    /** Makes [dir] the user root, or [localRoot] again when null. */
+    fun useRoot(dir: File?) {
+        chosen = dir
+        renamePatchFolders()
+    }
 
     /**
      * Frozen clips. They get their own folder because they can all be
@@ -37,6 +58,7 @@ object EngineAssets {
     fun install(files: File, cache: File) {
         filesDir = files
         cacheDir = cache
+        chosen = null
         userRoot()
         renamePatchFolders()
     }

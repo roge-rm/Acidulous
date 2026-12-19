@@ -166,7 +166,7 @@ internal fun VoicePage(
 ) {
     val c = Acid.colors
     val resources = AppStrings
-    val root = remember { EngineAssets.userRoot() }
+    val root = remember(UiPrefs.filesFolder) { EngineAssets.userRoot() }
     var banks by remember { mutableStateOf(VoiceBank.all(root)) }
     var bank by remember { mutableStateOf(banks.firstOrNull()) }
     var naming by remember { mutableStateOf(false) }

@@ -447,7 +447,7 @@ fun MainScreen(
                 put(null)
             }
             is Dialog.TrackSettings -> if (d.index in dSong.tracks.indices) {
-                val tunings = remember { com.rm.acidulous.model.TuningStore.all(com.rm.acidulous.engine.EngineAssets.userRoot()) }
+                val tunings = remember(UiPrefs.filesFolder) { com.rm.acidulous.model.TuningStore.all(com.rm.acidulous.engine.EngineAssets.userRoot()) }
                 TrackSettingsDialog(dSong, d.index, tunings, onDismiss = { put(null) }) { edited ->
                     // A dSong edit, not a track edit, since it's made from the grid
                     // and the grid's undo is the dSong's.
@@ -475,7 +475,7 @@ fun MainScreen(
                 val tEditor = if (leadQueued) q!!.editor else editor
                 TempoDialog(
                     if (leadQueued) q!!.song else song, onDismiss = { put(null) },
-                    tunings = remember { com.rm.acidulous.model.TuningStore.all(com.rm.acidulous.engine.EngineAssets.userRoot()) },
+                    tunings = remember(UiPrefs.filesFolder) { com.rm.acidulous.model.TuningStore.all(com.rm.acidulous.engine.EngineAssets.userRoot()) },
                     clickOn = clickOn, onClick = onClick,
                 ) { edited ->
                     // The whole page comes back as one edit, so tempo, bar, swing and

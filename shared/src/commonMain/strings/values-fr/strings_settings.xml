@@ -156,4 +156,18 @@
     <string name="piano_labels_none">aucun</string>
     <!-- A keyboard row in the piano window, 1 at the bottom. -->
     <string name="piano_row">rangée %d</string>
+    <!-- The files folder card (songs tab) and the windows it opens. -->
+    <string name="settings_files_folder">dossier des fichiers</string>
+    <string name="settings_files_change">changer…</string>
+    <string name="settings_files_default">défaut</string>
+    <string name="files_ask_title">Ce dossier contient déjà des fichiers</string>
+    <string name="files_ask_merge">y verser les miens</string>
+    <string name="files_ask_use">garder ceux d\'ici</string>
+    <string name="files_moving">Déplacement des fichiers… %1$d sur %2$d</string>
+    <string name="files_done">%1$s est maintenant utilisé. %2$d fichiers copiés, %3$d déjà présents, %4$d gardés sous un nouveau nom.</string>
+    <string name="files_now_using">%1$s est maintenant utilisé.</string>
+    <string name="files_stopped">Arrêté à %1$s. Rien n\'a été supprimé et le dossier reste le même.</string>
+    <string name="files_inside">Choisissez un dossier qui n\'est pas celui-ci ni dans celui-ci.</string>
+    <string name="files_cant_write">Impossible d\'écrire dans %1$s.</string>
+    <string name="files_unusable">Le dossier des fichiers %1$s est inutilisable, le dossier de l\'app est utilisé pour l\'instant.</string>
 </resources>

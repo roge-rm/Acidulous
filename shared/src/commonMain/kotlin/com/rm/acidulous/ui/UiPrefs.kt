@@ -496,6 +496,7 @@ object UiPrefs {
         exquisNotesOnly = p.getBoolean(KEY_EXQUIS_NOTES_ONLY, false)
         exquisHold = com.rm.acidulous.midi.exquis.XqHold.entries.getOrElse(p.getInt(KEY_EXQUIS_HOLD, 0)) { com.rm.acidulous.midi.exquis.XqHold.Upright }
         updateChecks = p.getBoolean(KEY_UPDATE_CHECKS, true)
+        filesFolder = p.getString(KEY_FILES_FOLDER, null)?.takeIf { it.isNotBlank() }
         updateLatest = p.getString(KEY_UPDATE_LATEST, null)
         updateCheckedAt = p.getString(KEY_UPDATE_CHECKED, null)?.toLongOrNull() ?: 0L
         updateDismissed = p.getString(KEY_UPDATE_DISMISSED, null)
@@ -536,6 +537,14 @@ object UiPrefs {
         val rest = gridTracks - trackId
         gridTracks = if (on) (rest + trackId).takeLast(GRID_TRACKS_MAX) else rest
         store?.edit()?.putString(KEY_GRID_TRACKS, gridTracks.joinToString(","))?.apply()
+    }
+
+    /** The folder the user files are kept in, or null for the app's own. See FilesFolder. */
+    var filesFolder by mutableStateOf<String?>(null)
+        private set
+    fun chooseFilesFolder(path: String?) {
+        filesFolder = path
+        store?.edit()?.putString(KEY_FILES_FOLDER, path)?.apply()
     }
 
     /** Look for a new version once a day, where the platform does (AppHost.checksForUpdates). */
@@ -1221,6 +1230,7 @@ object UiPrefs {
     private const val KEY_EXQUIS_NOTES_ONLY = "exquis_notes_only"
     private const val KEY_EXQUIS_HOLD = "exquis_hold"
     private const val KEY_UPDATE_CHECKS = "update_checks"
+    private const val KEY_FILES_FOLDER = "files_folder"
     private const val KEY_SECOND_SCREEN = "second_screen"
     private const val KEY_SECOND_PAGE_HOME = "second_page_home"
     private const val KEY_SECOND_PAGE_TRACK = "second_page_track"

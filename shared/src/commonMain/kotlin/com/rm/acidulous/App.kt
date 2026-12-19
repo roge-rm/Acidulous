@@ -51,6 +51,7 @@ import com.rm.acidulous.engine.Recorder
 import com.rm.acidulous.engine.uniqueIn
 import com.rm.acidulous.model.withImpulseChanged
 import com.rm.acidulous.model.samplesInUse
+import com.rm.acidulous.model.FilesFolder
 import com.rm.acidulous.model.DemoSmoulder
 import com.rm.acidulous.model.DemoSong
 import com.rm.acidulous.model.Patch
@@ -1314,6 +1315,13 @@ fun App(modifier: Modifier = Modifier) {
                 deviceStringResource(Res.string.app_crashed_note, Res.string.app_crashed_note_desktop),
                 fontSize = 13.sp, color = com.rm.acidulous.ui.theme.Acid.colors.textHi,
             )
+        }
+    }
+    // The files folder from the last run couldn't be used: say so once.
+    LaunchedEffect(FilesFolder.unusable) {
+        FilesFolder.unusable?.let { path ->
+            notice = AppStrings.getString(Res.string.settings_files_folder) to AppStrings.getString(Res.string.files_unusable, path)
+            FilesFolder.unusable = null
         }
     }
     /** A MIDI file that's been read and is waiting for its import window: its name and its parts. */

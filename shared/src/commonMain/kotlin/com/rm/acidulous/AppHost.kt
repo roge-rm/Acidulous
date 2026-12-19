@@ -74,6 +74,15 @@ interface AppHost {
     /** The share sheet, with one of the app's own files. */
     fun shareFile(file: File, mime: String, title: String)
 
+    /**
+     * Whether the user can choose the folder the files are kept in. The
+     * Settings card is hidden where this is false (the browser, and Android
+     * until its permission and folder lookup are wired).
+     */
+    val canChooseFilesFolder: Boolean get() = false
+    /** The real folder for a [Doc] from the folder picker, or null if it isn't a local one. */
+    fun filesFolderOf(doc: Doc): File? = null
+
     // --- The rest of the platform ---------------------------------------------
 
     /** A small named store for the app's own settings. */

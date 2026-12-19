@@ -108,7 +108,7 @@ object SetStore {
     }
 
     /** The set being played, kept beside the session so a restart comes back mid-set. */
-    fun sessionFile(): File = File(EngineAssets.userRoot(), "set.json")
+    fun sessionFile(): File = File(EngineAssets.localRoot(), "set.json")
 
     /** Writes the set being played, or removes the file with none. */
     fun saveSession(s: SetSession?) {

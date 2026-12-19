@@ -66,7 +66,7 @@ fun RoomCaptureDialog(onDismiss: () -> Unit, onSaved: ((String) -> Unit)? = null
     val c = Acid.colors
     val resources = AppStrings
     val scope = rememberCoroutineScope()
-    val dir = remember { File(EngineAssets.userRoot(), VenueRooms.FOLDER).apply { mkdirs() } }
+    val dir = remember(UiPrefs.filesFolder) { File(EngineAssets.userRoot(), VenueRooms.FOLDER).apply { mkdirs() } }
 
     var havePermission by remember { mutableStateOf(false) }
     val asking = rememberPermissions { ok -> havePermission = ok }
