@@ -614,7 +614,7 @@ fun EditScreen(
             if (!landscape && views < 3) Spacer(Modifier.barSpace())
             BarButton(
                 "\u21B6", anchor, enabled = editor.canUndo(trackIndex),
-                description = stringResource(Res.string.a11y_undo), icon = true,
+                description = stringResource(Res.string.a11y_undo), icon = BarIcon.Undo,
             ) { selection = emptySet(); editor.undo(trackIndex) }
             // Mapping mode on a long press of redo, same as the arranger.
             BarButton(
@@ -622,7 +622,7 @@ fun EditScreen(
                 anchor.onLongPress { UiPrefs.chooseMapMode(!UiPrefs.mapMode) }.holdMark(),
                 colour = if (UiPrefs.mapMode) Acid.colors.accent else Color.Unspecified,
                 enabled = editor.canRedo(trackIndex),
-                description = stringResource(Res.string.a11y_redo), icon = true,
+                description = stringResource(Res.string.a11y_redo), icon = BarIcon.Redo,
                 actions = listOf(
                     action(stringResource(if (UiPrefs.mapMode) Res.string.a11y_mapping_off else Res.string.a11y_mapping_on)) {
                         UiPrefs.chooseMapMode(!UiPrefs.mapMode)
@@ -632,7 +632,7 @@ fun EditScreen(
             // One glyph each so they read as one group at any width.
             BarButton(
                 "\u21C5", anchor,
-                description = stringResource(Res.string.a11y_panel), icon = true,
+                description = stringResource(Res.string.a11y_panel), icon = BarIcon.Panel,
                 state = stringResource(if (panel == 2) Res.string.a11y_open else Res.string.a11y_closed),
                 colour = if (panel == 2 && !(square && squareKeys)) Acid.colors.accent else Color.Unspecified,
             ) {
@@ -640,15 +640,15 @@ fun EditScreen(
                 else panel = if (panel == 2) 0 else 2
             }
             BarButton(
-                // The glyph shows two states, since the pill has two controls:
+                // The icon shows two states, since the pill has two controls:
                 // a tap arms recording, a long press turns the click on.
-                (if (armed) "\u25CF" else "\u25CB") + if (clickOn) "\u266A" else "",
+                "\u25CB",
                 // Hold for the click. Skipped in mapping mode, where mappable
                 // uses long press to clear a mapping.
                 anchor.mappable(MapTargets.action(Action.RecordArm.name)),
                 border = if (armed) Acid.colors.red else null,
                 onLongPress = { if (!UiPrefs.mapMode) onClick(!clickOn) },
-                description = stringResource(Res.string.a11y_record), icon = true,
+                description = stringResource(Res.string.a11y_record), icon = if (armed) BarIcon.Armed else BarIcon.Record, click = clickOn,
                 state = stringResource(if (armed) Res.string.a11y_armed else Res.string.a11y_not_armed)
                     .let { if (clickOn) stringResource(Res.string.a11y_with_click, it) else it },
                 holdName = stringResource(if (clickOn) Res.string.a11y_click_off else Res.string.a11y_click_on),
@@ -661,7 +661,7 @@ fun EditScreen(
                 // same reason.
                 onLongPress = { if (!UiPrefs.mapMode) panicEverything() },
                 description = stringResource(if (playing) Res.string.a11y_stop else Res.string.a11y_play),
-                icon = true,
+                icon = if (playing) BarIcon.Stop else BarIcon.Play,
                 holdName = stringResource(Res.string.a11y_stop_all),
             ) {
                 if (playing) NativeEngine.transportStop() else com.rm.acidulous.engine.EngineSync.play(song.scenes.indexOf(scene), UiPrefs.clipMode)
