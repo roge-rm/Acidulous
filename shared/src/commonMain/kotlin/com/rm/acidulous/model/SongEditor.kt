@@ -119,6 +119,20 @@ class SongEditor(
         onChange(song, push)
     }
 
+    /**
+     * Changes the song, and what undo and redo can bring back, by [f]
+     * without an undo step: for paths that moved under the song.
+     */
+    fun rewrite(f: (Song) -> Song) {
+        // A track on its own goes through [f] inside a song, which only looks at each track.
+        fun track(t: Track): Track = f(song.copy(tracks = listOf(t))).tracks[0]
+        song = f(song)
+        for (q in listOf(songUndo, songRedo)) for (i in q.indices) q[i] = f(q[i])
+        for (h in histories.values) for (q in listOf(h.undo, h.redo)) for (i in q.indices) q[i] = track(q[i])
+        historyChanges++
+        onChange(song, true)
+    }
+
     private fun dropGestures() {
         trackOverlaps.clear()
         gestureTracks.clear()

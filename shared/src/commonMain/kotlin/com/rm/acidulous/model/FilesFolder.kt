@@ -147,19 +147,9 @@ object FilesFolder {
      * names they list. Files that don't name a renamed file are left as they are.
      */
     fun repointRenamed(to: File, renamed: Map<String, String>, brought: List<String>) {
-        val songNames = renamed.entries
-            .filter { it.key.startsWith("songs/") && it.key.endsWith(".json") && it.key.count { c -> c == '/' } == 1 }
-            .associate { it.key.removePrefix("songs/").removeSuffix(".json") to it.value.removePrefix("songs/").removeSuffix(".json") }
-        val setNames = renamed.entries
-            .filter { it.key.startsWith("sets/") && it.key.endsWith(".${SetStore.EXTENSION}") }
-            .associate { it.key.removePrefix("sets/").removeSuffix(".${SetStore.EXTENSION}") to it.value.removePrefix("sets/").removeSuffix(".${SetStore.EXTENSION}") }
-
-        fun song(s: Song): Song {
-            val moved = SongBundle.repoint(s, renamed)
-            return songNames[moved.name]?.let { moved.copy(name = it) } ?: moved
-        }
-        fun set(l: SetList): SetList =
-            l.copy(name = setNames[l.name] ?: l.name, songs = l.songs.map { e -> songNames[e.song]?.let { e.copy(song = it) } ?: e })
+        val names = Renames(renamed)
+        fun song(s: Song) = names.song(s)
+        fun set(l: SetList) = names.set(l)
         fun patch(p: Patch): Patch =
             p.copy(settings = p.settings.mapValues { (_, v) -> SongBundle.repointValue(v, renamed) })
 
@@ -199,7 +189,7 @@ object FilesFolder {
         rewrite(SongStore.queuedFile()) {
             edit(it, { t -> json.decodeFromString(QueuedSession.serializer(), t) },
                 { q -> json.encodeToString(QueuedSession.serializer(), q) },
-                { q -> q.copy(name = songNames[q.name] ?: q.name, song = song(q.song)) })
+                { q -> q.copy(name = names.songNames[q.name] ?: q.name, song = song(q.song)) })
         }
         rewrite(SongStore.questionsFile()) {
             val list = ListSerializer(Song.serializer())
@@ -209,5 +199,43 @@ object FilesFolder {
             edit(it, { t -> json.decodeFromString(SetSession.serializer(), t) },
                 { s -> json.encodeToString(SetSession.serializer(), s) }, { s -> s.copy(list = set(s.list)) })
         }
+    }
+
+    /**
+     * What a merge renamed ([renamed]: old path to new, relative to the
+     * folder), as changes to apply to songs and sets: paths they name, and
+     * the names of song and set files that were renamed.
+     */
+    class Renames(val renamed: Map<String, String>) {
+        val songNames: Map<String, String> = renamed.entries
+            .filter { it.key.startsWith("songs/") && it.key.endsWith(".json") && it.key.count { c -> c == '/' } == 1 }
+            .associate { it.key.removePrefix("songs/").removeSuffix(".json") to it.value.removePrefix("songs/").removeSuffix(".json") }
+        val setNames: Map<String, String> = renamed.entries
+            .filter { it.key.startsWith("sets/") && it.key.endsWith(".${SetStore.EXTENSION}") }
+            .associate { it.key.removePrefix("sets/").removeSuffix(".${SetStore.EXTENSION}") to it.value.removePrefix("sets/").removeSuffix(".${SetStore.EXTENSION}") }
+
+        fun song(s: Song): Song {
+            val moved = SongBundle.repoint(s, renamed)
+            return songNames[moved.name]?.let { moved.copy(name = it) } ?: moved
+        }
+
+        fun set(l: SetList): SetList =
+            l.copy(name = setNames[l.name] ?: l.name, songs = l.songs.map { e -> songNames[e.song]?.let { e.copy(song = it) } ?: e })
+    }
+
+    /**
+     * Makes the songs open in memory (the main one, the queued one and the
+     * running set) follow a merge's renames, so the next autosave writes the
+     * new paths. Call on the main thread.
+     */
+    fun repointOpen(renamed: Map<String, String>, main: SongEditor, queue: SongQueue) {
+        if (renamed.isEmpty()) return
+        val names = Renames(renamed)
+        main.rewrite(names::song)
+        queue.queued?.let { q ->
+            q.editor.rewrite(names::song)
+            names.songNames[q.name]?.let { q.name = it }
+        }
+        queue.set?.let { it.list = names.set(it.list) }
     }
 }

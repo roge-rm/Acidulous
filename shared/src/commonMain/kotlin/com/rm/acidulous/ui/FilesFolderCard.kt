@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rm.acidulous.AppHost
+import com.rm.acidulous.AppState
 import com.rm.acidulous.engine.EngineAssets
 import com.rm.acidulous.io.File
 import com.rm.acidulous.io.absolutePath
@@ -87,6 +88,7 @@ internal class FilesFlow(private val scope: CoroutineScope) {
                 result?.problem != null -> AppStrings.getString(Res.string.files_stopped, result.problem)
                 else -> {
                     FilesFolder.switchTo(if (toDefault) null else dir)
+                    if (result != null) FilesFolder.repointOpen(result.renamed, AppState.editor, AppState.queue)
                     if (result == null) AppStrings.getString(Res.string.files_now_using, name)
                     else AppStrings.getString(Res.string.files_done, name, result.copied, result.same, result.kept)
                 }

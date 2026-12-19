@@ -149,4 +149,18 @@ class FilesFolderTest {
         assertEquals("a 2", session.name)
         assertEquals("samples/kick 2.wav", session.tracks[0].machine.settings["p00_sample"])
     }
+
+    @Test fun anOpenSongFollowsTheRenamesToo() {
+        val base = SongStore.blank("a")
+        val song = base.copy(tracks = base.tracks.mapIndexed { i, t ->
+            if (i == 0) t.copy(machine = t.machine.copy(settings = mapOf("p00_sample" to "samples/kick.wav"))) else t
+        })
+        val editor = SongEditor(song) { _, _ -> }
+        val names = FilesFolder.Renames(mapOf("samples/kick.wav" to "samples/kick 2.wav", "songs/a.json" to "songs/a 2.json"))
+        editor.rewrite(names::song)
+        assertEquals("a 2", editor.song.name)
+        assertEquals("samples/kick 2.wav", editor.song.tracks[0].machine.settings["p00_sample"])
+        val set = names.set(SetList("s", listOf(SetEntry("a"), SetEntry("b"))))
+        assertEquals(listOf("a 2", "b"), set.songs.map { it.song })
+    }
 }
