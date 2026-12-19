@@ -113,6 +113,8 @@ private class Waiting(val name: String, val song: Song, var settings: ChangeSett
 
 /** What the queue asks of the engine. [EngineDecks] in the app; a fake in tests. Decks are engine decks. */
 interface DeckHost {
+    /** A song is being queued or a jump armed: the playing song's last scene stops looping at its end now, not at the next poll. */
+    fun queuing() {}
     /** Sends [song] to [deck], as after any edit. */
     fun sync(song: Song, deck: Int)
     /**
@@ -615,6 +617,7 @@ class SongQueue(
             return
         }
         q.jump = if (q.jump?.sceneId == id) null else Jump(id)
+        if (q.jump != null) host.queuing()
     }
 
     /**
@@ -632,6 +635,7 @@ class SongQueue(
     private suspend fun queue(name: String, settings: ChangeSettings, setEntry: String?, transpose: Int): Result<QueuedSong?> {
         val mine = ++asked
         loading = name
+        host.queuing()
         // A song waiting for the free deck is replaced, so it never loads.
         waiting = null
         val song = runCatching { withContext(io) { read(name) } }
@@ -808,6 +812,7 @@ class SongQueue(
         host.transpose(deck, transpose)
         host.sync(loaded, deck)
         host.loaded(loaded, deck)
+        if (!q.parked) host.queuing()
         queued = q
         focusQueued = false
         applyPerform()

@@ -25,6 +25,9 @@ class SongQueueTest {
         var playingDeck = 0
         /** The engine's crossfader, 0 engine deck 0 to 1 engine deck 1. */
         var engineFader = 0.5f
+        /** Times the queue said something is being queued. */
+        var queuings = 0
+        override fun queuing() { queuings++ }
         override fun sync(song: Song, deck: Int) { last[deck] = song; log += "sync $deck ${song.name}" }
         /** The set's transpose per engine deck. */
         val transposes = IntArray(2)
@@ -1308,6 +1311,21 @@ class SongQueueTest {
         queue.poll(main.song)
         assertNull(queue.otherCopy)
         assertEquals(listOf(97f), queue.asking.filter { it.name == "Open" }.map { it.tempo })
+    }
+
+    @Test
+    fun queueingASongOrAJumpSaysSoAtOnce() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val queue = queueWith(dir, read, decks, SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> })
+        runBlocking { queue.queue("Next") }.getOrThrow()!!
+        val queued = decks.queuings
+        assertTrue(queued > 0)
+        queue.jumpTo(1)
+        assertEquals(queued + 1, decks.queuings)
+        // Calling the jump off isn't a queue.
+        queue.jumpTo(1)
+        assertEquals(queued + 1, decks.queuings)
     }
 
     @Test
