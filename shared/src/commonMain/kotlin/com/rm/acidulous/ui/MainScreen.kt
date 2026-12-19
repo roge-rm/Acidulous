@@ -497,13 +497,17 @@ fun MainScreen(
                     put(null)
                 }
             }
-            Dialog.Songs -> SongBrowserDialog(
-                names = songNames(), current = song.name,
-                onLoad = { name -> put(null); afterSaving { onLoad(name) } },
-                onDelete = onDelete,
-                onDismiss = { put(null) },
-                onQueue = { name -> put(null); queueSong(name) },
-            )
+            Dialog.Songs -> {
+                // Listed again after a delete, so the song leaves the list straight away.
+                var listed by remember { mutableStateOf(songNames()) }
+                SongBrowserDialog(
+                    names = listed, current = song.name,
+                    onLoad = { name -> put(null); afterSaving { onLoad(name) } },
+                    onDelete = { name -> onDelete(name); listed = songNames() },
+                    onDismiss = { put(null) },
+                    onQueue = { name -> put(null); queueSong(name) },
+                )
+            }
             Dialog.QueueSong -> SongBrowserDialog(
                 names = songNames(), current = song.name,
                 onLoad = {}, onDelete = {}, onDismiss = { put(null) },
