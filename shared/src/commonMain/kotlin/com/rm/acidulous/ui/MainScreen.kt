@@ -1727,7 +1727,10 @@ fun MainScreen(
     }
     // The messages float over the screen, so showing one moves nothing. The box is only as big
     // as the messages, so touches outside it reach what's below.
-    Column(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, noticeY) }.fillMaxWidth()) {
+    Column(
+        Modifier.offset { androidx.compose.ui.unit.IntOffset(0, noticeY) }.fillMaxWidth()
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } },
+    ) {
         note?.let { n ->
             // An undo is only offered while the song is as the edit left it.
             val by = n.by ?: editor

@@ -1215,8 +1215,9 @@ fun EditScreen(
                 // short of rows.
                 val keysH = if (kind == MachineKind.Audio || dropKeys) 0.dp
                             else if (keysFolded) foldedH
-                            else if (large) (total * frac).coerceAtMost(LARGE_KEYS_LAND_MAX)
-                            else total * frac
+                            else (if (large) (total * frac).coerceAtMost(LARGE_KEYS_LAND_MAX) else total * frac)
+                                // The pads' bar is taller than it was, so they get that back.
+                                .let { if (kind == MachineKind.Drums) it + PADS_BAR_EXTRA else it }
                 // An open lane gets about a quarter of what's above the
                 // keyboard, with a floor at the height a finger needs to set a
                 // value.
@@ -1535,12 +1536,14 @@ private val PATCH_W = 40.dp
 private val KEYS_H = 104.dp
 private const val LARGE_KEYS = 1.5f
 // Pads are sized like the keyboard, since they're a playing surface. Smaller
-// and the rows get too small for a finger.
-private val PADS_H = 132.dp
+// and the rows get too small for a finger. Includes the 36 dp bar.
+private val PADS_H = 150.dp
 private val KEYS_H_LAND = 92.dp
 // Landscape pad rows come out at 44.5 dp, just under the usual minimum, since
 // the grid gets first claim on the ~360 dp of height.
 private val PADS_H_LAND = 104.dp
+// The pads' bar went from 18 to 36 dp.
+private val PADS_BAR_EXTRA = 18.dp
 
 @Composable
 private fun KeyboardKey(note: Int, rack: Int, modifier: Modifier = Modifier) {
