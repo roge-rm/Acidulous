@@ -1282,9 +1282,18 @@ fun EditScreen(
             // The fx slots take what the lanes and the roll's floor leave,
             // never less than they always had.
             val lanes = (if (noteFolded || kind == MachineKind.Audio) 24.dp else LaneH) + (if (autoFolded) 24.dp else LaneH)
+            // The instrument's height before the drag's stretch. The base is
+            // divided by the interface scale (see below). Note pads get at
+            // least two rows.
+            val notePads = kind == MachineKind.Keyboard && UiPrefs.usesGrid(track.id)
+            val keysBase = ((if (kind == MachineKind.Drums) PADS_H else KEYS_H) / scale * (if (large) LARGE_KEYS else 1f))
+                .let { if (notePads) it.coerceAtLeast(GridStripMin) else it }
+            // The stretch is shared with keys tracks and goes down to a third,
+            // so the pads' height is clamped to two rows here, not the stretch.
+            val stretched = (keysBase * keysStretch).let { if (notePads) it.coerceAtLeast(GridStripLeast) else it }
             val keysTaken = if (kind == MachineKind.Audio || dropKeys) 0.dp
                 else if (UiPrefs.keysFolded) (if (kind == MachineKind.Drums) PADS_FOLDED_H else KEYS_FOLDED_H)
-                else (if (kind == MachineKind.Drums) PADS_H else KEYS_H) / scale * (if (large) LARGE_KEYS else 1f) * keysStretch
+                else stretched
             val fxPanelMax = (maxHeight - lanes - keysTaken - FxRollMin).coerceAtLeast(FxUprightMin)
             Column(Modifier.fillMaxSize().then(pad)) {
                 gridSlot()
@@ -1300,8 +1309,7 @@ fun EditScreen(
                 // keyboard stays the same physical size and the roll gets the
                 // extra height, as taller rows. At 1.0 this changes nothing. A
                 // tablet's keys are 1.5x taller.
-                val keysBase = (if (kind == MachineKind.Drums) PADS_H else KEYS_H) / scale * (if (large) LARGE_KEYS else 1f)
-                val keysH = if (kind == MachineKind.Audio || dropKeys) 0.dp else keysBase * keysStretch
+                val keysH = if (kind == MachineKind.Audio || dropKeys) 0.dp else stretched
                 keysSlot(
                     if (UiPrefs.keysFolded) {
                         if (kind == MachineKind.Drums) PADS_FOLDED_H else KEYS_FOLDED_H

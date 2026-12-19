@@ -2,9 +2,8 @@ package com.rm.acidulous.ui
 
 import com.rm.acidulous.ui.theme.AcidText
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
@@ -173,10 +172,11 @@ fun PlayStrip(
         // The patch bar on a desktop takes its share first.
         val keyScale = Scales.activeFor(song, track)
         // The octave readout and the keys follow the scale unless all notes show.
-        val followsScale = keyScale != null && !UiPrefs.gridAllNotes && !(roomy && UiPrefs.usesGrid(track.id))
+        val followsScale = keyScale != null && !UiPrefs.gridAllNotes && !UiPrefs.usesGrid(track.id)
         val narrowest = PerfWideMin + (if (barInStrip) StripBarW else 0.dp) + (if (roomy) LayoutChipW else 0.dp) +
             (if (roomy && Scales.activeFor(song, track) != null) LayoutChipW else 0.dp)
         val icons = maxWidth < narrowest
+        var gridWindow by remember { mutableStateOf(false) }
         Row(
             Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -234,24 +234,28 @@ fun PlayStrip(
                 horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
             ) {
               Box(Modifier.width(OctaveW).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
-                // Holding the octave opens the piano window, which the phone
-                // has no piano chip for.
+                // Holding the octave opens the piano or grid window, which
+                // the editor has no chip for.
                 OctaveStepper(
                     octave, { octave = it }, Modifier.fillMaxHeight(),
-                    hold = if (roomy) hold else null, onOpenPiano = { pianoWindow = true },
+                    hold = if (roomy) hold else null,
+                    onOpenPiano = { if (!roomy && UiPrefs.usesGrid(track.id)) gridWindow = true else pianoWindow = true },
                     firstKey = firstKeyShown(octave, keyScale), followsScale = followsScale,
                     spelling = Scales.spellingFor(song, track),
                 )
               }
             }
-            if (keyScale != null) {
-                if (roomy) KeyChip(UiPrefs.gridAllNotes, Modifier.fillMaxHeight()) { UiPrefs.chooseGridAllNotes(it) }
-                // One toggle on the phone, lit when every note is shown.
-                else LayoutHalf(
-                    stringResource(Res.string.second_all_notes), UiPrefs.gridAllNotes, Modifier.width(PerfIconW).fillMaxHeight(),
-                ) { UiPrefs.chooseGridAllNotes(!UiPrefs.gridAllNotes) }
+            if (roomy) {
+                if (keyScale != null) KeyChip(UiPrefs.gridAllNotes, Modifier.fillMaxHeight()) { UiPrefs.chooseGridAllNotes(it) }
             }
-            var gridWindow by remember { mutableStateOf(false) }
+            // One toggle in the editor, lit when every note is shown. Holding
+            // it switches between keys and pads, so it shows without a scale
+            // too.
+            else LayoutHalf(
+                stringResource(Res.string.second_all_notes), UiPrefs.gridAllNotes, Modifier.width(PerfIconW).fillMaxHeight(),
+                onHold = { UiPrefs.chooseGrid(track.id, !UiPrefs.usesGrid(track.id)) },
+                holdLabel = stringResource(if (UiPrefs.usesGrid(track.id)) Res.string.second_piano else Res.string.second_grid),
+            ) { UiPrefs.chooseGridAllNotes(!UiPrefs.gridAllNotes) }
             if (roomy) LayoutChip(
                 UiPrefs.usesGrid(track.id), Modifier.fillMaxHeight(),
                 onOpenGrid = { gridWindow = true }, onOpenPiano = { pianoWindow = true },
@@ -261,7 +265,7 @@ fun PlayStrip(
             if (foldable) FoldMark(keysFolded, Modifier.fillMaxHeight()) { UiPrefs.foldKeys(!keysFolded) }
             if (gridWindow) {
                 val autoSteps = GridNotes(Scales.activeFor(song, track), Scales.rootFor(song, track), octave).rowStep
-                GridDialog(autoSteps) { gridWindow = false }
+                GridDialog(autoSteps, editor = !roomy) { gridWindow = false }
             }
         }
         }
@@ -286,15 +290,18 @@ fun PlayStrip(
             val root = Scales.rootFor(song, track)
             val spelling = Scales.spellingFor(song, track)
             val allNotes = UiPrefs.gridAllNotes
-            if (!roomy) PianoKeys(
+            // In the editor the pads fill the strip's width and hold only
+            // playable notes, so no blank pads whatever the grid window says.
+            if (UiPrefs.usesGrid(track.id)) NoteGrid(
+                deck.rack(trackIndex), scale, root, octave,
+                Modifier.weight(1f).fillMaxHeight().padding(horizontal = 3.dp),
+                noteSpelling = spelling, allNotes = allNotes,
+                layout = if (roomy) UiPrefs.gridLayout else GridLayout.Scale, fill = !roomy,
+            )
+            else if (!roomy) PianoKeys(
                 deck.rack(trackIndex), scale, root, octave,
                 Modifier.weight(1f).fillMaxHeight(),
                 noteSpelling = spelling, allNotes = allNotes,
-            )
-            else if (UiPrefs.usesGrid(track.id)) NoteGrid(
-                deck.rack(trackIndex), scale, root, octave,
-                Modifier.weight(1f).fillMaxHeight().padding(horizontal = 3.dp),
-                noteSpelling = spelling, allNotes = UiPrefs.gridAllNotes,
             )
             else Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // Highest row on top. Each sits at its own offset from the
@@ -367,7 +374,7 @@ private fun LayoutHalf(
         modifier.fillMaxHeight()
             .then(
                 if (onHold == null) Modifier.clickable(onClick = onClick)
-                else Modifier.pointerInput(onHold) { detectTapGestures(onLongPress = { onHold() }, onTap = { onClick() }) },
+                else Modifier.combinedClickable(onClick = onClick, onLongClick = onHold),
             )
             .choice(label, on, onClick = onClick, actions = if (onHold == null) emptyList() else listOf(action(holdLabel) { onHold() })),
         contentAlignment = Alignment.Center,
@@ -408,6 +415,14 @@ private val PerfWideMin = 52.dp + 112.dp + 52.dp + FoldMarkW + 20.dp + OctaveW +
  * performance row instead.
  */
 internal val PadsGrip = 18.dp
+/**
+ * The least [PlayStrip] height for two rows of note pads in the editor: the
+ * performance row and its gap (34 dp, see the keys row's height) and two pads
+ * a little over [PadMin].
+ */
+internal val GridStripMin = 34.dp + (PadMin + 8.dp) * 2
+/** The least it's ever dragged to with pads showing: two rows at [PadMin]. */
+internal val GridStripLeast = 34.dp + PadMin * 2 + 2.dp
 /** The keyboard's strip of chips, and the pads' grip when it holds the patch. */
 internal val KeysStripH = 36.dp
 /** About what the patch bar takes in the strip with a typical name, see [PerfWideMin]. */
