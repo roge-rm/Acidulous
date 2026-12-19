@@ -34,6 +34,33 @@
         <item>côte à côte</item>
         <item>empilés</item>
     </string-array>
+    <string name="settings_two_songs_layout">disposition</string>
+    <string name="settings_keep_old">décharger l\'ancien morceau</string>
+    <!-- In the order of UiPrefs.KEEP_OLD_CHOICES: at its end, by hand, then so many bars after its end. -->
+    <string-array name="settings_keep_old_choices">
+        <item>à sa fin</item>
+        <item>à la main</item>
+        <item>4 mesures après</item>
+        <item>8 mesures après</item>
+        <item>16 mesures après</item>
+        <item>32 mesures après</item>
+    </string-array>
+    <string name="settings_open_on_top">morceau joué en place A</string>
+    <string name="settings_focus_after">focus au nouveau morceau</string>
+    <!-- In the order of FocusAfterChange. -->
+    <string-array name="settings_focus_after_choices">
+        <item>à son début</item>
+        <item>quand l\'ancien s\'arrête</item>
+        <item>quand je le touche</item>
+    </string-array>
+    <string name="settings_run_out">fin du dernier morceau</string>
+    <!-- In the order of RunOut. -->
+    <string-array name="settings_run_out_choices">
+        <item>selon sa répétition</item>
+        <item>arrêt</item>
+        <item>boucler la dernière scène</item>
+        <item>tenir dans le lanceur</item>
+    </string-array>
     <string name="settings_crossfader">crossfader</string>
     <string name="settings_crossfader_on">affiché sur</string>
     <!-- In the order of CrossfaderOn. -->

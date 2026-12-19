@@ -105,8 +105,9 @@ Mettez un morceau en suivant avec **Morceau suivant…** dans **fichier**, ou
 **+ suivant** après la dernière scène, et la grille le montre avec un
 séparateur entre les deux morceaux, en arrangeur comme en lanceur. Écran en
 hauteur, les deux morceaux sont l’un au-dessus de l’autre et chacun défile
-seul; en largeur, ils sont côte à côte. **deux morceaux** dans les réglages
-choisit une seule façon.
+seul; en largeur, ils sont côte à côte. **disposition** sous **deux morceaux** dans les
+réglages choisit une seule façon, et la même carte règle ce que devient
+l’ancien morceau après un changement.
 
 Comme les platines d’une table de mixage DJ, il y a deux places, A (en haut ou
 à gauche) et B (en bas ou à droite), et un morceau garde sa place jusqu’à ce

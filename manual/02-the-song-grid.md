@@ -99,7 +99,8 @@ Queue a song with **Queue song…** in **file**, or **+ queue** past the last
 scene, and the grid shows it with a divider between the two songs, as an
 arranger and as a launcher. With the screen upright the two songs are one
 above the other and each scrolls on its own; sideways they're side by side.
-**two songs** in Settings picks one way for good.
+**layout** under **two songs** in Settings picks one way for good,
+and the same card sets what happens to the old song after a change.
 
 Like the decks on a DJ mixer, there are two places, A (top or left) and B
 (bottom or right), and a song stays in its place until it unloads. When one

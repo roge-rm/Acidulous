@@ -113,10 +113,6 @@ private fun DisplayTab(open: SettingsOpen) {
                 when (UiPrefs.theme) { ThemeMode.Auto -> 0; ThemeMode.Light -> 1; ThemeMode.Dark -> 2; ThemeMode.HighContrast -> 3 },
                 columns = 2,
             ) { UiPrefs.chooseTheme(listOf(ThemeMode.Auto, ThemeMode.Light, ThemeMode.Dark, ThemeMode.HighContrast)[it]) }
-            // How a queued song sits beside the open one in clip mode. In the order of TwoSongs.
-            SwitchGrid(stringResource(Res.string.settings_two_songs), stringArrayResource(Res.array.settings_two_songs_choices).toList(), UiPrefs.twoSongs.ordinal, columns = 3) {
-                UiPrefs.chooseTwoSongs(TwoSongs.entries[it])
-            }
             // Each language named in itself, so it can be found from any other,
             // in a menu: the list will outgrow a row of switches.
             if (com.rm.acidulous.AppHost.current.canChooseLanguage) {
@@ -171,6 +167,24 @@ private fun DisplayTab(open: SettingsOpen) {
             }
             SwitchGrid(stringResource(Res.string.settings_crossfader_auto_hide), stringArrayResource(Res.array.settings_on_off_choices).toList(), if (UiPrefs.crossfaderAutoHide) 0 else 1) {
                 UiPrefs.chooseCrossfaderAutoHide(it == 0)
+            }
+        }
+        WindowCard(stringResource(Res.string.settings_two_songs)) {
+            // How a queued song sits beside the open one. In the order of TwoSongs.
+            SwitchGrid(stringResource(Res.string.settings_two_songs_layout), stringArrayResource(Res.array.settings_two_songs_choices).toList(), UiPrefs.twoSongs.ordinal, columns = 3) {
+                UiPrefs.chooseTwoSongs(TwoSongs.entries[it])
+            }
+            SwitchGrid(stringResource(Res.string.settings_keep_old), stringArrayResource(Res.array.settings_keep_old_choices).toList(), UiPrefs.KEEP_OLD_CHOICES.indexOf(UiPrefs.keepOldBars), columns = 2) {
+                UiPrefs.chooseKeepOldBars(UiPrefs.KEEP_OLD_CHOICES[it])
+            }
+            SwitchGrid(stringResource(Res.string.settings_open_on_top), stringArrayResource(Res.array.settings_on_off_choices).toList(), if (UiPrefs.openOnTop) 0 else 1) {
+                UiPrefs.chooseOpenOnTop(it == 0)
+            }
+            SwitchGrid(stringResource(Res.string.settings_focus_after), stringArrayResource(Res.array.settings_focus_after_choices).toList(), UiPrefs.focusAfterChange.ordinal, columns = 1) {
+                UiPrefs.chooseFocusAfterChange(com.rm.acidulous.model.FocusAfterChange.entries[it])
+            }
+            SwitchGrid(stringResource(Res.string.settings_run_out), stringArrayResource(Res.array.settings_run_out_choices).toList(), UiPrefs.runOut.ordinal, columns = 2) {
+                UiPrefs.chooseRunOut(RunOut.entries[it])
             }
         }
     }

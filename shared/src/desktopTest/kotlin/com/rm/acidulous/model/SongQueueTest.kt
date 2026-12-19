@@ -1290,4 +1290,155 @@ class SongQueueTest {
         // A controller moved it a moment ago.
         assertTrue(use(false, false, false, false, true))
     }
+
+    /** A change from "Open" on deck 0 to "Next" on deck 1, run till the old song is quiet. */
+    private fun changeOver(queue: SongQueue, decks: FakeDecks, main: SongEditor) {
+        runBlocking { queue.queue("Next") }.getOrThrow()!!
+        queue.poll(main.song)
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        decks.quiet[0] = false
+        queue.poll(main.song)
+        decks.quiet[0] = true
+        queue.poll(main.song)
+    }
+
+    @Test
+    fun aKeptOldSongStaysLoadedWithItsUndoAndIsntArmed() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val open = Fixtures.song().copy(name = "Open")
+        val main = SongEditor(open) { _, _ -> }
+        main.markSaved(open)
+        main.editSong { it.copy(tempo = 99f) }
+        val queue = queueWith(dir, read, decks, main)
+        queue.keepOldBars = -1
+        changeOver(queue, decks, main)
+
+        // Not cleared: it's the queued song again, with its edits and undo, parked.
+        assertFalse(decks.log.contains("clear 0"))
+        val kept = queue.queued!!
+        assertEquals(0, kept.deck)
+        assertEquals("Open", kept.name)
+        assertTrue(kept.parked)
+        assertTrue(kept.editor.dirty)
+        assertTrue(queue.asking.isEmpty())
+        kept.editor.undoSong()
+        assertEquals(open.tempo, kept.song.tempo)
+        assertEquals("Next", main.song.name)
+
+        // In song mode it doesn't come in at the open song's end.
+        decks.follows.clear()
+        queue.poll(main.song)
+        assertNull(decks.follows[0])
+        // A tapped scene still changes back to it.
+        queue.jumpTo(0)
+        queue.poll(main.song, playingScene = 0)
+        assertEquals(1L, decks.follows[0]!![0])
+
+        // Unloaded by hand, it asks about its changes then.
+        queue.jumpTo(0)
+        kept.editor.editSong { it.copy(tempo = 98f) }
+        queue.unload()
+        assertEquals(listOf("Open"), queue.asking.map { it.name })
+    }
+
+    @Test
+    fun aKeptOldSongUnloadsAfterItsBarsWhileTheSetPlays() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        main.markSaved()
+        var now = 0L
+        val queue = SongQueue(decks, read, Dispatchers.IO, main)
+        queue.clockMs = { now }
+        queue.keepOldBars = 4
+        changeOver(queue, decks, main)
+        assertNotNull(queue.queued)
+
+        // At 120 in 4/4 a bar is 2 s. Stopped, nothing counts.
+        val sig = main.song.signature
+        val barMs = (60_000f / main.song.tempo * sig.ticksPerBar / PPQN).toLong()
+        now += barMs * 10
+        queue.poll(main.song, running = false)
+        assertNotNull(queue.queued)
+        now += barMs * 3
+        queue.poll(main.song)
+        assertNotNull(queue.queued)
+        now += barMs + 50
+        queue.poll(main.song)
+        assertNull(queue.queued)
+        assertEquals("clear 0", decks.log.last())
+    }
+
+    @Test
+    fun aSongWaitingForTheDeckUnloadsTheOldOneEvenWhenKept() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        songFile(dir, Fixtures.song().copy(name = "Third"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        main.markSaved()
+        val queue = queueWith(dir, read, decks, main)
+        queue.keepOldBars = -1
+        runBlocking { queue.queue("Next") }.getOrThrow()!!
+        queue.poll(main.song)
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        decks.quiet[0] = false
+        queue.poll(main.song)
+        runBlocking { queue.queue("Third") }
+        decks.quiet[0] = true
+        queue.poll(main.song)
+        assertEquals("Third", queue.queued!!.name)
+        assertFalse(queue.queued!!.parked)
+    }
+
+    @Test
+    fun withOpenOnTopThePlayingSongTakesSlotZeroOnceTheOldOneIsQuiet() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        main.markSaved()
+        val queue = queueWith(dir, read, decks, main)
+        queue.openOnTop = true
+        queue.keepOldBars = -1
+        queue.moveCrossfader(0.3f)
+        val engine = decks.engineFader
+        changeOver(queue, decks, main)
+        // Next was on deck 1, slot 1: it's slot 0 now and the old song slot 1.
+        assertEquals(1, queue.topDeck)
+        assertEquals(0, queue.slotOf(1))
+        assertEquals(0.7f, queue.crossfader, 1e-6f)
+        assertEquals(engine, decks.engineFader, 1e-6f)
+
+        // Off, the slots stay through it.
+        val decks2 = FakeDecks()
+        val main2 = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        main2.markSaved()
+        val queue2 = queueWith(dir, read, decks2, main2)
+        queue2.keepOldBars = -1
+        changeOver(queue2, decks2, main2)
+        assertEquals(0, queue2.topDeck)
+    }
+
+    @Test
+    fun theFocusFollowsItsSetting() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        for (f in FocusAfterChange.entries) {
+            val decks = FakeDecks()
+            val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+            main.markSaved()
+            val queue = queueWith(dir, read, decks, main)
+            queue.focusAfterChange = f
+            queue.keepOldBars = -1
+            runBlocking { queue.queue("Next") }.getOrThrow()!!
+            queue.poll(main.song)
+            decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+            decks.quiet[0] = false
+            queue.poll(main.song)
+            assertEquals(f.name, f != FocusAfterChange.Start, queue.focusQueued)
+            decks.quiet[0] = true
+            queue.poll(main.song)
+            assertEquals(f.name, f == FocusAfterChange.Stays, queue.focusQueued)
+            if (f == FocusAfterChange.Stays) assertEquals("Open", queue.focusedEditor!!.song.name)
+        }
+    }
 }

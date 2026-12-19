@@ -173,6 +173,22 @@ object UiPrefs {
     /** The crossfader shows only while it's in use, see [com.rm.acidulous.model.SongQueue.autoShows]. */
     var crossfaderAutoHide by mutableStateOf(false)
 
+    /** The old song after a change, see [com.rm.acidulous.model.SongQueue.keepOldBars]: one of [KEEP_OLD_CHOICES]. */
+    var keepOldBars by mutableStateOf(0)
+        private set
+
+    /** The playing song moves to place A once the old one is quiet, see [com.rm.acidulous.model.SongQueue.openOnTop]. */
+    var openOnTop by mutableStateOf(false)
+        private set
+
+    /** Where the focus goes at a change. */
+    var focusAfterChange by mutableStateOf(com.rm.acidulous.model.FocusAfterChange.Start)
+        private set
+
+    /** What the last song does at its end with nothing queued, see [RunOut]. */
+    var runOut by mutableStateOf(RunOut.AsSong)
+        private set
+
     /** What the time on the readout shows in song mode: one of [SongTime]. */
     var songTime by mutableStateOf(SongTime.Position)
         private set
@@ -415,6 +431,11 @@ object UiPrefs {
         songTime = SongTime.entries.getOrElse(p.getInt(KEY_SONG_TIME, 0)) { SongTime.Position }
         crossfaderOn = runCatching { CrossfaderOn.valueOf(p.getString(KEY_CROSSFADER_ON, null) ?: "Second") }.getOrDefault(CrossfaderOn.Second)
         crossfaderAutoHide = p.getBoolean(KEY_CROSSFADER_AUTO_HIDE, false)
+        keepOldBars = p.getInt(KEY_KEEP_OLD, 0).takeIf { it in KEEP_OLD_CHOICES } ?: 0
+        openOnTop = p.getBoolean(KEY_OPEN_ON_TOP, false)
+        focusAfterChange = runCatching { com.rm.acidulous.model.FocusAfterChange.valueOf(p.getString(KEY_FOCUS_AFTER, null) ?: "Start") }
+            .getOrDefault(com.rm.acidulous.model.FocusAfterChange.Start)
+        runOut = runCatching { RunOut.valueOf(p.getString(KEY_RUN_OUT, null) ?: "AsSong") }.getOrDefault(RunOut.AsSong)
         twoSongs = runCatching { TwoSongs.valueOf(p.getString(KEY_TWO_SONGS, null) ?: "Auto") }.getOrDefault(TwoSongs.Auto)
         loopBars = p.getInt(KEY_LOOP_BARS, 0)
         keyBindings = DEFAULT_KEYS + decodeKeys(p.getString(KEY_KEYS, null).orEmpty())
@@ -831,6 +852,26 @@ object UiPrefs {
         store?.edit()?.putString(KEY_CROSSFADER_ON, on.name)?.apply()
     }
 
+    fun chooseKeepOldBars(bars: Int) {
+        keepOldBars = bars
+        store?.edit()?.putInt(KEY_KEEP_OLD, bars)?.apply()
+    }
+
+    fun chooseOpenOnTop(on: Boolean) {
+        openOnTop = on
+        store?.edit()?.putBoolean(KEY_OPEN_ON_TOP, on)?.apply()
+    }
+
+    fun chooseFocusAfterChange(f: com.rm.acidulous.model.FocusAfterChange) {
+        focusAfterChange = f
+        store?.edit()?.putString(KEY_FOCUS_AFTER, f.name)?.apply()
+    }
+
+    fun chooseRunOut(r: RunOut) {
+        runOut = r
+        store?.edit()?.putString(KEY_RUN_OUT, r.name)?.apply()
+    }
+
     fun chooseCrossfaderAutoHide(on: Boolean) {
         crossfaderAutoHide = on
         store?.edit()?.putBoolean(KEY_CROSSFADER_AUTO_HIDE, on)?.apply()
@@ -1195,6 +1236,13 @@ object UiPrefs {
     private const val KEY_TWO_SONGS = "two_songs"
     private const val KEY_CROSSFADER_ON = "crossfader_on"
     private const val KEY_CROSSFADER_AUTO_HIDE = "crossfader_auto_hide"
+    private const val KEY_KEEP_OLD = "keep_old_bars"
+    private const val KEY_OPEN_ON_TOP = "open_on_top"
+    private const val KEY_FOCUS_AFTER = "focus_after_change"
+    private const val KEY_RUN_OUT = "run_out"
+
+    /** [keepOldBars] in the order the settings show them: unload at its end, keep, then after so many bars. */
+    val KEEP_OLD_CHOICES = listOf(0, -1, 4, 8, 16, 32)
     private const val KEY_LANGUAGE = "language"
     private const val KEY_KEYS = "key_bindings"
     private const val KEY_PAD_JOBS = "pad_jobs"
@@ -1304,6 +1352,13 @@ object UiPrefs {
 
 /** The time on the readout in song mode: where the playhead is in the song, the time left, or the time since play. */
 enum class SongTime { Position, Remaining, Elapsed }
+
+/**
+ * What the last song does when it reaches its end with nothing queued, in a
+ * set or after a change: as its repeat button says, stop, loop its last
+ * scene, or hold the last scene's clips in clip mode.
+ */
+enum class RunOut { AsSong, Stop, LoopLast, Hold }
 
 /** Where the crossfader goes while a second screen is open: the main screen's status line, the second screen's strip, or both. */
 enum class CrossfaderOn { Main, Second, Both }

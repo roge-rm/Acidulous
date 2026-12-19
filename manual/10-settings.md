@@ -9,7 +9,6 @@
   English, or French as written in Canada or in France (the same words; France
   puts a narrow space before ; ! and ?). Not in a browser, which uses its own.
 - **size** - makes everything bigger, in four steps.
-- **two songs** - with a second song queued: auto, side by side or stacked. Auto stacks them with the screen upright.
 - **second screen size** - the same for the second screen. Only there while the device has a second screen.
 <!-- desktop: - **screen scale** - how big the whole window is drawn. **system** takes the computer's own setting. -->
 - **stay awake** - on keeps the screen on while the song plays.
@@ -20,6 +19,7 @@
   page. Not there when F-Droid installed the app, since F-Droid tells you
   itself, or in the browser.
 - **crossfader** - **shown on** picks where the crossfader goes while a second screen is open: the main screen's status line, a strip along the bottom of every page of the second screen, or both. Only there while a second screen is open; without one it's in the status line. **auto-hide** on shows it only while two songs play, a change is queued or running, the one song left is turned down, or for 3 seconds after a controller moves it. Off by default.
+- **two songs** - **layout** is how a second song sits beside the open one: auto, side by side or stacked. Auto stacks them with the screen upright. **unload the old song** is when the old song goes after a change: when it ends, by hand from the divider's menu, or 4 to 32 bars after it ends. Kept, it's silent with its clips stopped and comes back only from a scene you tap or a clip you launch, never at the open song's end, and a song you queue takes its place. **playing song in place A** on moves the playing song to place A once the old one stops sounding, with the crossfader turned round so nothing sounds different. **focus to the new song** is when undo, keys and the windows move to the new song: when it starts, when the old one stops, or when you touch it. While the old song plays out it has nothing to edit, so only its line on the divider stays lit. **last song's end** is what the open song does at its end with nothing queued, in a set or after a change: as its repeat button says, stop, loop its last scene, or switch to the launcher as its last scene starts, so that scene's clips play on. A scene you loop by hand stays looped. Each one's first choice is the default.
 - **keyboard** - **keys…** opens the list of shortcuts, where you can change
   them and choose how letters play notes. See [A keyboard](11-keyboard.md).
 

@@ -533,9 +533,18 @@ fun App(modifier: Modifier = Modifier) {
         if (!queueActive) return@LaunchedEffect
         while (isActive) {
             val scene = Position.unpack(NativeEngine.positionPacked).scene
-            AppState.queue.poll(AppState.editor.song, com.rm.acidulous.ui.UiPrefs.clipMode, scene)
+            AppState.queue.poll(AppState.editor.song, com.rm.acidulous.ui.UiPrefs.clipMode, scene, NativeEngine.isPlaying)
             delay(100)
         }
+    }
+    // Settings > two songs, on the queue.
+    val keepOld = com.rm.acidulous.ui.UiPrefs.keepOldBars
+    val openOnTop = com.rm.acidulous.ui.UiPrefs.openOnTop
+    val focusAfter = com.rm.acidulous.ui.UiPrefs.focusAfterChange
+    LaunchedEffect(keepOld, openOnTop, focusAfter) {
+        AppState.queue.keepOldBars = keepOld
+        AppState.queue.openOnTop = openOnTop
+        AppState.queue.focusAfterChange = focusAfter
     }
     // After a swap the open song is another one, so an editor on the old one
     // closes. One on the song that became the open one stays (SongDeck follows it).
@@ -1093,6 +1102,8 @@ fun App(modifier: Modifier = Modifier) {
     var bpm by remember { mutableStateOf(120f) }
     var armed by remember { mutableStateOf(false) }
     var loopScene by remember { mutableStateOf(false) }
+    // The last song's last scene loops for Settings > two songs, in the engine only. See RunOut.
+    var runOutLoop by remember { mutableStateOf(false) }
     var stopAtEnd by remember { mutableStateOf(false) }
     var queuedScene by remember { mutableStateOf(-1) }
     // One per rack, read back each poll while clip mode is on. The engine
@@ -1691,7 +1702,7 @@ fun App(modifier: Modifier = Modifier) {
     }
     val onLoopScene: (Boolean) -> Unit = { on ->
         loopScene = on
-        NativeEngine.setLoopScene(on)
+        NativeEngine.setLoopScene(on || runOutLoop)
     }
 
     // A Launchpad Pro [MK3], played by the app. The surface decides what it
@@ -2074,6 +2085,24 @@ fun App(modifier: Modifier = Modifier) {
                 AppHost.current.transportChanged(playing) { NativeEngine.transportStop() }
             }
             position = Position.unpack(NativeEngine.positionPacked)
+            // The last song's end with nothing queued, as Settings > two songs says: only in a
+            // set or after a change, in song mode, and not while a scene is looped by hand.
+            val queue = AppState.queue
+            val runOut = com.rm.acidulous.ui.UiPrefs.runOut
+            val alone = queue.queued.let { it == null || (it.parked && queue.jumpScene < 0) } && queue.loading == null && queue.waitingName == null
+            val live = runOut != com.rm.acidulous.ui.RunOut.AsSong && (queue.set != null || queue.openedId >= 0) &&
+                !com.rm.acidulous.ui.UiPrefs.clipMode && !loopScene && alone
+            if (live != EngineSync.endsOverride) {
+                EngineSync.endsOverride = live
+                NativeEngine.setLoopSong(song.loopSong && !live)
+            }
+            val atLast = live && playing && song.scenes.isNotEmpty() && position.scene == song.scenes.lastIndex
+            val loopLast = atLast && runOut == com.rm.acidulous.ui.RunOut.LoopLast
+            if (loopLast != runOutLoop) {
+                runOutLoop = loopLast
+                NativeEngine.setLoopScene(loopScene || loopLast)
+            }
+            if (atLast && runOut == com.rm.acidulous.ui.RunOut.Hold) com.rm.acidulous.ui.UiPrefs.chooseClipMode(true)
             countInBeats = countInBeatsOf(NativeEngine.countInRemaining)
             elapsedSeconds = (NativeEngine.elapsedMs / 1000).toInt()
             bpm = NativeEngine.tempo

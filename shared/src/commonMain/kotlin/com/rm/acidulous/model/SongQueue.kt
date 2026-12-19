@@ -43,6 +43,9 @@ data class ChangeSettings(
     }
 }
 
+/** Where the focus goes at a change: to the new song as it starts, once the old one stops sounding, or it stays till the other song is touched. */
+enum class FocusAfterChange { Start, OldStops, Stays }
+
 /**
  * A song loaded on [deck] as a working copy: it has its own editor and undo,
  * and nothing is written to its file unless asked. [name] is the song file it
@@ -73,6 +76,9 @@ class QueuedSong internal constructor(
         internal set
     /** Song mode: a tap on one of its scenes asked for a change into it from there. See [SongQueue.jumpTo]. */
     internal var jump by mutableStateOf<Jump?>(null)
+    /** An old song kept after a change: it doesn't come in at the open song's end, only from a tapped scene or its clips. */
+    var parked by mutableStateOf(false)
+        internal set
 
     private companion object {
         var loads = 0L
@@ -85,6 +91,8 @@ data class QueuedSession(
     val name: String, val settings: ChangeSettings, val song: Song, val setEntry: String? = null,
     /** The set's transpose for it, which isn't part of the song. */
     val transpose: Int = 0,
+    /** An old song kept after a change, see [QueuedSong.parked]. */
+    val parked: Boolean = false,
 )
 
 /** The set being played: its list, and the row of the open song (null before the first). */
@@ -176,7 +184,7 @@ interface DeckHost {
  * by [poll]. On its first tick the engine makes its deck the open one, and
  * the next [poll] does the same here: the queued song becomes the open one
  * in [main], with its undo. The old song plays out on the other deck and is
- * unloaded once it's quiet. A changed song that's unloaded waits in
+ * unloaded once it's quiet, or kept as [keepOldBars] says. A changed song that's unloaded waits in
  * [asking] for the save question; [write] saves it.
  *
  * Which engine deck is open is [playingDeck], which follows the engine's
@@ -189,6 +197,7 @@ interface DeckHost {
  * only moves which one is open, and the next song goes on whichever deck is
  * free. [topDeck] is the engine deck in slot 0: once one song is left alone
  * on screen, [settle] makes its deck slot 0, so the next one comes in after it.
+ * With [openOnTop] the open song takes slot 0 as soon as the old one is quiet.
  */
 class SongQueue(
     private val host: DeckHost,
@@ -197,6 +206,9 @@ class SongQueue(
     private val main: SongEditor? = null,
     private val write: (Song) -> Unit = {},
 ) {
+    /** Milliseconds, for counting a kept old song's bars. */
+    internal var clockMs: () -> Long = { com.rm.acidulous.util.System.nanoTime() / 1_000_000L }
+
     /** The engine deck the open song plays on. */
     var playingDeck by mutableIntStateOf(0)
         private set
@@ -217,7 +229,11 @@ class SongQueue(
      * playing out on [freeDeck] until it's quiet. A dropped one's deck is
      * stopped once its clips have, so its tails ring out.
      */
-    private class Outgoing(val deck: Int, val song: Song, val dirty: Boolean, val follower: Int, val dropped: Boolean = false) {
+    private class Outgoing(
+        val deck: Int, val song: Song, val dirty: Boolean, val follower: Int, val dropped: Boolean = false,
+        /** The old song with its editor and undo, for keeping it loaded once it's quiet. Null for a dropped song. */
+        val keep: QueuedSong? = null,
+    ) {
         var stopped = false
     }
     private var outgoing by mutableStateOf<Outgoing?>(null)
@@ -349,6 +365,24 @@ class SongQueue(
     var topDeck by mutableIntStateOf(0)
         private set
 
+    /**
+     * What happens to the old song once it has played out after a change:
+     * 0 it unloads, -1 it's kept loaded till it's unloaded by hand, more
+     * than 0 it's kept for that many bars, then unloads. A dropped song
+     * always unloads.
+     */
+    var keepOldBars = 0
+
+    /** Once the old song stops sounding, the open song moves to slot 0, so the playing song is always A. */
+    var openOnTop = false
+
+    /** Where the focus goes at a change. */
+    var focusAfterChange = FocusAfterChange.Start
+
+    /** Bars a kept old song has been left alone, or -1 when it isn't counting. See [keepOldBars]. */
+    private var keptBars = -1f
+    private var keptMark = 0L
+
     /** The screen slot of engine deck [deck]'s song. */
     fun slotOf(deck: Int): Int = if (deck == topDeck) 0 else 1
 
@@ -386,6 +420,18 @@ class SongQueue(
         topDeck = playingDeck
         crossfader = 1f - crossfader
         // A hardware fader stays where it was, now at the other end's meaning.
+        pickup = true
+    }
+
+    /**
+     * With [openOnTop], the open song moves to slot 0 once the old one is
+     * quiet. The crossfader's ends swap with the slots and the engine's value
+     * stays, as in [settle].
+     */
+    private fun openToTop() {
+        if (!openOnTop || topDeck == playingDeck) return
+        topDeck = playingDeck
+        crossfader = 1f - crossfader
         pickup = true
     }
 
@@ -717,11 +763,12 @@ class SongQueue(
         asked++
         val q = load(s.name, s.song, s.settings, s.setEntry, s.transpose)
         if (baseline != null) q.editor.markSaved(baseline) else q.editor.markUnsaved()
+        q.parked = s.parked
         return q
     }
 
     /** What [restore] takes back, or null with nothing queued. */
-    fun session(): QueuedSession? = queued?.let { QueuedSession(it.name, it.settings, it.song, it.setEntry, it.transpose) }
+    fun session(): QueuedSession? = queued?.let { QueuedSession(it.name, it.settings, it.song, it.setEntry, it.transpose, it.parked) }
         ?: waiting?.let { QueuedSession(it.name, it.settings, it.song, it.setEntry, it.transpose) }
 
     /** The songs waiting for "save changes?", the one playing out included if it changed, for keeping across a quit. */
@@ -739,15 +786,7 @@ class SongQueue(
     ): QueuedSong {
         val deck = freeDeck
         queued?.let { dropAsking(it) }
-        var lastPushMs = 0L
-        val q = QueuedSong(deck, name, loaded) { edited, pushNow ->
-            // As the open song: taps push at once, gestures at about 15 Hz.
-            val now = com.rm.acidulous.util.System.nanoTime() / 1_000_000L
-            if (pushNow || now - lastPushMs >= 66) {
-                host.sync(edited, deck)
-                lastPushMs = now
-            }
-        }
+        val q = workingCopy(deck, name, loaded)
         q.settings = settings
         q.setEntry = setEntry
         q.transpose = transpose
@@ -757,6 +796,27 @@ class SongQueue(
         queued = q
         focusQueued = false
         applyPerform()
+        return q
+    }
+
+    /**
+     * [loaded] as a working copy on [deck], its edits sent there. With
+     * [from], it takes over that editor's song, undo and saved state first,
+     * without sending them, as they're on the deck already.
+     */
+    private fun workingCopy(deck: Int, name: String, loaded: Song, from: SongEditor? = null): QueuedSong {
+        var lastPushMs = 0L
+        var sends = from == null
+        val q = QueuedSong(deck, name, loaded) { edited, pushNow ->
+            // As the open song: taps push at once, gestures at about 15 Hz.
+            val now = com.rm.acidulous.util.System.nanoTime() / 1_000_000L
+            if (sends && (pushNow || now - lastPushMs >= 66)) {
+                host.sync(edited, deck)
+                lastPushMs = now
+            }
+        }
+        if (from != null) q.editor.adopt(from)
+        sends = true
         return q
     }
 
@@ -797,7 +857,7 @@ class SongQueue(
 
     /** Sends the queued song again, for an engine that was restarted. */
     fun resync() {
-        finishOutgoing()
+        outgoingDone()
         host.crossfader(engineCrossfader)
         for (d in 0..1) host.songFader(d, faders[d].volume, faders[d].mute)
         applyPerform()
@@ -862,7 +922,7 @@ class SongQueue(
         armed = null
         queued?.jump = null
         if (outgoing == null) return
-        finishOutgoing()
+        outgoingDone()
         host.lead(playingDeck)
     }
 
@@ -920,6 +980,7 @@ class SongQueue(
         } else {
             deck = playingDeck
             complete()
+            focusQueued = false
             val o = outgoing ?: return
             outgoing = Outgoing(o.deck, o.song, o.dirty, o.follower, dropped = true)
         }
@@ -953,15 +1014,16 @@ class SongQueue(
      * done. Call often, about ten times a second. In [clipMode] no change is
      * armed: the songs are mixed by hand. [playingScene] is the open song's
      * scene the engine plays now, which a jump ends with and counts its gap
-     * or overlap in, -1 if not known.
+     * or overlap in, -1 if not known. [running] is whether the set plays,
+     * for a kept old song's bars.
      */
-    fun poll(playing: Song, clipMode: Boolean = false, playingScene: Int = -1) {
+    fun poll(playing: Song, clipMode: Boolean = false, playingScene: Int = -1, running: Boolean = true) {
         outgoing?.let {
             if (it.dropped && !it.stopped && !host.clipsSounding(it.deck)) {
                 host.stop(it.deck)
                 it.stopped = true
             } else if (host.quiet(it.deck)) {
-                finishOutgoing()
+                outgoingDone()
             }
         }
         val q = queued
@@ -984,7 +1046,9 @@ class SongQueue(
             }
             return
         }
-        if (clipMode) {
+        if (q.parked) countKept(q, playing, running && !sounding)
+        if (queued !== q) return
+        if (clipMode || (q.parked && q.jump == null)) {
             if (armed != null) {
                 host.follow(q.deck, -1, 0, 0)
                 armed = null
@@ -1022,6 +1086,10 @@ class SongQueue(
         val old = main?.song ?: q.song
         val oldDirty = main?.dirty == true
         val oldDeck = playingDeck
+        val oldFocused = !focusQueued
+        // The old song's editor, kept with its undo in case the old song stays loaded.
+        val keep = main?.let { workingCopy(oldDeck, old.name, old, it) }
+        keep?.transpose = openTranspose
         queued = null
         armed = null
         q.jump = null
@@ -1039,8 +1107,56 @@ class SongQueue(
             q.setEntry?.takeIf { s.list.indexOf(it) >= 0 }?.let { s.current = it }
             setWantsNext = true
         }
-        outgoing = Outgoing(oldDeck, old, oldDirty, q.deck)
+        outgoing = Outgoing(oldDeck, old, oldDirty, q.deck, keep = keep)
+        // Focus on the old song stays while it plays out, as a touch on its block would leave it.
+        if (focusAfterChange != FocusAfterChange.Start && oldFocused) focusQueued = true
         applyPerform()
+    }
+
+    /**
+     * The song that played out is quiet: kept loaded as [keepOldBars] says,
+     * else unloaded. A song waiting for its deck, or a dropped one, unloads it.
+     */
+    private fun outgoingDone() {
+        val o = outgoing ?: return
+        val k = o.keep
+        if (keepOldBars == 0 || o.dropped || k == null || queued != null || waiting != null) {
+            finishOutgoing()
+            return
+        }
+        outgoing = null
+        host.follow(o.follower, -1, 0, 0)
+        host.follow(o.deck, -1, 0, 0)
+        armed = null
+        k.parked = true
+        queued = k
+        if (focusAfterChange == FocusAfterChange.OldStops) focusQueued = false
+        keptBars = if (keepOldBars > 0) 0f else -1f
+        keptMark = clockMs()
+        openToTop()
+        applyPerform()
+    }
+
+    /**
+     * A kept old song's bars go by at [playing]'s tempo while the set
+     * runs ([counting]); after [keepOldBars] it unloads. Launching its
+     * clips or tapping one of its scenes stops the count for good.
+     */
+    private fun countKept(q: QueuedSong, playing: Song, counting: Boolean) {
+        val now = clockMs()
+        val ms = now - keptMark
+        keptMark = now
+        if (keptBars < 0f) return
+        if (q.jump != null || queuedSounding) {
+            keptBars = -1f
+            return
+        }
+        if (!counting) return
+        keptBars += ms * playing.tempo.coerceAtLeast(1f) / 60_000f * PPQN / playing.signature.ticksPerBar
+        if (keptBars >= keepOldBars) {
+            keptBars = -1f
+            unload()
+        }
     }
 
     /**
@@ -1059,6 +1175,7 @@ class SongQueue(
         host.clear(o.deck)
         deckEmptied(o.deck)
         applyPerform()
+        openToTop()
         val toOther = crossfaderToOther
         if (toOther != 0.5f && toOther <= 0.5f + CENTRE_NEAR) moveCrossfaderAlone(0.5f)
         if (o.dirty) asking += o.song
