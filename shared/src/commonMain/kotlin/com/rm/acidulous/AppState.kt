@@ -83,6 +83,9 @@ object AppState {
      */
     val secondScreenPresent: MutableState<Boolean> = mutableStateOf(false)
 
+    /** The transport is running, for screens that show things only while it does. */
+    val transportPlaying: MutableState<Boolean> = mutableStateOf(false)
+
     /** The companion is up and showing right now, so the main screen can hand things to it. */
     val secondScreenShown: MutableState<Boolean> = mutableStateOf(false)
 
@@ -144,6 +147,7 @@ object EngineDecks : com.rm.acidulous.model.DeckHost {
     override fun transpose(deck: Int, semitones: Int) = EngineSync.setDeckTranspose(app(deck), semitones)
     override fun loaded(song: Song, deck: Int) = EngineSync.pushUnnamedDefaults(song, app(deck))
     override fun clear(deck: Int) = EngineSync.clearDeck(app(deck))
+    override fun queuing() = com.rm.acidulous.engine.NativeEngine.setLoopLast(false)
     override fun follow(deck: Int, leader: Int, offsetTicks: Long, glideTicks: Long, jumpScene: Int) =
         com.rm.acidulous.engine.NativeEngine.setFollow(deck, leader, offsetTicks, glideTicks, jumpScene)
     override fun followState(deck: Int): Int = com.rm.acidulous.engine.NativeEngine.followState(deck)

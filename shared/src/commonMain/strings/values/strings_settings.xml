@@ -34,6 +34,46 @@
         <item>side by side</item>
         <item>stacked</item>
     </string-array>
+    <string name="settings_two_songs_layout">layout</string>
+    <string name="settings_keep_old">unload the old song</string>
+    <!-- In the order of UiPrefs.KEEP_OLD_CHOICES: at its end, by hand, then so many bars after its end. -->
+    <string-array name="settings_keep_old_choices">
+        <item>when it ends</item>
+        <item>by hand</item>
+        <item>4 bars later</item>
+        <item>8 bars later</item>
+        <item>16 bars later</item>
+        <item>32 bars later</item>
+    </string-array>
+    <string name="settings_open_on_top">playing song in place A</string>
+    <string name="settings_focus_after">focus to the new song</string>
+    <!-- In the order of FocusAfterChange. -->
+    <string-array name="settings_focus_after_choices">
+        <item>when it starts</item>
+        <item>when the old one stops</item>
+        <item>when I touch it</item>
+    </string-array>
+    <string name="settings_run_out">last song\'s end</string>
+    <!-- In the order of RunOut. -->
+    <string-array name="settings_run_out_choices">
+        <item>as its repeat</item>
+        <item>stop</item>
+        <item>loop last scene</item>
+        <item>hold in clip mode</item>
+    </string-array>
+    <string name="settings_crossfader">crossfader</string>
+    <string name="settings_crossfader_on">shown on</string>
+    <!-- In the order of CrossfaderOn. -->
+    <string-array name="settings_crossfader_on_choices">
+        <item>main screen</item>
+        <item>second screen</item>
+        <item>both</item>
+    </string-array>
+    <string name="settings_crossfader_auto_hide">auto-hide</string>
+    <string-array name="settings_on_off_choices">
+        <item>on</item>
+        <item>off</item>
+    </string-array>
     <string name="settings_size_second">second screen size</string>
     <string name="settings_size">size</string>
     <!-- The desktop build's output choice; the phone has none. -->

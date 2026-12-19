@@ -1606,6 +1606,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     seq::Transport &transport = song.transport;
     const bool loopSongBefore = transport.loopSong();
     const bool loopSceneBefore = transport.loopScene();
+    const bool loopLastBefore = transport.loopLast();
     // This drives the scheduler through one scene by hand, so clip mode is
     // turned off and restored afterwards.
     const bool launcherBefore = transport.launcherMode();
@@ -1613,6 +1614,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     const float clickBefore = song.master.params().normalized(song.master.params().indexOf("clickon"));
     transport.setLoopSong(false);
     transport.setLoopScene(false);
+    transport.setLoopLast(false);
     transport.requestStop();
     float silent[kBlockFrames * 2];
     sEngine.renderBlock(nullptr, silent); // apply the stop
@@ -1719,6 +1721,7 @@ bool EngineHost::renderTargets(const std::vector<RenderTarget> &targets, float t
     // Restore everything as it was.
     transport.setLoopSong(loopSongBefore);
     transport.setLoopScene(loopSceneBefore);
+    transport.setLoopLast(loopLastBefore);
     transport.setLauncher(launcherBefore);
     click.value = clickBefore;
     paramBacklog().send(click);
@@ -1779,6 +1782,7 @@ void EngineHost::transportRewind(int deck) { deckTransport(deck).requestRewind()
 bool EngineHost::isPlaying(int deck) const { return deckTransport(deck).isPlayingForUi(); }
 void EngineHost::setLoopScene(bool on, int deck) { deckTransport(deck).setLoopScene(on); }
 void EngineHost::setLoopSong(bool on, int deck) { deckTransport(deck).setLoopSong(on); }
+void EngineHost::setLoopLast(bool on, int deck) { deckTransport(deck).setLoopLast(on); }
 void EngineHost::setRecordArmed(bool on) { sEngine.transport.setRecordArmed(on); }
 void EngineHost::setStopAtEnd(bool on, int deck) { deckTransport(deck).setStopAtEnd(on); }
 bool EngineHost::isStopAtEndArmed(int deck) const { return deckTransport(deck).stopAtEndArmed(); }

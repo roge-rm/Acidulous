@@ -132,6 +132,8 @@
     <string name="queue_menu">Queue song…</string>
     <string name="queue_title">Queue song</string>
     <string name="songs_queue">queue</string>
+    <!-- An old song kept loaded after a change. -->
+    <string name="queue_kept">kept: %s</string>
     <string name="queue_next">next: %s</string>
     <!-- The same on a phone's header, where there's less room. -->
     <string name="queue_next_short">→ %s</string>

@@ -658,6 +658,9 @@ private fun raw_nativeDeckPosition(env: Int, deck: Int): Long =
 private fun raw_nativeDeckSetLoopSong(env: Int, deck: Int, on: Int): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLoopSong(env, 0, deck, on)")
 
+private fun raw_nativeDeckSetLoopLast(env: Int, deck: Int, on: Int): Unit =
+    js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLoopLast(env, 0, deck, on)")
+
 private fun raw_nativeDeckSetLoopScene(env: Int, deck: Int, on: Int): Unit =
     js("globalThis.acid._Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLoopScene(env, 0, deck, on)")
 
@@ -2337,6 +2340,11 @@ internal actual object EngineNative {
 
     actual fun nativeDeckSetLoopSong(deck: Int, on: Boolean) {
         raw_nativeDeckSetLoopSong(Jni.env, deck, if (on) 1 else 0)
+        Jni.release()
+    }
+
+    actual fun nativeDeckSetLoopLast(deck: Int, on: Boolean) {
+        raw_nativeDeckSetLoopLast(Jni.env, deck, if (on) 1 else 0)
         Jni.release()
     }
 

@@ -105,8 +105,9 @@ Mettez un morceau en suivant avec **Morceau suivant…** dans **fichier**, ou
 **+ suivant** après la dernière scène, et la grille le montre avec un
 séparateur entre les deux morceaux, en arrangeur comme en lanceur. Écran en
 hauteur, les deux morceaux sont l’un au-dessus de l’autre et chacun défile
-seul; en largeur, ils sont côte à côte. **deux morceaux** dans les réglages
-choisit une seule façon.
+seul; en largeur, ils sont côte à côte. **disposition** sous **deux morceaux** dans les
+réglages choisit une seule façon, et la même carte règle ce que devient
+l’ancien morceau après un changement.
 
 Comme les platines d’une table de mixage DJ, il y a deux places, A (en haut ou
 à gauche) et B (en bas ou à droite), et un morceau garde sa place jusqu’à ce
@@ -145,7 +146,7 @@ directement à la place libérée.
 - Pour figer ou exporter un morceau, l’autre doit être arrêté.
 - Quand les deux jouent, le vumètre principal montre la sortie des deux, après
   le crossfader.
-- Le crossfader au-dessus de la barre du bas mélange les deux, A à gauche et
+- Le crossfader, dans la ligne d’état du bas, mélange les deux, A à gauche et
   B à droite, chaque bout portant le nom du morceau à cette place. Un
   enchaînement ne le bouge pas. Glissez sa poignée, et touchez-la deux fois pour la
   centrer. Au milieu, les deux sont à plein niveau. Il est aussi dans le

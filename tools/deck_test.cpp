@@ -1475,6 +1475,57 @@ bool inputTuningFollowsOpen() {
 }
 
 #ifndef DECK_TEST_NO_MAIN
+/**
+ * A song on [deck] with the last scene set to loop at its end and loop song
+ * off. [what]: 0 the flag off, 1 on, 2 on with scene 0 queued in the last
+ * scene, 3 on with a stop at the end there, 4 on with the other deck's song
+ * queued to follow.
+ */
+struct LoopLast {
+    int64_t end = -1;
+    bool backToFirst = false;
+    int32_t scene = -1;
+    bool otherPlays = false;
+};
+
+LoopLast loopLast(int32_t deck, int32_t what) {
+    auto engine = std::make_unique<Engine>();
+    Engine &e = *engine;
+    e.wakeFloorUs = 0;
+    std::vector<std::shared_ptr<const Clip>> keep;
+    mountSong(e, 0); e.landMounts(); mountSnapshot(e, 0, keep);
+    mountSong(e, 1); e.landMounts(); mountSnapshot(e, 1, keep);
+    e.landMounts();
+    float scratch[kBlockFrames * 2];
+    e.panicFlag.store(true, std::memory_order_release);
+    e.renderBlock(nullptr, scratch);
+    const int32_t other = 1 - deck;
+    Transport &t = e.decks[deck].transport;
+    SceneScheduler &s = e.decks[deck].scheduler;
+    t.setLoopSong(false);
+    t.setLoopLast(what != 0);
+    t.requestPlay(0);
+    if (what == 4) e.setFollow(other, deck, 0, 0);
+    LoopLast r;
+    bool inLast = false;
+    for (int32_t b = 0; b < 20000 && e.clock.blockStart() < 12 * kBar; ++b) {
+        const bool was = e.deckPlaying(deck);
+        e.renderBlock(nullptr, scratch);
+        if (was && !e.deckPlaying(deck) && r.end < 0) r.end = e.clock.blockEnd();
+        if (!e.deckPlaying(deck)) continue;
+        if (!inLast && s.currentScene() == 1) {
+            inLast = true;
+            if (what == 2) t.queueScene(0);
+            if (what == 3) t.setStopAtEnd(true);
+        }
+        if (inLast && s.currentScene() == 0) r.backToFirst = true;
+    }
+    r.scene = e.deckPlaying(deck) ? s.currentScene() : -1;
+    r.otherPlays = e.deckPlaying(other);
+    unmountAll(e);
+    return r;
+}
+
 int main(int argc, char **argv) {
     _mm_setcsr(_mm_getcsr() | 0x8040);
     const float seconds = argc > 1 ? static_cast<float>(std::atof(argv[1])) : 6.0f;
@@ -1821,6 +1872,19 @@ int main(int argc, char **argv) {
               "an open deck 1 with no machine still sounds its click, as deck 0 does");
     }
     check(inputTuningFollowsOpen(), "the input chain plays in the open song's tuning");
+
+    for (int32_t d = 0; d < 2; ++d) {
+        const LoopLast off = loopLast(d, 0), on = loopLast(d, 1), queued = loopLast(d, 2), stop = loopLast(d, 3),
+                       song = loopLast(d, 4);
+        std::printf("  loop last scene on deck %d: off ends at %lld, on in scene %d, queued %s, stop ends at %lld\n", d,
+                    static_cast<long long>(off.end), on.scene, queued.backToFirst ? "plays scene 0" : "doesn't",
+                    static_cast<long long>(stop.end));
+        check(off.end >= 0 && off.end < 6 * kBar, "with loop last scene off the song ends");
+        check(on.end < 0 && on.scene == 1 && !on.backToFirst, "with it on the last scene plays on");
+        check(queued.end < 0 && queued.backToFirst, "a scene queued in the last scene still plays");
+        check(stop.end >= 0 && stop.end < 6 * kBar, "a stop at the end still stops");
+        check(song.end >= 0 && song.end < 6 * kBar && song.otherPlays, "a song queued to follow still takes over");
+    }
 
     std::printf("%s\n", failures == 0 ? "PASS deck" : "FAIL deck");
     return failures == 0 ? 0 : 1;

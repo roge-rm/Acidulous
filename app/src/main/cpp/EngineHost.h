@@ -322,6 +322,8 @@ class EngineHost {
     bool isPlaying(int deck = 0) const;
     void setLoopScene(bool on, int deck = 0);
     void setLoopSong(bool on, int deck = 0);
+    /** The last scene plays again at the song's end, see Transport::setLoopLast. */
+    void setLoopLast(bool on, int deck = 0);
     void setRecordArmed(bool on);
     void setStopAtEnd(bool on, int deck = 0);
     bool isStopAtEndArmed(int deck = 0) const;

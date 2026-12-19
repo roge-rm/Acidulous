@@ -61,7 +61,8 @@ import org.jetbrains.compose.resources.StringResource
  * edit.
  */
 object EngineSync {
-
+    /** The open song's end goes by Settings > two songs, not its repeat button: it doesn't loop back to its start. */
+    var endsOverride = false
 
     /**
      * What the engine has been sent, so only changes are sent again. The live
@@ -1239,7 +1240,7 @@ object EngineSync {
         if (deck == 0) {
             NativeEngine.tempo = song.tempo
             NativeEngine.setSwingUnit(song.swingUnit)
-            NativeEngine.setLoopSong(song.loopSong)
+            NativeEngine.setLoopSong(song.loopSong && !endsOverride)
         } else {
             NativeEngine.deckSetTempo(deck, song.tempo)
             NativeEngine.deckSetSwingUnit(deck, song.swingUnit)

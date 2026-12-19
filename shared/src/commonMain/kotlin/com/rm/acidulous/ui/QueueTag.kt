@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
@@ -36,6 +38,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +93,7 @@ internal fun QueueTag(queue: SongQueue, onChange: () -> Unit) {
             waiting != null -> stringResource(nextRes, short(waiting, most)) + " …"
             afterSounding != null -> stringResource(nextRes, short(afterSounding.song, most))
             q != null && queue.queuedSounding -> null
+            q != null && q.parked -> stringResource(Res.string.queue_kept, short(q.name, most))
             q != null -> stringResource(nextRes, short(q.name, most))
             else -> null
         }
@@ -195,19 +199,47 @@ internal fun changeSummary(s: ChangeSettings, transpose: Int): String {
     return parts.joinToString(", ")
 }
 
-/**
- * True where the song screen's crossfader row is showing, so the mixer and
- * live page under the grid leave theirs out instead of showing two.
- */
 /** The width of a short settings window, like how a song comes in or a set's name. */
 internal val SHORT_WINDOW_W = 560.dp
 
+/**
+ * True where the song screen shows a crossfader, in its status line or its own row, so the mixer
+ * and live page under the grid leave theirs out instead of showing two.
+ */
 internal val LocalCrossfaderRow = androidx.compose.runtime.compositionLocalOf { false }
 
 /**
- * The set's crossfader, a slim row above the bottom bar while two songs are
- * loaded: slot 0's song (A) on the left, slot 1's (B) on the right, as
- * the grid places them. Taller on a tablet, where it's played with a finger.
+ * Whether the crossfader is wanted now: [SongQueue.showsCrossfader], and with auto-hide on, only
+ * while it's in use. Moved by a controller it stays [SongQueue.RECENT_MS] after.
+ */
+@Composable
+internal fun crossfaderWanted(queue: SongQueue): Boolean {
+    if (!queue.showsCrossfader) return false
+    if (!UiPrefs.crossfaderAutoHide) return true
+    val moved = queue.controllerMoved
+    var recent by remember(moved) { mutableStateOf(moved != null) }
+    LaunchedEffect(moved) {
+        if (moved == null) return@LaunchedEffect
+        val left = SongQueue.RECENT_MS - moved.elapsedNow().inWholeMilliseconds
+        if (left > 0) kotlinx.coroutines.delay(left)
+        recent = false
+    }
+    return queue.autoShows(com.rm.acidulous.AppState.transportPlaying.value, recent)
+}
+
+/** The crossfader is kept for the main screen: no second screen is open, or it's set to show here. */
+@Composable
+internal fun crossfaderOnMain(): Boolean =
+    !(com.rm.acidulous.AppState.secondScreenShown.value && UiPrefs.secondScreen) || UiPrefs.crossfaderOn != CrossfaderOn.Second
+
+/** The least width the crossfader gets in the status line, and the window width below which the row is used. */
+internal val STATUS_CROSSFADER_W = 160.dp
+internal val STATUS_CROSSFADER_WINDOW_W = 450.dp
+
+/**
+ * The set's crossfader as its own slim row above the bottom bar, for a window too narrow for
+ * [StatusLine]: slot 0's song (A) on the left, slot 1's (B) on the right, as the grid places them.
+ * Taller on a tablet, where it's played with a finger.
  */
 @Composable
 internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
@@ -222,10 +254,28 @@ internal fun CrossfaderRow(queue: SongQueue, playingName: String) {
  * takes most of the width and the names share the rest.
  */
 @Composable
-internal fun CrossfaderLine(queue: SongQueue, playingName: String, modifier: Modifier) {
+internal fun CrossfaderLine(queue: SongQueue, playingName: String, modifier: Modifier, compact: Boolean = false) {
     if (!queue.showsCrossfader) return
     val a = queue.nameIn(0, playingName) ?: ""
     val b = queue.nameIn(1, playingName) ?: ""
+    if (compact) {
+        // In the status line: the names take what they need up to a fifth of the width, the bar the rest.
+        BoxWithConstraints(modifier) {
+            val nameMax = (maxWidth * 0.2f).coerceIn(28.dp, 120.dp)
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    short(a), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = nameMax),
+                )
+                CrossfaderBar(queue, Modifier.weight(1f).fillMaxHeight())
+                Text(
+                    short(b), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = nameMax),
+                )
+            }
+        }
+        return
+    }
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             short(a), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
@@ -236,6 +286,52 @@ internal fun CrossfaderLine(queue: SongQueue, playingName: String, modifier: Mod
             short(b), color = Acid.colors.textDim, fontSize = AcidText.label, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
+    }
+}
+
+/**
+ * The status line: [left] at the start, [right] at the end and, if there is one, [middle] between
+ * them. The middle gets at least [STATUS_CROSSFADER_W] and grows with the free width, the left
+ * gives way first. With [reserve] the line keeps its height without a middle. The line is as tall as its text, except that the middle may add [middleExtra].
+ */
+@Composable
+internal fun StatusLine(
+    modifier: Modifier = Modifier,
+    middle: (@Composable () -> Unit)? = null,
+    middleExtra: androidx.compose.ui.unit.Dp = 4.dp,
+    reserve: Boolean = false,
+    left: @Composable () -> Unit,
+    right: @Composable () -> Unit,
+) {
+    androidx.compose.ui.layout.Layout(
+        content = {
+            Box { left() }
+            if (middle != null) Box { middle() }
+            Box { right() }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val w = constraints.maxWidth
+        val gap = 12.dp.roundToPx()
+        val minMid = STATUS_CROSSFADER_W.roundToPx()
+        val extra = middleExtra.roundToPx()
+        val right = measurables.last().measure(androidx.compose.ui.unit.Constraints(maxWidth = w))
+        val avail = (w - right.width).coerceAtLeast(0)
+        val hasMid = middle != null
+        val leftNat = measurables[0].maxIntrinsicWidth(Int.MAX_VALUE)
+        val leftW = if (hasMid) minOf(leftNat, (avail - gap - minMid).coerceAtLeast(0)) else minOf(leftNat, avail)
+        val left = measurables[0].measure(androidx.compose.ui.unit.Constraints(maxWidth = leftW))
+        val textH = maxOf(left.height, right.height)
+        val midW = if (hasMid) (avail - leftW - gap).coerceAtLeast(0) else 0
+        val mid = if (hasMid) measurables[1].measure(
+            androidx.compose.ui.unit.Constraints(minWidth = midW, maxWidth = midW, minHeight = textH + extra, maxHeight = textH + extra),
+        ) else null
+        val h = maxOf(textH, mid?.height ?: 0, if (reserve) textH + extra else 0)
+        layout(w, h) {
+            left.place(0, (h - left.height) / 2)
+            mid?.place(leftW + gap, (h - mid.height) / 2)
+            right.place(w - right.width, (h - right.height) / 2)
+        }
     }
 }
 

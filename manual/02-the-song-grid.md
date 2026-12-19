@@ -99,7 +99,8 @@ Queue a song with **Queue song…** in **file**, or **+ queue** past the last
 scene, and the grid shows it with a divider between the two songs, as an
 arranger and as a launcher. With the screen upright the two songs are one
 above the other and each scrolls on its own; sideways they're side by side.
-**two songs** in Settings picks one way for good.
+**layout** under **two songs** in Settings picks one way for good,
+and the same card sets what happens to the old song after a change.
 
 Like the decks on a DJ mixer, there are two places, A (top or left) and B
 (bottom or right), and a song stays in its place until it unloads. When one
@@ -135,7 +136,7 @@ the right of it. In a set the next song loads straight into the freed place.
 - Freezing or exporting one song needs the other one stopped.
 - While both play, the master meter shows the set's output, after the
   crossfader.
-- The crossfader above the bottom bar mixes the two, A at its left end and B
+- The crossfader, in the status line at the bottom, mixes the two, A at its left end and B
   at its right, each end named for the song in that place. A change doesn't
   move it. Drag its handle, and double tap the handle to centre it. In the
   middle both are at full level. It's also on the mixer, with a fader per

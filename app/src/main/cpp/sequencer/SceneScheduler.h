@@ -480,6 +480,9 @@ class SceneScheduler {
                     if (!transport->loopScene()) {
                         int32_t next = sceneIdx + 1;
                         if (next >= static_cast<int32_t>(snap->scenes.size())) {
+                            if (transport->loopLast() && !endForFollow) {
+                                continue; // the last scene plays again
+                            }
                             if (!transport->loopSong() || endForFollow) {
                                 sceneIdx = 0; // next Play starts from the top
                                 lastTickInIteration = 0;

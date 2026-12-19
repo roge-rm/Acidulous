@@ -623,6 +623,7 @@ internal actual object EngineNative {
     actual external fun nativeDeckIsPlaying(deck: Int): Boolean
     actual external fun nativeDeckPosition(deck: Int): Long
     actual external fun nativeDeckSetLoopSong(deck: Int, on: Boolean)
+    actual external fun nativeDeckSetLoopLast(deck: Int, on: Boolean)
     actual external fun nativeDeckSetLoopScene(deck: Int, on: Boolean)
     actual external fun nativeDeckSetStopAtEnd(deck: Int, on: Boolean)
     actual external fun nativeDeckQueueScene(deck: Int, idx: Int)

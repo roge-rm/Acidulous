@@ -11,7 +11,6 @@
   la France met une espace fine avant ; ! et ?). Pas dans un navigateur, qui
   utilise la sienne.
 - **taille** - agrandit tout, en quatre crans.
-- **deux morceaux** - avec un deuxième morceau en suivant : auto, côte à côte ou empilés. Auto les empile écran en hauteur.
 - **taille du second écran** - la même chose pour le second écran. Seulement là quand l’appareil a un second écran.
 <!-- desktop: - **échelle d’écran** - la taille à laquelle toute la fenêtre est dessinée. **système** prend le réglage de l’ordinateur. -->
 - **rester allumé** - activé, l’écran reste allumé pendant la lecture.
@@ -22,6 +21,8 @@
   votre adresse internet, comme pour n’importe quelle page web. Absent quand
   F-Droid a installé l’appli, puisque F-Droid vous
   prévient lui-même, et dans le navigateur.
+- **crossfader** - **affiché sur** choisit où va le crossfader quand un second écran est ouvert : la ligne d’état de l’écran principal, une bande au bas de chaque page du second écran, ou les deux. Seulement là quand un second écran est ouvert; sans second écran, il est dans la ligne d’état. **masquage auto** activé ne l’affiche que pendant que deux morceaux jouent, qu’un changement est en attente ou en cours, que le seul morceau restant est baissé, ou 3 secondes après qu’un contrôleur le bouge. Désactivé par défaut.
+- **deux morceaux** - **disposition** est la façon dont un deuxième morceau se place à côté du morceau ouvert : auto, côte à côte ou empilés. Auto les empile écran en hauteur. **décharger l’ancien morceau** est le moment où l’ancien morceau part après un changement : à sa fin, à la main depuis le menu du séparateur, ou 4 à 32 mesures après sa fin. Gardé, il est muet avec ses clips arrêtés et ne revient que par une scène touchée ou un clip lancé, jamais à la fin du morceau ouvert, et un morceau mis en suivant prend sa place. **morceau joué en place A** activé met le morceau qui joue en place A dès que l’ancien ne sonne plus, avec le crossfader retourné pour que rien ne change à l’oreille. **focus au nouveau morceau** est le moment où l’annulation, les touches et les fenêtres passent au nouveau morceau : à son début, quand l’ancien s’arrête, ou quand vous le touchez. Pendant que l’ancien morceau finit, il n’a rien à modifier, donc seule sa ligne sur le séparateur reste allumée. **fin du dernier morceau** est ce que fait le morceau ouvert à sa fin sans rien en suivant, dans une liste ou après un changement : selon son bouton de répétition, arrêt, boucler sa dernière scène, ou passer au lanceur au début de sa dernière scène, pour que les clips de cette scène continuent. Une scène bouclée à la main reste bouclée. Le premier choix de chacun est celui par défaut.
 - **clavier** - **touches…** ouvre la liste des raccourcis, où vous pouvez les
   changer et choisir comment les lettres jouent des notes. Voir [Un clavier](11-keyboard.md).
 

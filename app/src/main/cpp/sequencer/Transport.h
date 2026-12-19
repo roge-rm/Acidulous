@@ -91,6 +91,12 @@ class Transport {
     bool startsOnNote() const { return recordOnNote.load(std::memory_order_relaxed); }
     bool recordsOnce() const { return recordOnce.load(std::memory_order_relaxed); }
     void setLoopSong(bool on) { loopSongFlag.store(on, std::memory_order_relaxed); }
+    /**
+     * The song's last scene plays again at its end instead of the song ending.
+     * A queued scene, a stop at the end, a scene loop and another deck taking
+     * over all come first.
+     */
+    void setLoopLast(bool on) { loopLastFlag.store(on, std::memory_order_relaxed); }
 
     // --- Clip mode ------------------------------------------------------------
     // Same idea as queueScene: the UI stores, the audio thread exchanges at a
@@ -265,6 +271,7 @@ class Transport {
     int64_t countInRemaining() const { return countInLeft.load(std::memory_order_relaxed); }
     bool loopScene() const { return loopSceneFlag.load(std::memory_order_relaxed); }
     bool loopSong() const { return loopSongFlag.load(std::memory_order_relaxed); }
+    bool loopLast() const { return loopLastFlag.load(std::memory_order_relaxed); }
 
     // The song ran out and loopSong is off.
     void stopFromAudioThread() {
@@ -318,6 +325,7 @@ class Transport {
     std::atomic<int32_t> startScene{kCurrentScene};
     std::atomic<bool> loopSceneFlag{false};
     std::atomic<bool> loopSongFlag{true};
+    std::atomic<bool> loopLastFlag{false};
     std::atomic<bool> stopAtEndFlag{false};
     std::atomic<bool> rewindFlag{false};
     std::atomic<int32_t> queuedScene{-1};

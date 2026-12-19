@@ -254,7 +254,7 @@ fun MainScreen(
     // mode alike. The block touched last has the focus: undo, save, rename
     // and the settings windows act on its song.
     val other = queue.otherSong
-    val otherEditor = queue.queued?.editor
+    val otherEditor = queue.otherCopy?.editor
     val focusOther = other != null && otherEditor != null && queue.focusQueued
     // The place a song just left, shown as a band to queue the next song
     // into for a few bars, or until one is, then closed. Set as the
@@ -279,30 +279,30 @@ fun MainScreen(
         if (bottomB) return@LaunchedEffect
         val d = bottomDialog ?: return@LaunchedEffect
         bottomDialog = null
-        val gone = (d as? Dialog.OfSong)?.other == true && queue.queued == null
+        val gone = (d as? Dialog.OfSong)?.other == true && queue.otherCopy == null
         if (!gone && dialog == null) dialog = d
     }
     // A window on song B, top or bottom, closes when the song goes or another takes its place,
-    // so it doesn't open on the next one queued. One opened on a song playing out closes at once.
-    val queuedNow = queue.queued
+    // so it doesn't open on the next one queued. One opened on a dropped song playing out closes at once.
+    val queuedNow = queue.otherCopy
     fun closeOtherWindows() {
         if ((bottomDialog as? Dialog.OfSong)?.other == true) bottomDialog = null
         if ((dialog as? Dialog.OfSong)?.other == true) dialog = null
     }
     LaunchedEffect(queuedNow) { closeOtherWindows() }
-    LaunchedEffect(dialog, bottomDialog) { if (queue.queued == null) closeOtherWindows() }
+    LaunchedEffect(dialog, bottomDialog) { if (queue.otherCopy == null) closeOtherWindows() }
     val fEditor = if (focusOther) otherEditor!! else editor
     val fSong = if (focusOther) other!! else song
     // The header, readout, save, rename and undo up top: the focused song's, or with deck B
-    // on the bottom always place A's, whichever song was touched last. A song playing out in
-    // place A has nothing to save, rename or undo, so those are off.
+    // on the bottom always place A's, whichever song was touched last. A dropped song playing
+    // out in place A has nothing to save, rename or undo, so those are off.
     val aIsOther = bottomB && other != null && queue.slotOf(queue.playingDeck) != 0
     val hOther = if (bottomB && other != null) aIsOther && otherEditor != null else focusOther
     val hEditor = if (hOther) otherEditor!! else editor
     val hSong = if (aIsOther) other!! else if (bottomB) song else fSong
     val hEditable = !aIsOther || otherEditor != null
     // Place B's editor with deck B on the bottom, for the undo on its band there. Null
-    // when it's a song playing out, which has nothing to undo.
+    // when it's a dropped song playing out, which has nothing to undo.
     val bEditor = if (!bottomB || other == null) null else if (aIsOther) editor else otherEditor
     // The undo keys act on the song of the screen touched last.
     val kEditor = if (bEditor != null && KeyHub.onSecond) bEditor else if (hEditable) hEditor else null
@@ -364,6 +364,15 @@ fun MainScreen(
     // readout stays at the bottom either way, there's no room for it up there.
     val shape = screenShape()
     val landscape = shape == ScreenShape.Wide
+    // The crossfader goes in the status line when the window is wide enough for it, else in its
+    // own row. With a second screen open it can be there instead (Settings > display).
+    val windowW = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
+    val xfHere = queue.showsCrossfader && crossfaderOnMain()
+    val showsXf = xfHere && crossfaderWanted(queue)
+    val xfWide = windowW >= STATUS_CROSSFADER_WINDOW_W
+    val xfInStatus = showsXf && xfWide
+    // Auto-hide keeps the status line's height while the crossfader is away.
+    val xfReserve = xfHere && xfWide && !showsXf
     // The scene, the repeat and each track's launch without its tick change
     // rarely, so the screen recomposes only when they do. The ticks change
     // every poll and are read where they're shown: the readout, the scene
@@ -380,7 +389,7 @@ fun MainScreen(
     val dialogHost: @Composable (Dialog?, (Dialog?) -> Unit) -> Unit = { cur, put ->
         // A window opened from the other song's block acts on it, and closes if it's gone.
         val onOther = (cur as? Dialog.OfSong)?.other == true
-        val otherQueued = queue.queued
+        val otherQueued = queue.otherCopy
         val dEd = if (onOther && otherQueued != null) otherQueued.editor else editor
         val dSong = if (onOther && otherQueued != null) otherQueued.observed else song
         val dDeck = (if (onOther) queue.queuedDeck else null) ?: queue.openDeck
@@ -542,7 +551,7 @@ fun MainScreen(
             }
             Dialog.Rename -> TextInputDialog(stringResource(Res.string.main_rename_title), hSong.name, onDismiss = { put(null) }) { name ->
                 put(null)
-                val q = if (hOther) queue.queued else null
+                val q = if (hOther) queue.otherCopy else null
                 if (name != hEditor.song.name) unlessTaken(name) {
                     if (q != null) {
                         val old = q.song.name
@@ -648,28 +657,29 @@ fun MainScreen(
                 }
             }
             val timeLabel = stringResource(Res.string.main_time_switch)
-            val timeText: @Composable RowScope.() -> Unit = {
-                Box(
-                    Modifier.alignByBaseline().padding(start = 12.dp)
-                        .then(if (clipMode) Modifier else Modifier.clickable(onClickLabel = timeLabel) { UiPrefs.nextSongTime() }),
-                ) { BarReadout(time, Acid.colors.textHi) }
-            }
             // Square screens get one line instead of two, since the grid pays
             // for every line here: the position first, then the engine's
             // numbers cut where they run out.
+            val middle: (@Composable () -> Unit)? = if (xfInStatus) {
+                { CrossfaderLine(queue, song.name, Modifier.fillMaxSize(), compact = true) }
+            } else null
+            val rightSide: @Composable () -> Unit = {
+                Box(
+                    Modifier.padding(start = 12.dp)
+                        .then(if (clipMode) Modifier else Modifier.clickable(onClickLabel = timeLabel) { UiPrefs.nextSongTime() }),
+                ) { BarReadout(time, Acid.colors.textHi) }
+            }
             if (shape == ScreenShape.Square) {
-                Row(Modifier.fillMaxWidth()) {
-                    Box(Modifier.weight(1f, fill = false).alignByBaseline()) { BarReadout(where, whereColour) }
-                    Box(Modifier.weight(1f).padding(start = 12.dp).alignByBaseline()) {
-                        if (UiPrefs.showDiagnostics) LiveReadout(diagnostics, Acid.colors.textFaint, size = 10)
+                StatusLine(Modifier.fillMaxWidth(), middle, reserve = xfReserve, left = {
+                    Row {
+                        Box(Modifier.weight(1f, fill = false)) { BarReadout(where, whereColour) }
+                        Box(Modifier.weight(1f).padding(start = 12.dp)) {
+                            if (UiPrefs.showDiagnostics) LiveReadout(diagnostics, Acid.colors.textFaint, size = 10)
+                        }
                     }
-                    timeText()
-                }
+                }, right = rightSide)
             } else {
-                Row(Modifier.fillMaxWidth()) {
-                    Box(Modifier.weight(1f).alignByBaseline()) { BarReadout(where, whereColour) }
-                    timeText()
-                }
+                StatusLine(Modifier.fillMaxWidth(), middle, reserve = xfReserve, left = { BarReadout(where, whereColour) }, right = rightSide)
                 if (UiPrefs.showDiagnostics) LiveReadout(diagnostics, Acid.colors.textFaint, size = 10)
             }
     }
@@ -1195,7 +1205,7 @@ fun MainScreen(
             }
             // One song's track names, scene headers and clips, in [slot]'s
             // place. The open song's acts on the open deck and its editor;
-            // the other's on its own deck, and one playing out can only be
+            // the other's on its own deck, and a dropped one playing out can only be
             // launched. Its windows open with `other` set, so they act on its song.
             val songBlock: @Composable (slot: Int, scenesModifier: Modifier) -> Unit = { slot, scenesModifier ->
             val open = slot == openSlot
@@ -1430,7 +1440,7 @@ fun MainScreen(
                                         onOpenClip(trackIndex, scene.id, com.rm.acidulous.model.SongDeck.OPEN)
                                     } else if (editable) {
                                         queue.focus(true)
-                                        queue.queued?.let { onOpenClip(trackIndex, scene.id, it.id) }
+                                        queue.otherCopy?.let { onOpenClip(trackIndex, scene.id, it.id) }
                                     }
                                 },
                                 onSettings = { bDialog(Dialog.ClipSettings(trackIndex, scene.id, other = !open)) },
@@ -1497,7 +1507,7 @@ fun MainScreen(
                     queued = queue.queued != null, handedOver = queue.handedOver,
                     onHandOver = { bars -> queue.handOver(bars) },
                     onSave = { queue.saveQueued(); note = Note(savedWord, null, 2000L) },
-                    onUnload = { queue.unload() },
+                    onUnload = { if (queue.queued != null) queue.unload() else queue.unloadPlayingOut() },
                     openName = song.name.ifEmpty { untitled },
                     onDrop = { queuedSong -> put(Dialog.Drop(queuedSong, if (queuedSong) pair.name else song.name.ifEmpty { untitled })) },
                     header = undoOf != null, undoOf = undoOf,
@@ -1707,7 +1717,7 @@ fun MainScreen(
         }
         })
 
-        CrossfaderRow(queue, song.name)
+        if (showsXf && !xfInStatus) CrossfaderRow(queue, song.name)
         // In landscape the pills are in the header and this is just the
         // readout, with the bar behind it so it doesn't read as part of the
         // grid.
@@ -2533,7 +2543,7 @@ private fun keyLabel(song: Song): String? = song.key?.let { k ->
 @Composable
 private fun DeckDivider(
     song: Song, dirty: Boolean, height: Dp, focusLeft: Boolean, focusRight: Boolean,
-    /** A queued song rather than one playing out, which can only be listened to. */
+    /** A queued song rather than one playing out. */
     queued: Boolean, handedOver: Boolean,
     onHandOver: (glideBars: Int) -> Unit, onSave: () -> Unit, onUnload: () -> Unit,
     /** The open song's name, for its drop. */
