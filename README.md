@@ -87,6 +87,7 @@ There are 34 effects, including filters, distortion, amps, dynamics, delays, rev
 
 - Songs are made of scenes. Clips in a scene can be different lengths, and scenes can repeat, change tempo or speed up and slow down.
 - The same song as a clip launcher for playing live, where any empty cell is a looper.
+- Live sets: two songs loaded at once, side by side, mixed with a crossfader. Queue the next song at any time and it changes straight, with a gap or overlapping, with the tempo jumping or gliding. Set lists are optional, and a set can be recorded to one WAV.
 - Piano roll and drum grid.
 - Scale, chord and arp that act on notes as you play them in.
 - Swing and tunings per song, with per-track overrides. Just, meantone and others are built in, or bring your own Scala files.
@@ -135,6 +136,8 @@ On a device with a second built-in screen, like the Retroid Pocket Duo, the app 
 The keys and a controller follow the screen you touched last. **L3** or **Ctrl+Tab** moves them without touching. The bottom screen has its own size in Settings, and **second screen** there turns it off.
 
 ### Import and export
+
+Your songs, patches and samples can live in a folder you choose, like a Syncthing folder shared between devices.
 
 Export WAV, AIFF, FLAC, MP3 or AAC, as the whole song, one scene or stems, and MIDI files or a song bundle you can share.
 
