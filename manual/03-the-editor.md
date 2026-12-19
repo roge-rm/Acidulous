@@ -225,7 +225,9 @@ last one left things.
 ## Folding things away
 
 The lanes, the machine panel and the keyboard each fold away with the small
-arrow at their edge, to give the grid more room.
+arrow at their edge, to give the grid more room. Opening **fx** or the mixer
+folds the keyboard, and closing it brings the keyboard back unless you had it
+folded already or changed it yourself.
 
 ## On a square screen
 

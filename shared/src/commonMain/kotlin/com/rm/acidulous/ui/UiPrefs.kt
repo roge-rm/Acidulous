@@ -71,6 +71,9 @@ object UiPrefs {
      */
     var keysFolded by mutableStateOf(false)
 
+    /** The editor's fx or mixer panel folded the keys. Not saved; cleared when the keys are changed by hand. */
+    var keysFoldedByPanel = false
+
     // The two lane folds again, for landscape. Kept separate because folding
     // a lane on a short screen is a different choice from folding it upright.
     // Both start folded, since in landscape the roll needs the height.
@@ -748,7 +751,13 @@ object UiPrefs {
         store?.edit()?.putBoolean(KEY_NOTE_FOLDED, folded)?.apply()
     }
 
+    /** Folds or unfolds the keys without saving it, for the panel's automatic fold. */
+    fun foldKeysTemporarily(folded: Boolean) {
+        keysFolded = folded
+    }
+
     fun foldKeys(folded: Boolean) {
+        keysFoldedByPanel = false
         keysFolded = folded
         store?.edit()?.putBoolean(KEY_KEYS_FOLDED, folded)?.apply()
     }

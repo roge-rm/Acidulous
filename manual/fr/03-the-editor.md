@@ -251,7 +251,9 @@ où le précédent a laissé les choses.
 ## Replier
 
 Les couloirs, le panneau de la machine et le clavier se replient chacun avec
-la petite flèche sur leur bord, pour donner plus de place à la grille.
+la petite flèche sur leur bord, pour donner plus de place à la grille. Ouvrir **fx** ou le mixage replie le
+clavier, et le fermer le ramène, sauf s’il était déjà replié ou si vous l’avez
+changé vous-même.
 
 ## Sur un écran carré
 

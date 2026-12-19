@@ -296,6 +296,28 @@ fun EditScreen(
     val square = shape == ScreenShape.Square
     // What the square editor's lower half is showing.
     var squareKeys by rememberSaveable { mutableStateOf(true) }
+    // The fx or mixer panel folds the keys while it's up, and unfolds them when it goes, unless
+    // they were folded already or were changed by hand meanwhile. The square screen shows one or
+    // the other, and keys on the second screen aren't ours to fold.
+    val keysTakenAway = AppState.secondScreenShown.value && UiPrefs.secondScreen && UiPrefs.secondPageTrack == 0
+    val panelOverKeys = panel != 0 && !square && kind != MachineKind.Audio && !keysTakenAway
+    androidx.compose.runtime.LaunchedEffect(panelOverKeys) {
+        if (panelOverKeys) {
+            if (!UiPrefs.keysFolded) { UiPrefs.foldKeysTemporarily(true); UiPrefs.keysFoldedByPanel = true }
+        } else if (UiPrefs.keysFoldedByPanel) {
+            UiPrefs.keysFoldedByPanel = false
+            UiPrefs.foldKeysTemporarily(false)
+        }
+    }
+    // Unfolded by hand while the panel is up: their choice stays.
+    androidx.compose.runtime.LaunchedEffect(UiPrefs.keysFolded) {
+        if (!UiPrefs.keysFolded) UiPrefs.keysFoldedByPanel = false
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            if (UiPrefs.keysFoldedByPanel) { UiPrefs.keysFoldedByPanel = false; UiPrefs.foldKeysTemporarily(false) }
+        }
+    }
     // Each lane has separate fold flags for landscape and portrait, since a
     // lane takes a big share of the height sideways and starts folded there. A
     // square screen is as short as a turned one, so it uses the landscape
