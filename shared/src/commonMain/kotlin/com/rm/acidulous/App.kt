@@ -1123,15 +1123,15 @@ fun App(modifier: Modifier = Modifier) {
     var clickOn by remember { mutableStateOf(false) }
 
     val sceneIdOf: (Long) -> String? = { id -> song.scenes.firstOrNull { it.engineId == id }?.id }
-    // The queued song's scene ids, for notes recorded on its deck.
-    val otherSceneIdOf: (Long) -> String? = { id -> AppState.queue.queued?.song?.scenes?.firstOrNull { it.engineId == id }?.id }
+    // The other song's scene ids, for notes recorded on its deck.
+    val otherSceneIdOf: (Long) -> String? = { id -> AppState.queue.otherCopy?.song?.scenes?.firstOrNull { it.engineId == id }?.id }
     fun applyRecorded(result: Recorder.Result) {
         if (result.song !== song) {
             result.song.tracks.forEachIndexed { i, t -> if (t !== song.tracks.getOrNull(i)) editor.recorded(i, t) }
         }
         if (result.push) EngineSync.sync(editor.song)
-        // Notes played on the queued song's tracks go into its own editor, which pushes its deck.
-        val q = AppState.queue.queued
+        // Notes played on the other song's tracks go into its own editor, which pushes its deck.
+        val q = AppState.queue.otherCopy
         val other = result.other
         if (q != null && other != null && other !== q.song) {
             other.tracks.forEachIndexed { i, t -> if (t !== q.song.tracks.getOrNull(i)) q.editor.recorded(i, t, push = result.push) }
@@ -1655,9 +1655,9 @@ fun App(modifier: Modifier = Modifier) {
                 else askToRecord.ask(com.rm.acidulous.ui.Permissions.RECORD_AUDIO)
             }
         } else {
-            applyRecorded(recorder.flush(song, sceneIdOf, AppState.queue.queued?.song, otherSceneIdOf, otherId = AppState.queue.queued?.id ?: -1L))
+            applyRecorded(recorder.flush(song, sceneIdOf, AppState.queue.otherCopy?.song, otherSceneIdOf, otherId = AppState.queue.otherCopy?.id ?: -1L))
             editor.endTake()
-            AppState.queue.queued?.editor?.endTake()
+            AppState.queue.otherCopy?.editor?.endTake()
             finishBiasCapture()
         }
     }
@@ -1675,8 +1675,8 @@ fun App(modifier: Modifier = Modifier) {
             focus = { track -> midiTrack = track; AppState.midiSong.value = com.rm.acidulous.model.SongDeck.OPEN },
         )
     }
-    // The same on the queued song's block, launching on its deck.
-    val queuedForLoops = AppState.queue.queued
+    // The same on the other song's block, launching on its deck.
+    val queuedForLoops = AppState.queue.otherCopy
     val otherLooper = remember(queuedForLoops) {
         queuedForLoops?.let { q ->
             com.rm.acidulous.ui.Looper(
@@ -1724,7 +1724,7 @@ fun App(modifier: Modifier = Modifier) {
         // With two songs, actions marked other go to the second song through
         // the queue (its SongDeck), and the played song's to whichever it is.
         val queue = AppState.queue
-        val q = queue.queued
+        val q = queue.otherCopy
         val openPlaying = playing && (queue.otherSong == null || NativeEngine.deckIsPlaying(0))
         val playedEditor = AppState.playedDeck.editor ?: editor
         val playedSong = playedEditor.song
@@ -1811,7 +1811,7 @@ fun App(modifier: Modifier = Modifier) {
                 (if (a.other) q?.editor else editor)?.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(solo = !t.mixer.solo)) }
             is com.rm.acidulous.midi.launchpad.LpAction.Crossfader -> queue.controlCrossfaderToOther(a.value)
             // The jump button: focus and the played song move to that song, on the same track if it has one.
-            // A song playing out takes the focus but not the played track: it can't be played into.
+            // A dropped song playing out takes the focus but not the played track: it can't be played into.
             is com.rm.acidulous.midi.launchpad.LpAction.FocusSong -> {
                 val tracks = (if (a.other) q?.song else song)?.tracks?.size ?: 0
                 if (tracks > 0 && (!a.other || q != null)) {
@@ -2085,6 +2085,8 @@ fun App(modifier: Modifier = Modifier) {
                 // another app's music, or unplugged headphones.
                 AppHost.current.transportChanged(playing) { NativeEngine.transportStop() }
             }
+            // Before the position: a queued scene taken in between then shows as its scene, not as cancelled.
+            val engineQueued = NativeEngine.queuedScene
             position = Position.unpack(NativeEngine.positionPacked)
             // The last song's end with nothing queued, as Settings > two songs says: only in a
             // set or after a change, in song mode, and not while a scene is looped by hand.
@@ -2100,7 +2102,7 @@ fun App(modifier: Modifier = Modifier) {
             val atLast = live && playing && song.scenes.isNotEmpty() && position.scene == song.scenes.lastIndex
             // Loop last scene: on from the last scene, stopped or playing; a short one is queued from the scene before.
             val loopLast = if (live && runOut == com.rm.acidulous.ui.RunOut.LoopLast) {
-                com.rm.acidulous.model.runOutLoop(song, position.scene, NativeEngine.queuedScene, NativeEngine.stopAtEnd, runOutLoop)
+                com.rm.acidulous.model.runOutLoop(song, position.scene, engineQueued, NativeEngine.stopAtEnd, runOutLoop)
                     .let { if (!playing && it.queue >= 0) com.rm.acidulous.model.RunOutLoop(false) else it }
             } else com.rm.acidulous.model.RunOutLoop(false)
             if (loopLast != runOutLoop) {
@@ -2185,7 +2187,7 @@ fun App(modifier: Modifier = Modifier) {
                     NativeEngine.deckLaunchStates(1, otherPacked)
                     val other = otherPacked.map { LaunchState.unpack(it) }
                     if (other != otherLaunches) otherLaunches = other
-                    AppState.queue.queued?.let { q -> otherLooperNow.value?.poll(q.song, other, NativeEngine.deckIsPlaying(1)) }
+                    AppState.queue.otherCopy?.let { q -> otherLooperNow.value?.poll(q.song, other, NativeEngine.deckIsPlaying(1)) }
                 } else if (otherLaunches.any { it != LaunchState.idle }) {
                     otherLaunches = List(16) { LaunchState.idle }
                 }
@@ -2198,7 +2200,7 @@ fun App(modifier: Modifier = Modifier) {
             // Only when a level moved: a new array every poll would count as a
             // change and redraw every meter for nothing.
             // The queued song's tracks after the open one's, as app racks 16-31.
-            val otherTracks = AppState.queue.queued?.song?.tracks?.size ?: 0
+            val otherTracks = AppState.queue.otherCopy?.song?.tracks?.size ?: 0
             val levels = FloatArray(32) { i ->
                 val n = if (i < 16) song.tracks.size else otherTracks
                 if (i % 16 < n) NativeEngine.readRackPeak(i) else 0f
@@ -2287,7 +2289,7 @@ fun App(modifier: Modifier = Modifier) {
                 // App racks 16-31 are the other song's tracks.
                 val heads = launchStates
                 val otherHeads = otherLaunches
-                val otherSong = AppState.queue.queued?.song
+                val otherSong = AppState.queue.otherCopy?.song
                 val inClips = com.rm.acidulous.ui.UiPrefs.clipMode
                 val playhead: (Int) -> Pair<String, Long>? = { appRack ->
                     val onOther = appRack >= com.rm.acidulous.model.SongDeck.DECK_RACKS
@@ -2303,11 +2305,11 @@ fun App(modifier: Modifier = Modifier) {
                         of.scenes.getOrNull(at.scene)?.id?.let { it to at.tickInIteration }
                     }
                 }
-                applyRecorded(recorder.poll(song, position, playing, sceneIdOf, cycleWrapped, playhead, AppState.queue.queued?.song, otherSceneIdOf, AppState.queue.queued?.id ?: -1L))
+                applyRecorded(recorder.poll(song, position, playing, sceneIdOf, cycleWrapped, playhead, AppState.queue.otherCopy?.song, otherSceneIdOf, AppState.queue.otherCopy?.id ?: -1L))
             }
             // A take is one pass of armed and playing. Stopping either ends it.
             if (!(armed && playing)) editor.endTake()
-            if (!armed) AppState.queue.queued?.editor?.endTake()
+            if (!armed) AppState.queue.otherCopy?.editor?.endTake()
             delay(80)
         }
     }

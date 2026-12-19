@@ -1332,12 +1332,41 @@ class SongQueueTest {
         // Still queued by it: stays. On the last scene the queue is used up and the loop holds it.
         assertEquals(armed, runOutLoop(song, 0, 1, false, armed))
         assertEquals(RunOutLoop(true), runOutLoop(song, 1, -1, false, armed))
-        // Cancelled or queued by hand, or a stop at the end: off.
-        assertEquals(none, runOutLoop(song, 0, -1, false, armed))
-        assertEquals(none, runOutLoop(song, 0, 0, false, armed))
-        assertEquals(none, runOutLoop(song, 0, -1, true, none))
+        // Cancelled or queued by hand, or a stop at the end: off, and it stays off in that scene.
+        val off = RunOutLoop(false, offIn = 0)
+        val cancelled = runOutLoop(song, 0, -1, false, armed)
+        assertEquals(off, cancelled)
+        assertEquals(off, runOutLoop(song, 0, -1, false, cancelled))
+        val other = runOutLoop(song, 0, 0, false, armed)
+        assertEquals(off, other)
+        assertEquals(off, runOutLoop(song, 0, -1, false, other))
+        assertEquals(off, runOutLoop(song, 0, -1, true, none))
         // A scene already queued by hand isn't taken over.
-        assertEquals(none, runOutLoop(song, 0, 1, false, none))
+        assertEquals(off, runOutLoop(song, 0, 1, false, none))
+        // The next scene clears it: the last one loops, and the scene before arms again next time round.
+        assertEquals(RunOutLoop(true), runOutLoop(song, 1, -1, false, cancelled))
+        assertEquals(armed, runOutLoop(song, 0, -1, false, runOutLoop(song, 1, -1, false, cancelled)))
+    }
+
+    @Test
+    fun aSongPlayingOutUnloadsNowByHand() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        main.markSaved()
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }.getOrThrow()!!
+        queue.poll(main.song)
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        decks.quiet[0] = false
+        queue.poll(main.song)
+        queue.focus(true)
+        queue.focusedEditor!!.editSong { it.copy(tempo = 97f) }
+        queue.unloadPlayingOut()
+        assertNull(queue.otherSong)
+        assertFalse(queue.focusQueued)
+        assertTrue("clear 0" in decks.log)
+        assertEquals(listOf(97f), queue.asking.filter { it.name == "Open" }.map { it.tempo })
     }
 
     @Test

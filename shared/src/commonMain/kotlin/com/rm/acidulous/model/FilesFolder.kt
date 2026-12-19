@@ -329,7 +329,7 @@ object FilesFolder {
         if (renamed.isEmpty()) return
         val names = Renames(renamed)
         main.rewrite(names::song)
-        queue.queued?.let { q ->
+        queue.otherCopy?.let { q ->
             q.editor.rewrite(names::song)
             names.songName(q.name)?.let { q.name = it }
         }

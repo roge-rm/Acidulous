@@ -48,9 +48,10 @@ enum class FocusAfterChange { Start, OldStops, Stays }
 
 /**
  * The engine's scene loop and queued scene for "loop last scene" at the last
- * song's end. [queue] is the scene this queued, -1 for none.
+ * song's end. [queue] is the scene this queued, -1 for none. [offIn] is the
+ * scene it was turned off in by hand, -1 for none: it stays off there.
  */
-data class RunOutLoop(val loop: Boolean, val queue: Int = -1)
+data class RunOutLoop(val loop: Boolean, val queue: Int = -1, val offIn: Int = -1)
 
 /** A last scene shorter than this, all its passes, is queued from the scene before it, as the poll could miss it. */
 const val RUN_OUT_SHORT_MS = 1000L
@@ -59,17 +60,18 @@ const val RUN_OUT_SHORT_MS = 1000L
  * The run-out loop for [song] playing [scene], polled. On the last scene the
  * scene loops. On the one before, a short last scene is queued with the loop
  * on: the queued scene starts first and the loop then holds it, so it can't
- * end between polls. [engineQueued] is the engine's queued scene, [was]
- * the last step's. A scene queued or cancelled by hand, or a stop at the
- * end, turns it off.
+ * end between polls. [engineQueued] is the engine's queued scene, read
+ * before [scene], [was] the last step's. A scene queued or cancelled by
+ * hand, or a stop at the end, turns it off till the scene changes.
  */
 fun runOutLoop(song: Song, scene: Int, engineQueued: Int, stopAtEnd: Boolean, was: RunOutLoop): RunOutLoop {
     val last = song.scenes.lastIndex
     if (last < 0 || scene !in 0..last) return RunOutLoop(false)
     if (scene == last) return RunOutLoop(true)
-    if (scene != last - 1 || stopAtEnd || !lastSceneShort(song)) return RunOutLoop(false)
-    val ours = if (was.queue == last) engineQueued == last else engineQueued < 0
-    return if (ours) RunOutLoop(true, last) else RunOutLoop(false)
+    if (scene != last - 1 || !lastSceneShort(song)) return RunOutLoop(false)
+    if (was.offIn == scene) return was
+    val ours = !stopAtEnd && if (was.queue == last) engineQueued == last else engineQueued < 0
+    return if (ours) RunOutLoop(true, last) else RunOutLoop(false, offIn = scene)
 }
 
 /** The last scene's passes take under [RUN_OUT_SHORT_MS] at its fastest tempo. */
@@ -880,6 +882,13 @@ class SongQueue(
         val q = queued ?: return
         queued = null
         dropAsking(q)
+    }
+
+    /** Stops the song playing out and unloads it now, asking about its changes. */
+    fun unloadPlayingOut() {
+        val o = outgoing ?: return
+        host.stop(o.deck)
+        finishOutgoing()
     }
 
     /** [drop], and a changed song waits in [asking]. */

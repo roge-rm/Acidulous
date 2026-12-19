@@ -1507,7 +1507,7 @@ fun MainScreen(
                     queued = queue.queued != null, handedOver = queue.handedOver,
                     onHandOver = { bars -> queue.handOver(bars) },
                     onSave = { queue.saveQueued(); note = Note(savedWord, null, 2000L) },
-                    onUnload = { queue.unload() },
+                    onUnload = { if (queue.queued != null) queue.unload() else queue.unloadPlayingOut() },
                     openName = song.name.ifEmpty { untitled },
                     onDrop = { queuedSong -> put(Dialog.Drop(queuedSong, if (queuedSong) pair.name else song.name.ifEmpty { untitled })) },
                     header = undoOf != null, undoOf = undoOf,
