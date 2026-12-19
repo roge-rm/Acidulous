@@ -70,6 +70,7 @@
     <string name="main_track_name">Track name</string>
     <string name="main_save_as_title">Save as</string>
     <string name="main_new_song_title">New song</string>
+    <string name="main_random_title">Random title</string>
     <string name="main_untitled">Untitled</string>
 
     <!-- A scene\'s menu -->

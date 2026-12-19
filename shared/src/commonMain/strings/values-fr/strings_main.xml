@@ -70,6 +70,7 @@
     <string name="main_track_name">Nom de la piste</string>
     <string name="main_save_as_title">Enregistrer sous</string>
     <string name="main_new_song_title">Nouveau morceau</string>
+    <string name="main_random_title">Titre au hasard</string>
     <string name="main_untitled">Sans titre</string>
 
     <!-- A scene\'s menu -->
