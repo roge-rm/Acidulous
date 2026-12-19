@@ -426,9 +426,14 @@ fun BarButton(
     holdName: String? = null,
     /** Actions for a hold handled elsewhere, like a `Modifier.onLongPress` at the call site. */
     actions: List<androidx.compose.ui.semantics.CustomAccessibilityAction> = emptyList(),
-    /** A transport pill (undo, redo, mix, rec, play): [label] is a glyph drawn at [iconSize], centred. */
-    icon: Boolean = false,
+    /**
+     * A transport pill (undo, redo, mix, rec, play): this icon is drawn at
+     * [iconSize], centred, in place of [label].
+     */
+    icon: BarIcon? = null,
     iconSize: TextUnit = BarIconSize,
+    /** Adds a note beside the record icon, for the click being on. */
+    click: Boolean = false,
     /**
      * Every label the pill can show. It's as wide as the widest of them, so
      * it keeps one size as its label changes.
@@ -479,7 +484,7 @@ fun BarButton(
         }).hint(description),
         onClick = { if (suppressClick) suppressClick = false else onClick() },
         enabled = enabled,
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = if (icon) 0.dp else 8.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = if (icon != null) 0.dp else 8.dp),
         // Fall back to Material's outline, not null. Null means no border
         // at all and would strip the outline from every pill.
         border = if (focused) BorderStroke(2.dp, Acid.colors.accent)
@@ -487,7 +492,7 @@ fun BarButton(
         interactionSource = interactions,
     ) {
         // No padding above and below, so it centres in a pill shorter than the usual 40 dp.
-        if (icon) Text(label, color = colour, fontSize = iconSize, lineHeight = iconSize, fontFamily = fontFamily, maxLines = 1, softWrap = false)
+        if (icon != null) BarIconView(icon, colour, iconSize, click)
         else Box(contentAlignment = Alignment.Center) {
             // The other labels take up room without showing, so the pill is as wide as the widest.
             sizedFor.forEach {
@@ -498,7 +503,7 @@ fun BarButton(
     }
 }
 
-/** A transport pill's glyph, sized to fill its circle. */
+/** A transport pill's icon, sized to fill its circle. */
 val BarIconSize = 20.sp
 
 /** A line of numbers above the row. */

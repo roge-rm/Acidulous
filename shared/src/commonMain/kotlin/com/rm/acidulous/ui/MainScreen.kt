@@ -765,7 +765,7 @@ fun MainScreen(
                 // whatever this screen edits.
                 BarButton(
                     "\u21B6", Modifier.width(BarAnchor), enabled = hEditable && hEditor.canUndoSong(),
-                    description = stringResource(Res.string.a11y_undo), icon = true,
+                    description = stringResource(Res.string.a11y_undo), icon = BarIcon.Undo,
                 ) { hEditor.undoSong(); lostKeys = 0 to lostKeys.second }
                 // Mapping mode is on a long press of redo instead of its own
                 // button, there's no room for one.
@@ -774,7 +774,7 @@ fun MainScreen(
                     Modifier.width(BarAnchor).onLongPress { UiPrefs.chooseMapMode(!UiPrefs.mapMode) }.holdMark(),
                     colour = if (UiPrefs.mapMode) Acid.colors.accent else Color.Unspecified,
                     enabled = hEditable && hEditor.canRedoSong(),
-                    description = stringResource(Res.string.a11y_redo), icon = true,
+                    description = stringResource(Res.string.a11y_redo), icon = BarIcon.Redo,
                     actions = listOf(
                         action(stringResource(if (UiPrefs.mapMode) Res.string.a11y_mapping_off else Res.string.a11y_mapping_on)) {
                             UiPrefs.chooseMapMode(!UiPrefs.mapMode)
@@ -784,19 +784,19 @@ fun MainScreen(
                 BarButton(
                     "\u21C5", Modifier.width(BarAnchor),
                     colour = if (showMixer) Acid.colors.accent else Color.Unspecified,
-                    description = stringResource(Res.string.a11y_panel), icon = true,
+                    description = stringResource(Res.string.a11y_panel), icon = BarIcon.Panel,
                     state = stringResource(if (showMixer) Res.string.a11y_open else Res.string.a11y_closed),
                 ) { showMixer = !showMixer }
                 BarButton(
-                    // The glyph shows two states, since the pill has two
+                    // The icon shows two states, since the pill has two
                     // controls: a tap arms recording, a long press turns the
                     // click on.
-                    (if (armed) "\u25CF" else "\u25CB") + if (clickOn) "\u266A" else "",
+                    "\u25CB",
                     // Hold for the click, same as in the editor.
                     Modifier.width(BarAnchor).mappable(MapTargets.action(Action.RecordArm.name)),
                     border = if (armed) Acid.colors.red else null,
                     onLongPress = { if (!UiPrefs.mapMode) onClick(!clickOn) },
-                    description = stringResource(Res.string.a11y_record), icon = true,
+                    description = stringResource(Res.string.a11y_record), icon = if (armed) BarIcon.Armed else BarIcon.Record, click = clickOn,
                     state = stringResource(if (armed) Res.string.a11y_armed else Res.string.a11y_not_armed)
                         .let { if (clickOn) stringResource(Res.string.a11y_with_click, it) else it },
                     holdName = stringResource(if (clickOn) Res.string.a11y_click_off else Res.string.a11y_click_on),
@@ -810,7 +810,7 @@ fun MainScreen(
                     // to clear a mapping.
                     onLongPress = { if (!UiPrefs.mapMode) panicEverything() },
                     description = stringResource(if (playing) Res.string.a11y_stop else Res.string.a11y_play),
-                    icon = true,
+                    icon = if (playing) BarIcon.Stop else BarIcon.Play,
                     holdName = stringResource(Res.string.a11y_stop_all),
                 ) {
                     when {
@@ -2614,11 +2614,11 @@ private fun DeckDivider(
                 if (undoOf != null) {
                     BarButton(
                         "\u21B6", Modifier.width(pill).fillMaxHeight(), enabled = undoOf.canUndoSong(),
-                        description = stringResource(Res.string.a11y_undo), icon = true, iconSize = glyph,
+                        description = stringResource(Res.string.a11y_undo), icon = BarIcon.Undo, iconSize = glyph,
                     ) { undoOf.undoSong() }
                     BarButton(
                         "\u21B7", Modifier.width(pill).fillMaxHeight(), enabled = undoOf.canRedoSong(),
-                        description = stringResource(Res.string.a11y_redo), icon = true, iconSize = glyph,
+                        description = stringResource(Res.string.a11y_redo), icon = BarIcon.Redo, iconSize = glyph,
                     ) { undoOf.redoSong() }
                 }
             }
