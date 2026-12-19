@@ -73,6 +73,31 @@ What a new song starts with: tempo, time signature, the first track's machine,
 and whether it starts with a scale set. Pick **None** for the machine and a new
 song starts with no tracks at all.
 
+### files folder
+
+Songs, set lists, patches, samples and recordings are kept in one folder. By
+default it's the app's own, which other apps can't see. On Linux that's
+`~/.local/share/acidulous`, on Windows `%APPDATA%\Acidulous\data`, on a Mac
+`~/Library/Application Support/Acidulous/data`.
+
+**change…** picks another folder, so the files can sit in a synced folder
+(Syncthing, Dropbox, a NAS) or on a card. **default** goes back to the app's
+own. On Android the first **change…** opens the system screen for all files
+access, where you turn it on for Acidulous and come back. Folders on a cloud
+service that isn't a real folder on the device can't be used.
+
+If the new folder has none of the app's files, yours are moved there. If it
+already has some, you choose **merge mine in**, which copies yours over (a file
+with the same name and different contents is kept as a second copy, and your
+songs, sets and patches follow it) or **use what's there**, which leaves yours
+in the old folder. The song you have open stays open.
+
+To share between devices, point each one at the same synced folder. The open
+song, the queue and the running set are kept on each device and don't sync. If
+you open the same song on two devices, the last one to save wins. If the folder
+isn't there when the app starts, it uses its own folder for that run and says
+so.
+
 ## second screen
 
 On a device with a second built-in screen, like the Retroid Pocket Duo, the app opens on both. The top screen is the app as usual, and the bottom one follows it. Turn **second screen** off in Settings to use the top one alone.

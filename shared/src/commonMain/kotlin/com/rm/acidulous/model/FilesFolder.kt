@@ -8,6 +8,7 @@ import com.rm.acidulous.engine.EngineSync
 import com.rm.acidulous.engine.uniqueIn
 import com.rm.acidulous.io.*
 import com.rm.acidulous.ui.UiPrefs
+import kotlinx.serialization.builtins.ListSerializer
 
 /**
  * The folder the user's files are kept in: songs, sets, patches, samples and
@@ -38,8 +39,12 @@ object FilesFolder {
         if (usable(dir)) EngineAssets.useRoot(dir) else unusable = path
     }
 
+    /** Whether the platform lets the app use [dir] at all. Android says no to shared storage once the all files permission is taken away. */
+    var permits: (File) -> Boolean = { true }
+
     /** Whether [dir] is a folder (made if it's missing) that files can be written in. */
     fun usable(dir: File): Boolean {
+        if (!permits(dir)) return false
         if (!dir.isDirectory && !dir.mkdirs()) return false
         val probe = File(dir, ".acidulous-probe")
         return runCatching { probe.writeText("x"); probe.delete(); true }.getOrDefault(false)
@@ -69,7 +74,13 @@ object FilesFolder {
     }
 
     /** What a [transfer] did. [problem] is set when it stopped early; nothing is deleted from the source then. */
-    class Outcome(val copied: Int, val same: Int, val kept: Int, val problem: String? = null)
+    class Outcome(
+        val copied: Int, val same: Int, val kept: Int, val problem: String? = null,
+        /** Files that were kept under a new name: old path to new, both relative to the folder. */
+        val renamed: Map<String, String> = emptyMap(),
+        /** The paths in the target folder of every file that was copied in. */
+        val brought: List<String> = emptyList(),
+    )
 
     /**
      * Copies every file under [from] that isn't per-device into [to], checks
@@ -92,6 +103,8 @@ object FilesFolder {
         var copied = 0
         var same = 0
         var kept = 0
+        val renamed = LinkedHashMap<String, String>()
+        val brought = ArrayList<String>()
         progress(0, files.size)
         for ((i, rel) in files.withIndex()) {
             val source = File(from, rel)
@@ -107,10 +120,12 @@ object FilesFolder {
                     val dir = target.parentFile ?: to
                     target = File(dir, uniqueIn(dir, target.name))
                     kept++
+                    renamed[rel] = target.relativeTo(to).invariantSeparatorsPath
                 }
                 source.copyTo(target, overwrite = false)
                 if (target.length() != source.length()) return Outcome(copied, same, kept, rel)
                 copied++
+                brought += target.relativeTo(to).invariantSeparatorsPath
             } catch (e: Exception) {
                 return Outcome(copied, same, kept, rel)
             }
@@ -119,6 +134,80 @@ object FilesFolder {
         for (rel in files) File(from, rel).delete()
         // Deepest first, and a folder with something left in it stays.
         for (rel in dirs.sortedByDescending { it.length }) File(from, rel).delete()
-        return Outcome(copied, same, kept)
+        if (renamed.isNotEmpty()) repointRenamed(to, renamed, brought)
+        return Outcome(copied, same, kept, renamed = renamed, brought = brought)
+    }
+
+    /**
+     * After a merge kept some of this device's files under new names, makes
+     * the files that came over (in [to], listed in [brought]) and this
+     * device's own session files name the new paths. Songs and patches
+     * change their sample, take and impulse paths ([SongBundle.repoint]),
+     * and their own name when their file was renamed; sets change the song
+     * names they list. Files that don't name a renamed file are left as they are.
+     */
+    fun repointRenamed(to: File, renamed: Map<String, String>, brought: List<String>) {
+        val songNames = renamed.entries
+            .filter { it.key.startsWith("songs/") && it.key.endsWith(".json") && it.key.count { c -> c == '/' } == 1 }
+            .associate { it.key.removePrefix("songs/").removeSuffix(".json") to it.value.removePrefix("songs/").removeSuffix(".json") }
+        val setNames = renamed.entries
+            .filter { it.key.startsWith("sets/") && it.key.endsWith(".${SetStore.EXTENSION}") }
+            .associate { it.key.removePrefix("sets/").removeSuffix(".${SetStore.EXTENSION}") to it.value.removePrefix("sets/").removeSuffix(".${SetStore.EXTENSION}") }
+
+        fun song(s: Song): Song {
+            val moved = SongBundle.repoint(s, renamed)
+            return songNames[moved.name]?.let { moved.copy(name = it) } ?: moved
+        }
+        fun set(l: SetList): SetList =
+            l.copy(name = setNames[l.name] ?: l.name, songs = l.songs.map { e -> songNames[e.song]?.let { e.copy(song = it) } ?: e })
+        fun patch(p: Patch): Patch =
+            p.copy(settings = p.settings.mapValues { (_, v) -> SongBundle.repointValue(v, renamed) })
+
+        // Reads [text], and returns it untouched unless [change] alters the value.
+        fun <T> edit(text: String, read: (String) -> T, write: (T) -> String, change: (T) -> T): String {
+            val before = read(text)
+            val after = change(before)
+            return if (after == before) text else write(after)
+        }
+        fun rewrite(file: File, change: (String) -> String) {
+            if (!file.isFile) return
+            try {
+                val text = file.readText()
+                val next = change(text)
+                if (next != text) file.writeTextSafely(next)
+            } catch (e: Exception) {
+                // A file that can't be read or written stays as it was.
+            }
+        }
+        val json = SongStore.json
+        for (rel in brought) {
+            val file = File(to, rel)
+            when {
+                rel.startsWith("songs/") && rel.endsWith(".json") ->
+                    rewrite(file) { edit(it, SongStore::decode, SongStore::encode, ::song) }
+                rel.startsWith("sets/") && rel.endsWith(".${SetStore.EXTENSION}") ->
+                    rewrite(file) { edit(it, SetStore::decode, SetStore::encode, ::set) }
+                rel.startsWith("patches/") && rel.endsWith(".json") ->
+                    rewrite(file) {
+                        edit(it, { t -> PatchStore.json.decodeFromString(Patch.serializer(), t) },
+                            { p -> PatchStore.json.encodeToString(Patch.serializer(), p) }, ::patch)
+                    }
+            }
+        }
+        // This device's own files: the open song, the queued one, the questions and the running set.
+        rewrite(SongStore.sessionFile()) { edit(it, SongStore::decode, SongStore::encode, ::song) }
+        rewrite(SongStore.queuedFile()) {
+            edit(it, { t -> json.decodeFromString(QueuedSession.serializer(), t) },
+                { q -> json.encodeToString(QueuedSession.serializer(), q) },
+                { q -> q.copy(name = songNames[q.name] ?: q.name, song = song(q.song)) })
+        }
+        rewrite(SongStore.questionsFile()) {
+            val list = ListSerializer(Song.serializer())
+            edit(it, { t -> json.decodeFromString(list, t) }, { l -> json.encodeToString(list, l) }, { l -> l.map(::song) })
+        }
+        rewrite(SetStore.sessionFile()) {
+            edit(it, { t -> json.decodeFromString(SetSession.serializer(), t) },
+                { s -> json.encodeToString(SetSession.serializer(), s) }, { s -> s.copy(list = set(s.list)) })
+        }
     }
 }

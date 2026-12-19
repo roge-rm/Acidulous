@@ -170,4 +170,5 @@
     <string name="files_inside">Choisissez un dossier qui n\'est pas celui-ci ni dans celui-ci.</string>
     <string name="files_cant_write">Impossible d\'écrire dans %1$s.</string>
     <string name="files_unusable">Le dossier des fichiers %1$s est inutilisable, le dossier de l\'app est utilisé pour l\'instant.</string>
+    <string name="files_not_local">Ce dossier n\'est pas dans le stockage de l\'appareil. Choisissez-en un dans le stockage interne ou sur une carte.</string>
 </resources>

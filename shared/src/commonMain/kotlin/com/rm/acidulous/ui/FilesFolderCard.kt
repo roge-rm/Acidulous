@@ -1,6 +1,12 @@
 package com.rm.acidulous.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +43,17 @@ internal class FilesFlow(private val scope: CoroutineScope) {
     fun picked(dir: File?) {
         dir ?: return
         choose(dir, toDefault = false)
+    }
+
+    /** The "change…" button: gets the storage permission first where it's needed, then opens [pick]. */
+    fun change(pick: () -> Unit) {
+        val host = AppHost.current
+        if (host.filesAccess) pick() else host.askFilesAccess(pick)
+    }
+
+    /** The picked folder isn't on this device's own storage. */
+    fun notLocal() {
+        progress = AppStrings.getString(Res.string.files_not_local) to true
     }
 
     fun useDefault() = choose(EngineAssets.localRoot(), toDefault = true)
@@ -83,7 +100,10 @@ internal class FilesFlow(private val scope: CoroutineScope) {
 internal fun rememberFilesFlow(): Pair<FilesFlow, () -> Unit> {
     val scope = rememberCoroutineScope()
     val flow = remember { FilesFlow(scope) }
-    val pick = rememberOpenFolder { doc -> flow.picked(doc?.let { AppHost.current.filesFolderOf(it) }) }
+    val pick = rememberOpenFolder { doc ->
+        val dir = doc?.let { AppHost.current.filesFolderOf(it) }
+        if (doc != null && dir == null) flow.notLocal() else flow.picked(dir)
+    }
     return flow to pick
 }
 
@@ -108,14 +128,21 @@ internal fun FilesFlowWindows(flow: FilesFlow) {
     }
 }
 
-/** The Settings card: where the files are, a button to change it, and one to go back to the default. */
+/** The Settings card: the folder, cut at the start when long (tap for all of it), a button to change it, and one to go back to the default. */
 @Composable
 internal fun FilesFolderCard(pick: () -> Unit, flow: FilesFlow) {
     WindowCard(stringResource(Res.string.settings_files_folder)) {
-        Text(EngineAssets.userRoot().absolutePath, fontSize = 12.sp, color = Acid.colors.textHi)
-        val custom = UiPrefs.filesFolder != null
-        val labels = listOf(stringResource(Res.string.settings_files_change)) +
-            if (custom) listOf(stringResource(Res.string.settings_files_default)) else emptyList()
-        SwitchGrid("", labels, -1, columns = labels.size) { if (it == 0) pick() else flow.useDefault() }
+        val path = EngineAssets.userRoot().absolutePath
+        val shown = if (path.length > MAX_SHOWN) "…" + path.takeLast(MAX_SHOWN - 1) else path
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                shown, fontSize = 12.sp, color = Acid.colors.textHi, maxLines = 2,
+                modifier = Modifier.weight(1f).clickable { flow.progress = path to true },
+            )
+            ButtonSquare("", stringResource(Res.string.settings_files_change), false) { flow.change(pick) }
+            if (UiPrefs.filesFolder != null) ButtonSquare("", stringResource(Res.string.settings_files_default), false) { flow.useDefault() }
+        }
     }
 }
+
+private const val MAX_SHOWN = 40

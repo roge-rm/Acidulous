@@ -62,7 +62,7 @@ data class Patch(
  * `tools/banks/`; see [factory].
  */
 object PatchStore {
-    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+    internal val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
     /**
      * The prefix that marks a patch as an effect's rather than a machine's.

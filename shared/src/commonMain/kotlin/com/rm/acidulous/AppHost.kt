@@ -76,10 +76,13 @@ interface AppHost {
 
     /**
      * Whether the user can choose the folder the files are kept in. The
-     * Settings card is hidden where this is false (the browser, and Android
-     * until its permission and folder lookup are wired).
+     * Settings card is hidden where this is false (the browser).
      */
     val canChooseFilesFolder: Boolean get() = false
+    /** Whether the app may use a folder outside its own: always on desktop, the all files permission on Android. */
+    val filesAccess: Boolean get() = true
+    /** Asks for that permission, and calls [granted] when the app comes back with it. Calls it at once where it isn't needed. */
+    fun askFilesAccess(granted: () -> Unit) = granted()
     /** The real folder for a [Doc] from the folder picker, or null if it isn't a local one. */
     fun filesFolderOf(doc: Doc): File? = null
 

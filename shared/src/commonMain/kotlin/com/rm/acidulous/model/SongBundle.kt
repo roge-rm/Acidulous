@@ -150,7 +150,7 @@ object SongBundle {
     }
 
     /** [value] with every token [referenced] would find that names a renamed file pointing at its new name. */
-    private fun repointValue(value: String, renamed: Map<String, String>): String =
+    internal fun repointValue(value: String, renamed: Map<String, String>): String =
         // Token by token, on the same separators `referenced` uses, so
         // "samples/a.wav" is never matched inside "samples/a.wav2".
         Regex("[^\n|,]+").replace(value) { m ->

@@ -171,4 +171,5 @@
     <string name="files_inside">Pick a folder that isn\'t this one or inside it.</string>
     <string name="files_cant_write">Can\'t write in %1$s.</string>
     <string name="files_unusable">The files folder %1$s can\'t be used, so the app\'s own folder is in use for now.</string>
+    <string name="files_not_local">That folder isn\'t on this device\'s storage. Pick one in Internal storage or on a card.</string>
 </resources>

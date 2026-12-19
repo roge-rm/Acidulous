@@ -108,4 +108,45 @@ class FilesFolderTest {
         File(dir, "file").writeText("x")
         assertFalse(FilesFolder.usable(File(dir, "file")))
     }
+
+    @Test fun aMergeRepointsWhatNamedARenamedFile() = inTemp { dir ->
+        val from = EngineAssets.userRoot()
+        fun song(name: String, sample: String) = SongStore.blank(name).let {
+            it.copy(tracks = it.tracks.mapIndexed { i, t ->
+                if (i == 0) t.copy(machine = t.machine.copy(settings = mapOf("p00_sample" to sample, "other" to "samples/kick.wav.bak"))) else t
+            })
+        }
+        from.put("samples/kick.wav", "mine")
+        from.put("samples/hat.wav", "same")
+        from.put("songs/a.json", SongStore.encode(song("a", "samples/kick.wav")))
+        from.put("songs/b.json", SongStore.encode(song("b", "samples/hat.wav")))
+        from.put("sets/s.acset", SetStore.encode(SetList("s", listOf(SetEntry("a"), SetEntry("b")))))
+        from.put("patches/Mosaic/p.json", PatchStore.json.encodeToString(Patch.serializer(),
+            Patch("Mosaic", "p", emptyMap(), mapOf("sample" to "samples/kick.wav"))))
+        from.put("session.json", SongStore.encode(song("a", "samples/kick.wav")))
+        val to = File(dir, "synced")
+        to.put("samples/kick.wav", "theirs")
+        to.put("samples/hat.wav", "same")
+        to.put("songs/a.json", SongStore.encode(song("a", "samples/theirs.wav")))
+        EngineAssets.useRoot(null)
+        val r = FilesFolder.transfer(from, to)
+        assertNull(r.problem)
+        assertEquals("samples/kick 2.wav", r.renamed["samples/kick.wav"])
+        assertEquals("songs/a 2.json", r.renamed["songs/a.json"])
+        // Their song is untouched, mine points at my copy of the sample and has its new name.
+        assertEquals("samples/theirs.wav", SongStore.decode(File(to, "songs/a.json").readText()).tracks[0].machine.settings["p00_sample"])
+        val mine = SongStore.decode(File(to, "songs/a 2.json").readText())
+        assertEquals("a 2", mine.name)
+        assertEquals("samples/kick 2.wav", mine.tracks[0].machine.settings["p00_sample"])
+        assertEquals("samples/kick.wav.bak", mine.tracks[0].machine.settings["other"])
+        val b = File(to, "songs/b.json").readText()
+        assertEquals("samples/hat.wav", SongStore.decode(b).tracks[0].machine.settings["p00_sample"])
+        assertEquals(listOf("a 2", "b"), SetStore.decode(File(to, "sets/s.acset").readText()).songs.map { it.song })
+        val patch = PatchStore.json.decodeFromString(Patch.serializer(), File(to, "patches/Mosaic/p.json").readText())
+        assertEquals("samples/kick 2.wav", patch.settings["sample"])
+        // The local session follows too.
+        val session = SongStore.decode(SongStore.sessionFile().readText())
+        assertEquals("a 2", session.name)
+        assertEquals("samples/kick 2.wav", session.tracks[0].machine.settings["p00_sample"])
+    }
 }

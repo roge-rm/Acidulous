@@ -85,6 +85,32 @@ Ce avec quoi un nouveau morceau commence : le tempo, le chiffrage, la machine d
 la première piste, et s’il commence avec une gamme réglée. Choisissez **Aucune**
 comme machine et un nouveau morceau commence sans aucune piste.
 
+### dossier des fichiers
+
+Les morceaux, listes, patches, échantillons et enregistrements sont gardés dans
+un seul dossier. Par défaut c’est celui de l’appli, que les autres applis ne
+voient pas. Sous Linux, c’est `~/.local/share/acidulous`, sous Windows
+`%APPDATA%\Acidulous\data`, sur Mac `~/Library/Application Support/Acidulous/data`.
+
+**changer…** choisit un autre dossier, par exemple un dossier synchronisé
+(Syncthing, Dropbox, un NAS) ou sur une carte. **défaut** revient à celui de
+l’appli. Sur Android, le premier **changer…** ouvre l’écran du système pour
+l’accès à tous les fichiers : activez-le pour Acidulous et revenez. Un dossier
+d’un service en ligne qui n’est pas un vrai dossier de l’appareil ne peut pas
+être utilisé.
+
+Si le nouveau dossier n’a aucun fichier de l’appli, les vôtres y sont déplacés.
+S’il en a déjà, vous choisissez **y verser les miens**, qui copie les vôtres
+(un fichier de même nom mais de contenu différent est gardé en deuxième copie,
+et vos morceaux, listes et patches le suivent) ou **garder ceux d’ici**, qui
+laisse les vôtres dans l’ancien dossier. Le morceau ouvert reste ouvert.
+
+Pour partager entre appareils, pointez chacun vers le même dossier synchronisé.
+Le morceau ouvert, la file d’attente et la liste en cours restent sur chaque
+appareil et ne se synchronisent pas. Si vous ouvrez le même morceau sur deux
+appareils, le dernier à enregistrer l’emporte. Si le dossier est absent au
+démarrage, l’appli utilise le sien pour cette fois et le dit.
+
 ## second écran
 
 Sur un appareil avec un second écran intégré, comme le Retroid Pocket Duo, l’appli s’ouvre sur les deux. L’écran du haut est l’appli comme d’habitude, et celui du bas le suit. Désactivez **second écran** dans les réglages pour n’utiliser que celui du haut.

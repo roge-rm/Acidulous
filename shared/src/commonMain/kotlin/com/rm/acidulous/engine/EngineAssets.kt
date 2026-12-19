@@ -14,7 +14,7 @@ object EngineAssets {
     private lateinit var cacheDir: File
 
     /** The folder chosen in Settings, or null for [localRoot]. */
-    @Volatile private var chosen: File? = null
+    @kotlin.concurrent.Volatile private var chosen: File? = null
 
     /**
      * User songs, patches and imported samples: the folder chosen in

@@ -183,6 +183,8 @@ class MainActivity : ComponentActivity() {
         com.rm.acidulous.midi.androidMidi(this)?.let { com.rm.acidulous.midi.MidiHub.start(it) }
         com.rm.acidulous.engine.LinkHub.multicastLock = com.rm.acidulous.engine.wifiMulticastLock(this)
         EngineAssets.install(filesDir, cacheDir)
+        // Shared storage needs the all files permission, which can be taken away in Settings.
+        com.rm.acidulous.model.FilesFolder.permits = { dir -> hasFilesAccess(this) || isAppOwn(this, dir) }
         com.rm.acidulous.model.FilesFolder.applyAtStart()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

@@ -89,6 +89,39 @@ class AndroidHost(private val context: Context) : AppHost {
         }
     }
 
+    override val canChooseFilesFolder: Boolean = true
+    override val filesAccess: Boolean get() = hasFilesAccess(context)
+    override fun filesFolderOf(doc: Doc): File? = treeToPath(context, doc.uri)
+
+    /**
+     * Opens the permission screen and, when the app is back in front with the
+     * permission, calls [granted]. The observer only counts a return after the
+     * activity has been paused, since adding it fires the current state at once.
+     */
+    override fun askFilesAccess(granted: () -> Unit) {
+        val activity = context as? androidx.activity.ComponentActivity ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            activity.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")),
+            )
+        } else {
+            androidx.core.app.ActivityCompat.requestPermissions(
+                activity,
+                arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                FILES_ACCESS_REQUEST,
+            )
+        }
+        activity.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            private var away = false
+            override fun onPause(owner: androidx.lifecycle.LifecycleOwner) { away = true }
+            override fun onResume(owner: androidx.lifecycle.LifecycleOwner) {
+                if (!away) return
+                owner.lifecycle.removeObserver(this)
+                if (hasFilesAccess(context)) granted()
+            }
+        })
+    }
+
     override fun docName(doc: Doc, fallback: String): String {
         var display = fallback
         context.contentResolver.query(doc.uri, null, null, null, null)?.use { c ->
@@ -155,4 +188,6 @@ class AndroidHost(private val context: Context) : AppHost {
         com.rm.acidulous.media.AacEncoder.encode(pcm, out, bitrate)
 
     private val Doc.uri: Uri get() = handle as Uri
+
+    private companion object { const val FILES_ACCESS_REQUEST = 46 }
 }
