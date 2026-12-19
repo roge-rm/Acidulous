@@ -140,6 +140,10 @@ notes lit when you switch the **all** chip on. The chip is on phones too. While
 the keys follow the scale the octave box is tinted and names the first key, like
 D4, instead of C4.
 
+Hold **all** to swap the keys for a grid of pads, and again to swap back. It's
+set for each track, and holding the octave then opens the grid window (see
+Settings, second screen).
+
 Drag the row of controls just above the keys up or down to make the keyboard
 taller or shorter.
 

@@ -173,10 +173,11 @@ fun PlayStrip(
         // The patch bar on a desktop takes its share first.
         val keyScale = Scales.activeFor(song, track)
         // The octave readout and the keys follow the scale unless all notes show.
-        val followsScale = keyScale != null && !UiPrefs.gridAllNotes && !(roomy && UiPrefs.usesGrid(track.id))
+        val followsScale = keyScale != null && !UiPrefs.gridAllNotes && !UiPrefs.usesGrid(track.id)
         val narrowest = PerfWideMin + (if (barInStrip) StripBarW else 0.dp) + (if (roomy) LayoutChipW else 0.dp) +
             (if (roomy && Scales.activeFor(song, track) != null) LayoutChipW else 0.dp)
         val icons = maxWidth < narrowest
+        var gridWindow by remember { mutableStateOf(false) }
         Row(
             Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -234,24 +235,28 @@ fun PlayStrip(
                 horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
             ) {
               Box(Modifier.width(OctaveW).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
-                // Holding the octave opens the piano window, which the phone
-                // has no piano chip for.
+                // Holding the octave opens the piano or grid window, which
+                // the editor has no chip for.
                 OctaveStepper(
                     octave, { octave = it }, Modifier.fillMaxHeight(),
-                    hold = if (roomy) hold else null, onOpenPiano = { pianoWindow = true },
+                    hold = if (roomy) hold else null,
+                    onOpenPiano = { if (!roomy && UiPrefs.usesGrid(track.id)) gridWindow = true else pianoWindow = true },
                     firstKey = firstKeyShown(octave, keyScale), followsScale = followsScale,
                     spelling = Scales.spellingFor(song, track),
                 )
               }
             }
-            if (keyScale != null) {
-                if (roomy) KeyChip(UiPrefs.gridAllNotes, Modifier.fillMaxHeight()) { UiPrefs.chooseGridAllNotes(it) }
-                // One toggle on the phone, lit when every note is shown.
-                else LayoutHalf(
-                    stringResource(Res.string.second_all_notes), UiPrefs.gridAllNotes, Modifier.width(PerfIconW).fillMaxHeight(),
-                ) { UiPrefs.chooseGridAllNotes(!UiPrefs.gridAllNotes) }
+            if (roomy) {
+                if (keyScale != null) KeyChip(UiPrefs.gridAllNotes, Modifier.fillMaxHeight()) { UiPrefs.chooseGridAllNotes(it) }
             }
-            var gridWindow by remember { mutableStateOf(false) }
+            // One toggle in the editor, lit when every note is shown. Holding
+            // it switches between keys and pads, so it shows without a scale
+            // too.
+            else LayoutHalf(
+                stringResource(Res.string.second_all_notes), UiPrefs.gridAllNotes, Modifier.width(PerfIconW).fillMaxHeight(),
+                onHold = { UiPrefs.chooseGrid(track.id, !UiPrefs.usesGrid(track.id)) },
+                holdLabel = stringResource(if (UiPrefs.usesGrid(track.id)) Res.string.second_piano else Res.string.second_grid),
+            ) { UiPrefs.chooseGridAllNotes(!UiPrefs.gridAllNotes) }
             if (roomy) LayoutChip(
                 UiPrefs.usesGrid(track.id), Modifier.fillMaxHeight(),
                 onOpenGrid = { gridWindow = true }, onOpenPiano = { pianoWindow = true },
@@ -286,15 +291,15 @@ fun PlayStrip(
             val root = Scales.rootFor(song, track)
             val spelling = Scales.spellingFor(song, track)
             val allNotes = UiPrefs.gridAllNotes
-            if (!roomy) PianoKeys(
+            if (UiPrefs.usesGrid(track.id)) NoteGrid(
+                deck.rack(trackIndex), scale, root, octave,
+                Modifier.weight(1f).fillMaxHeight().padding(horizontal = 3.dp),
+                noteSpelling = spelling, allNotes = allNotes,
+            )
+            else if (!roomy) PianoKeys(
                 deck.rack(trackIndex), scale, root, octave,
                 Modifier.weight(1f).fillMaxHeight(),
                 noteSpelling = spelling, allNotes = allNotes,
-            )
-            else if (UiPrefs.usesGrid(track.id)) NoteGrid(
-                deck.rack(trackIndex), scale, root, octave,
-                Modifier.weight(1f).fillMaxHeight().padding(horizontal = 3.dp),
-                noteSpelling = spelling, allNotes = UiPrefs.gridAllNotes,
             )
             else Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // Highest row on top. Each sits at its own offset from the
