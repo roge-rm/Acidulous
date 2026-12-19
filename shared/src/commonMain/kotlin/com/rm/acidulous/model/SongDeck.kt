@@ -19,7 +19,7 @@ class SongDeck(private val queue: SongQueue?, private val main: SongEditor?, val
         get() = when {
             song == OPEN || queue == null -> 0
             queue.openedId == song -> 0
-            queue.queued?.id == song -> 1
+            queue.otherCopy?.id == song -> 1
             else -> -1
         }
 
@@ -33,7 +33,7 @@ class SongDeck(private val queue: SongQueue?, private val main: SongEditor?, val
     val editor: SongEditor?
         get() = when (deck) {
             0 -> main
-            1 -> queue?.queued?.editor
+            1 -> queue?.otherCopy?.editor
             else -> null
         }
 

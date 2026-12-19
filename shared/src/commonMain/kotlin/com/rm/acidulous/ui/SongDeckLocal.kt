@@ -23,7 +23,7 @@ fun songDeck(): SongDeck = LocalSongDeck.current
 /** The song [this] is for as a state, so a screen showing it follows its edits; null once it's gone. */
 fun SongDeck.shownSong(): Song? = when (deck) {
     0 -> AppState.song.value
-    1 -> AppState.queue.queued?.observed
+    1 -> AppState.queue.otherCopy?.observed
     else -> null
 }
 

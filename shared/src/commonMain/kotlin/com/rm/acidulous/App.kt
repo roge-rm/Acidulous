@@ -1103,7 +1103,7 @@ fun App(modifier: Modifier = Modifier) {
     var armed by remember { mutableStateOf(false) }
     var loopScene by remember { mutableStateOf(false) }
     // The last song's last scene loops for Settings > two songs, in the engine only. See RunOut.
-    var runOutLoop by remember { mutableStateOf(false) }
+    var runOutLoop by remember { mutableStateOf(com.rm.acidulous.model.RunOutLoop(false)) }
     var runOutHeld by remember { mutableStateOf(false) }
     var stopAtEnd by remember { mutableStateOf(false) }
     var queuedScene by remember { mutableStateOf(-1) }
@@ -1223,7 +1223,7 @@ fun App(modifier: Modifier = Modifier) {
      * safe, and if any saved song can't be read nothing is deleted.
      */
     fun sweepFreezes() {
-        val open = editor.withHistory() + AppState.queue.queued?.editor?.withHistory().orEmpty() + AppState.queue.questions()
+        val open = editor.withHistory() + AppState.queue.otherCopy?.editor?.withHistory().orEmpty() + AppState.queue.questions()
         val since = System.currentTimeMillis()
         scope.launch(Dispatchers.IO) {
             runCatching {
@@ -1703,7 +1703,7 @@ fun App(modifier: Modifier = Modifier) {
     }
     val onLoopScene: (Boolean) -> Unit = { on ->
         loopScene = on
-        NativeEngine.setLoopScene(on || runOutLoop)
+        NativeEngine.setLoopScene(on || runOutLoop.loop)
     }
 
     // A Launchpad Pro [MK3], played by the app. The surface decides what it
@@ -1871,7 +1871,7 @@ fun App(modifier: Modifier = Modifier) {
     // The song played notes go to: the open one, or the second song after a
     // pad or track of its was pressed.
     val lpPlayedDeck = AppState.playedDeck
-    val lpPlayedSong = (if (lpPlayedDeck.queued) AppState.queue.queued?.observed else null) ?: song
+    val lpPlayedSong = (if (lpPlayedDeck.queued) AppState.queue.otherCopy?.observed else null) ?: song
     val playedScale = lpPlayedSong.tracks.getOrNull(midiTrack)?.let { t ->
         val root = com.rm.acidulous.model.Scales.rootFor(lpPlayedSong, t)
         val classes = com.rm.acidulous.model.Scales.activeFor(lpPlayedSong, t)
@@ -2098,10 +2098,18 @@ fun App(modifier: Modifier = Modifier) {
                 NativeEngine.setLoopSong(song.loopSong && !live)
             }
             val atLast = live && playing && song.scenes.isNotEmpty() && position.scene == song.scenes.lastIndex
-            val loopLast = atLast && runOut == com.rm.acidulous.ui.RunOut.LoopLast
+            // Loop last scene: on from the last scene, stopped or playing; a short one is queued from the scene before.
+            val loopLast = if (live && runOut == com.rm.acidulous.ui.RunOut.LoopLast) {
+                com.rm.acidulous.model.runOutLoop(song, position.scene, NativeEngine.queuedScene, NativeEngine.stopAtEnd, runOutLoop)
+                    .let { if (!playing && it.queue >= 0) com.rm.acidulous.model.RunOutLoop(false) else it }
+            } else com.rm.acidulous.model.RunOutLoop(false)
             if (loopLast != runOutLoop) {
+                val was = runOutLoop
                 runOutLoop = loopLast
-                NativeEngine.setLoopScene(loopScene || loopLast)
+                // Queued before the loop goes on and cancelled after it goes off, so the scene before never loops.
+                if (loopLast.queue >= 0 && was.queue < 0) NativeEngine.queuedScene = loopLast.queue
+                NativeEngine.setLoopScene(loopScene || loopLast.loop)
+                if (was.queue >= 0 && loopLast.queue < 0 && !loopLast.loop && NativeEngine.queuedScene == was.queue) NativeEngine.queuedScene = -1
             }
             // Hold: clip mode once the last scene's last pass is in its final beat, once until the
             // song leaves that scene, so going back to song mode sticks.

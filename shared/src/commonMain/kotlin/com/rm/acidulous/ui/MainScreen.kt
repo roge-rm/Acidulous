@@ -254,7 +254,7 @@ fun MainScreen(
     // mode alike. The block touched last has the focus: undo, save, rename
     // and the settings windows act on its song.
     val other = queue.otherSong
-    val otherEditor = queue.queued?.editor
+    val otherEditor = queue.otherCopy?.editor
     val focusOther = other != null && otherEditor != null && queue.focusQueued
     // The place a song just left, shown as a band to queue the next song
     // into for a few bars, or until one is, then closed. Set as the
@@ -279,30 +279,30 @@ fun MainScreen(
         if (bottomB) return@LaunchedEffect
         val d = bottomDialog ?: return@LaunchedEffect
         bottomDialog = null
-        val gone = (d as? Dialog.OfSong)?.other == true && queue.queued == null
+        val gone = (d as? Dialog.OfSong)?.other == true && queue.otherCopy == null
         if (!gone && dialog == null) dialog = d
     }
     // A window on song B, top or bottom, closes when the song goes or another takes its place,
-    // so it doesn't open on the next one queued. One opened on a song playing out closes at once.
-    val queuedNow = queue.queued
+    // so it doesn't open on the next one queued. One opened on a dropped song playing out closes at once.
+    val queuedNow = queue.otherCopy
     fun closeOtherWindows() {
         if ((bottomDialog as? Dialog.OfSong)?.other == true) bottomDialog = null
         if ((dialog as? Dialog.OfSong)?.other == true) dialog = null
     }
     LaunchedEffect(queuedNow) { closeOtherWindows() }
-    LaunchedEffect(dialog, bottomDialog) { if (queue.queued == null) closeOtherWindows() }
+    LaunchedEffect(dialog, bottomDialog) { if (queue.otherCopy == null) closeOtherWindows() }
     val fEditor = if (focusOther) otherEditor!! else editor
     val fSong = if (focusOther) other!! else song
     // The header, readout, save, rename and undo up top: the focused song's, or with deck B
-    // on the bottom always place A's, whichever song was touched last. A song playing out in
-    // place A has nothing to save, rename or undo, so those are off.
+    // on the bottom always place A's, whichever song was touched last. A dropped song playing
+    // out in place A has nothing to save, rename or undo, so those are off.
     val aIsOther = bottomB && other != null && queue.slotOf(queue.playingDeck) != 0
     val hOther = if (bottomB && other != null) aIsOther && otherEditor != null else focusOther
     val hEditor = if (hOther) otherEditor!! else editor
     val hSong = if (aIsOther) other!! else if (bottomB) song else fSong
     val hEditable = !aIsOther || otherEditor != null
     // Place B's editor with deck B on the bottom, for the undo on its band there. Null
-    // when it's a song playing out, which has nothing to undo.
+    // when it's a dropped song playing out, which has nothing to undo.
     val bEditor = if (!bottomB || other == null) null else if (aIsOther) editor else otherEditor
     // The undo keys act on the song of the screen touched last.
     val kEditor = if (bEditor != null && KeyHub.onSecond) bEditor else if (hEditable) hEditor else null
@@ -389,7 +389,7 @@ fun MainScreen(
     val dialogHost: @Composable (Dialog?, (Dialog?) -> Unit) -> Unit = { cur, put ->
         // A window opened from the other song's block acts on it, and closes if it's gone.
         val onOther = (cur as? Dialog.OfSong)?.other == true
-        val otherQueued = queue.queued
+        val otherQueued = queue.otherCopy
         val dEd = if (onOther && otherQueued != null) otherQueued.editor else editor
         val dSong = if (onOther && otherQueued != null) otherQueued.observed else song
         val dDeck = (if (onOther) queue.queuedDeck else null) ?: queue.openDeck
@@ -551,7 +551,7 @@ fun MainScreen(
             }
             Dialog.Rename -> TextInputDialog(stringResource(Res.string.main_rename_title), hSong.name, onDismiss = { put(null) }) { name ->
                 put(null)
-                val q = if (hOther) queue.queued else null
+                val q = if (hOther) queue.otherCopy else null
                 if (name != hEditor.song.name) unlessTaken(name) {
                     if (q != null) {
                         val old = q.song.name
@@ -1205,7 +1205,7 @@ fun MainScreen(
             }
             // One song's track names, scene headers and clips, in [slot]'s
             // place. The open song's acts on the open deck and its editor;
-            // the other's on its own deck, and one playing out can only be
+            // the other's on its own deck, and a dropped one playing out can only be
             // launched. Its windows open with `other` set, so they act on its song.
             val songBlock: @Composable (slot: Int, scenesModifier: Modifier) -> Unit = { slot, scenesModifier ->
             val open = slot == openSlot
@@ -1440,7 +1440,7 @@ fun MainScreen(
                                         onOpenClip(trackIndex, scene.id, com.rm.acidulous.model.SongDeck.OPEN)
                                     } else if (editable) {
                                         queue.focus(true)
-                                        queue.queued?.let { onOpenClip(trackIndex, scene.id, it.id) }
+                                        queue.otherCopy?.let { onOpenClip(trackIndex, scene.id, it.id) }
                                     }
                                 },
                                 onSettings = { bDialog(Dialog.ClipSettings(trackIndex, scene.id, other = !open)) },
@@ -2543,7 +2543,7 @@ private fun keyLabel(song: Song): String? = song.key?.let { k ->
 @Composable
 private fun DeckDivider(
     song: Song, dirty: Boolean, height: Dp, focusLeft: Boolean, focusRight: Boolean,
-    /** A queued song rather than one playing out, which can only be listened to. */
+    /** A queued song rather than one playing out. */
     queued: Boolean, handedOver: Boolean,
     onHandOver: (glideBars: Int) -> Unit, onSave: () -> Unit, onUnload: () -> Unit,
     /** The open song's name, for its drop. */

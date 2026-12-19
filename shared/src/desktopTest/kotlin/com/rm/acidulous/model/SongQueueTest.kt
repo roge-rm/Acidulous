@@ -1263,9 +1263,12 @@ class SongQueueTest {
         // The jump to the song playing out moves the focus there, and back again.
         queue.focus(true)
         assertTrue(queue.focusQueued)
-        // It has nothing to edit: undo and the panels stay on the open song.
-        assertEquals(main, queue.focusedEditor)
-        assertFalse(queue.focusedDeck.queued)
+        // Undo, the panels and the keys act on it, as on a queued song.
+        val out = queue.focusedEditor!!
+        assertEquals("Open", out.song.name)
+        assertTrue(out !== main)
+        assertTrue(queue.focusedDeck.queued)
+        assertEquals(out, queue.focusedDeck.editor)
         queue.focus(false)
         assertFalse(queue.focusQueued)
 
@@ -1274,6 +1277,67 @@ class SongQueueTest {
         queue.poll(main.song)
         assertNull(queue.otherName)
         assertFalse(queue.focusQueued)
+    }
+
+    @Test
+    fun aSongPlayingOutCanBeEditedTillItUnloads() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        main.markSaved()
+        val queue = queueWith(dir, read, decks, main)
+        runBlocking { queue.queue("Next") }.getOrThrow()!!
+        queue.poll(main.song)
+        decks.state[1] = DeckHost.STARTED or DeckHost.ENDED
+        decks.quiet[0] = false
+        queue.poll(main.song)
+        queue.focus(true)
+        val out = queue.focusedEditor!!
+        out.editSong { it.copy(tempo = 97f) }
+        // The edit goes to its own deck and shows in its block; the open song is untouched.
+        assertEquals(97f, decks.last[0]!!.tempo)
+        assertEquals(97f, queue.otherSong!!.tempo)
+        assertEquals("Next", main.song.name)
+        assertTrue(queue.questions().any { it.name == "Open" && it.tempo == 97f })
+        out.undoSong()
+        assertEquals(Fixtures.song().tempo, queue.otherSong!!.tempo)
+        out.redoSong()
+
+        // Quiet, it unloads and asks about the edit.
+        decks.quiet[0] = true
+        queue.poll(main.song)
+        assertNull(queue.otherCopy)
+        assertEquals(listOf(97f), queue.asking.filter { it.name == "Open" }.map { it.tempo })
+    }
+
+    @Test
+    fun loopLastSceneLoopsFromTheLastScene() {
+        val song = Fixtures.song()
+        val none = RunOutLoop(false)
+        assertEquals(RunOutLoop(true), runOutLoop(song, 1, -1, false, none))
+        // A long last scene isn't queued from the one before.
+        assertEquals(none, runOutLoop(song, 0, -1, false, none))
+        val one = song.copy(scenes = song.scenes.take(1))
+        assertEquals(RunOutLoop(true), runOutLoop(one, 0, -1, false, none))
+    }
+
+    @Test
+    fun aShortLastSceneIsQueuedFromTheSceneBefore() {
+        val base = Fixtures.song()
+        // Two bars at 600 bpm: 800 ms.
+        val song = base.copy(scenes = base.scenes.dropLast(1) + base.scenes.last().copy(tempo = SceneTempo(600f)))
+        val none = RunOutLoop(false)
+        val armed = runOutLoop(song, 0, -1, false, none)
+        assertEquals(RunOutLoop(true, 1), armed)
+        // Still queued by it: stays. On the last scene the queue is used up and the loop holds it.
+        assertEquals(armed, runOutLoop(song, 0, 1, false, armed))
+        assertEquals(RunOutLoop(true), runOutLoop(song, 1, -1, false, armed))
+        // Cancelled or queued by hand, or a stop at the end: off.
+        assertEquals(none, runOutLoop(song, 0, -1, false, armed))
+        assertEquals(none, runOutLoop(song, 0, 0, false, armed))
+        assertEquals(none, runOutLoop(song, 0, -1, true, none))
+        // A scene already queued by hand isn't taken over.
+        assertEquals(none, runOutLoop(song, 0, 1, false, none))
     }
 
     @Test
