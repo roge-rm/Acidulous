@@ -131,6 +131,8 @@
     <string name="queue_menu">Morceau suivant…</string>
     <string name="queue_title">Morceau suivant</string>
     <string name="songs_queue">suivant</string>
+    <!-- An old song kept loaded after a change. -->
+    <string name="queue_kept">gardée : %s</string>
     <string name="queue_next">suivant : %s</string>
     <string name="queue_next_short">→ %s</string>
     <string name="queue_reading">lecture de %s…</string>

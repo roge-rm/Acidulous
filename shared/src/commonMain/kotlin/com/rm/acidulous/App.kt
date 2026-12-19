@@ -1104,6 +1104,7 @@ fun App(modifier: Modifier = Modifier) {
     var loopScene by remember { mutableStateOf(false) }
     // The last song's last scene loops for Settings > two songs, in the engine only. See RunOut.
     var runOutLoop by remember { mutableStateOf(false) }
+    var runOutHeld by remember { mutableStateOf(false) }
     var stopAtEnd by remember { mutableStateOf(false) }
     var queuedScene by remember { mutableStateOf(-1) }
     // One per rack, read back each poll while clip mode is on. The engine
@@ -2102,7 +2103,17 @@ fun App(modifier: Modifier = Modifier) {
                 runOutLoop = loopLast
                 NativeEngine.setLoopScene(loopScene || loopLast)
             }
-            if (atLast && runOut == com.rm.acidulous.ui.RunOut.Hold) com.rm.acidulous.ui.UiPrefs.chooseClipMode(true)
+            // Hold: clip mode once the last scene's last pass is in its final beat, once until the
+            // song leaves that scene, so going back to song mode sticks.
+            if (!atLast) runOutHeld = false
+            else if (runOut == com.rm.acidulous.ui.RunOut.Hold && !runOutHeld) {
+                val last = song.scenes.last()
+                val passTicks = (song.barsOf(last) * song.signatureOf(last).ticksPerBar).toLong()
+                if (position.repeat >= last.repeat - 1 && position.tickInIteration >= passTicks - com.rm.acidulous.model.PPQN) {
+                    runOutHeld = true
+                    onClipMode(true)
+                }
+            }
             countInBeats = countInBeatsOf(NativeEngine.countInRemaining)
             elapsedSeconds = (NativeEngine.elapsedMs / 1000).toInt()
             bpm = NativeEngine.tempo

@@ -93,6 +93,7 @@ internal fun QueueTag(queue: SongQueue, onChange: () -> Unit) {
             waiting != null -> stringResource(nextRes, short(waiting, most)) + " …"
             afterSounding != null -> stringResource(nextRes, short(afterSounding.song, most))
             q != null && queue.queuedSounding -> null
+            q != null && q.parked -> stringResource(Res.string.queue_kept, short(q.name, most))
             q != null -> stringResource(nextRes, short(q.name, most))
             else -> null
         }

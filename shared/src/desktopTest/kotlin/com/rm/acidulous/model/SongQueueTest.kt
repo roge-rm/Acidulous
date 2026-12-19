@@ -1371,6 +1371,47 @@ class SongQueueTest {
     }
 
     @Test
+    fun changingTheKeepSettingStartsTheCountOnAParkedSong() = withSongFile { dir, read ->
+        songFile(dir, Fixtures.song().copy(name = "Next"))
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        main.markSaved()
+        var now = 0L
+        val queue = SongQueue(decks, read, Dispatchers.IO, main)
+        queue.clockMs = { now }
+        queue.keepOldBars = -1
+        changeOver(queue, decks, main)
+        val barMs = (60_000f / main.song.tempo * main.song.signature.ticksPerBar / PPQN).toLong()
+        now += barMs * 10
+        queue.poll(main.song)
+        assertNotNull(queue.queued)
+        queue.keepOldBars = 2
+        now += barMs + 50
+        queue.poll(main.song)
+        assertNotNull(queue.queued)
+        now += barMs + 50
+        queue.poll(main.song)
+        assertNull(queue.queued)
+    }
+
+    @Test
+    fun aRestoredParkedSongCountsItsBars() = withSongFile { dir, read ->
+        val decks = FakeDecks()
+        val main = SongEditor(Fixtures.song().copy(name = "Open")) { _, _ -> }
+        main.markSaved()
+        var now = 0L
+        val queue = SongQueue(decks, read, Dispatchers.IO, main)
+        queue.clockMs = { now }
+        queue.keepOldBars = 1
+        val s = QueuedSession("Kept", ChangeSettings(), Fixtures.song().copy(name = "Kept"), null, 0, true)
+        assertNotNull(queue.restore(s, null))
+        val barMs = (60_000f / main.song.tempo * main.song.signature.ticksPerBar / PPQN).toLong()
+        now += barMs + 50
+        queue.poll(main.song)
+        assertNull(queue.queued)
+    }
+
+    @Test
     fun aSongWaitingForTheDeckUnloadsTheOldOneEvenWhenKept() = withSongFile { dir, read ->
         songFile(dir, Fixtures.song().copy(name = "Next"))
         songFile(dir, Fixtures.song().copy(name = "Third"))

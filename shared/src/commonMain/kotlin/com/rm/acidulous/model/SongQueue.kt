@@ -372,6 +372,11 @@ class SongQueue(
      * always unloads.
      */
     var keepOldBars = 0
+        set(v) {
+            if (field == v) return
+            field = v
+            if (queued?.parked == true) startKeptCount()
+        }
 
     /** Once the old song stops sounding, the open song moves to slot 0, so the playing song is always A. */
     var openOnTop = false
@@ -734,6 +739,10 @@ class SongQueue(
                 waiting = null
                 setWantsNext = next != null
             }
+            q?.parked == true && w == null && loading == null && setOpening == null -> if (next != null) {
+                unload()
+                setWantsNext = true
+            }
             q == null && w == null && loading == null && setOpening == null -> setWantsNext = next != null
         }
     }
@@ -764,6 +773,7 @@ class SongQueue(
         val q = load(s.name, s.song, s.settings, s.setEntry, s.transpose)
         if (baseline != null) q.editor.markSaved(baseline) else q.editor.markUnsaved()
         q.parked = s.parked
+        if (q.parked) startKeptCount()
         return q
     }
 
@@ -1131,10 +1141,15 @@ class SongQueue(
         k.parked = true
         queued = k
         if (focusAfterChange == FocusAfterChange.OldStops) focusQueued = false
-        keptBars = if (keepOldBars > 0) 0f else -1f
-        keptMark = clockMs()
+        startKeptCount()
         openToTop()
         applyPerform()
+    }
+
+    /** Starts counting bars for the parked song, if [keepOldBars] is more than 0. */
+    private fun startKeptCount() {
+        keptBars = if (keepOldBars > 0) 0f else -1f
+        keptMark = clockMs()
     }
 
     /**
@@ -1155,7 +1170,8 @@ class SongQueue(
         keptBars += ms * playing.tempo.coerceAtLeast(1f) / 60_000f * PPQN / playing.signature.ticksPerBar
         if (keptBars >= keepOldBars) {
             keptBars = -1f
-            unload()
+            queued = null
+            dropAsking(q)
         }
     }
 
