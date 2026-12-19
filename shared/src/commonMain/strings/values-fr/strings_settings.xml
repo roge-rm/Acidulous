@@ -34,6 +34,19 @@
         <item>côte à côte</item>
         <item>empilés</item>
     </string-array>
+    <string name="settings_crossfader">crossfader</string>
+    <string name="settings_crossfader_on">affiché sur</string>
+    <!-- In the order of CrossfaderOn. -->
+    <string-array name="settings_crossfader_on_choices">
+        <item>écran principal</item>
+        <item>second écran</item>
+        <item>les deux</item>
+    </string-array>
+    <string name="settings_crossfader_auto_hide">masquage auto</string>
+    <string-array name="settings_on_off_choices">
+        <item>oui</item>
+        <item>non</item>
+    </string-array>
     <string name="settings_size_second">taille du second écran</string>
     <string name="settings_size">taille</string>
     <!-- The desktop build's output choice; the phone has none. -->

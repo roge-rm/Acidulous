@@ -19,6 +19,7 @@
   one. GitHub sees the app's version and your internet address, as with any web
   page. Not there when F-Droid installed the app, since F-Droid tells you
   itself, or in the browser.
+- **crossfader** - **shown on** picks where the crossfader goes while a second screen is open: the main screen's status line, a strip along the bottom of every page of the second screen, or both. Only there while a second screen is open; without one it's in the status line. **auto-hide** on shows it only while two songs play, a change is queued or running, the one song left is turned down, or for 3 seconds after a controller moves it. Off by default.
 - **keyboard** - **keys…** opens the list of shortcuts, where you can change
   them and choose how letters play notes. See [A keyboard](11-keyboard.md).
 

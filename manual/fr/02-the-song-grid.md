@@ -145,7 +145,7 @@ directement à la place libérée.
 - Pour figer ou exporter un morceau, l’autre doit être arrêté.
 - Quand les deux jouent, le vumètre principal montre la sortie des deux, après
   le crossfader.
-- Le crossfader au-dessus de la barre du bas mélange les deux, A à gauche et
+- Le crossfader, dans la ligne d’état du bas, mélange les deux, A à gauche et
   B à droite, chaque bout portant le nom du morceau à cette place. Un
   enchaînement ne le bouge pas. Glissez sa poignée, et touchez-la deux fois pour la
   centrer. Au milieu, les deux sont à plein niveau. Il est aussi dans le

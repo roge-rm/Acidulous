@@ -135,7 +135,7 @@ the right of it. In a set the next song loads straight into the freed place.
 - Freezing or exporting one song needs the other one stopped.
 - While both play, the master meter shows the set's output, after the
   crossfader.
-- The crossfader above the bottom bar mixes the two, A at its left end and B
+- The crossfader, in the status line at the bottom, mixes the two, A at its left end and B
   at its right, each end named for the song in that place. A change doesn't
   move it. Drag its handle, and double tap the handle to centre it. In the
   middle both are at full level. It's also on the mixer, with a fader per

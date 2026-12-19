@@ -408,6 +408,18 @@ class SongQueue(
      */
     val showsCrossfader: Boolean get() = twoSongs || crossfaderToOther > 0.5f + CENTRE_NEAR
 
+    /** When a mapped controller last moved the crossfader, for [autoShows]. */
+    var controllerMoved by mutableStateOf<kotlin.time.TimeMark?>(null)
+        private set
+
+    /**
+     * With auto-hide on, whether the crossfader shows (given [showsCrossfader]): two songs
+     * are [playing], a change is queued or running, the one song left is turned down, or
+     * a controller moved it within [recent].
+     */
+    fun autoShows(playing: Boolean, recent: Boolean): Boolean =
+        crossfaderInUse(twoSongs, playing, queued != null || otherName != null || loading != null || waiting != null, crossfaderToOther > 0.5f + CENTRE_NEAR, recent)
+
     /** The song strips show: the crossfader does, or the open song's fader was left off unity. */
     val showsSongStrips: Boolean get() = showsCrossfader || faders[playingDeck] != SongFader()
 
@@ -825,6 +837,13 @@ class SongQueue(
             pickupLast = null
         }
         moveCrossfader(to)
+        controllerMoved = kotlin.time.TimeSource.Monotonic.markNow()
+    }
+
+    /** The crossfader from a controller that sends the open song first (Launchpad, Exquis). */
+    fun controlCrossfaderToOther(x: Float) {
+        moveCrossfaderToOther(x)
+        controllerMoved = kotlin.time.TimeSource.Monotonic.markNow()
     }
 
     /** Engages [pickup] for a move the controller didn't make. */
@@ -1084,6 +1103,16 @@ class SongQueue(
          * centred: a few pixels' drag, under 0.3 dB on the song turned down.
          */
         const val CENTRE_NEAR = 0.02f
+
+        /** How long the crossfader stays after a controller moves it, with auto-hide on. */
+        const val RECENT_MS = 3000L
+
+        /**
+         * The auto-hide rule: two songs [playing], a change [pending], the only song left
+         * turned down ([soleDown]), or a controller move [recent].
+         */
+        fun crossfaderInUse(twoSongs: Boolean, playing: Boolean, pending: Boolean, soleDown: Boolean, recent: Boolean): Boolean =
+            (twoSongs && playing) || pending || (!twoSongs && soleDown) || recent
 
         /** How close a controller's value has to come to the crossfader to pick it up: two CC steps. */
         const val PICKUP_NEAR = 2f / 127f

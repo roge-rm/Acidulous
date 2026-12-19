@@ -34,6 +34,19 @@
         <item>side by side</item>
         <item>stacked</item>
     </string-array>
+    <string name="settings_crossfader">crossfader</string>
+    <string name="settings_crossfader_on">shown on</string>
+    <!-- In the order of CrossfaderOn. -->
+    <string-array name="settings_crossfader_on_choices">
+        <item>main screen</item>
+        <item>second screen</item>
+        <item>both</item>
+    </string-array>
+    <string name="settings_crossfader_auto_hide">auto-hide</string>
+    <string-array name="settings_on_off_choices">
+        <item>on</item>
+        <item>off</item>
+    </string-array>
     <string name="settings_size_second">second screen size</string>
     <string name="settings_size">size</string>
     <!-- The desktop build's output choice; the phone has none. -->

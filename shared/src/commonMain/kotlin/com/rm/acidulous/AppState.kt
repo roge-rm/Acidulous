@@ -83,6 +83,9 @@ object AppState {
      */
     val secondScreenPresent: MutableState<Boolean> = mutableStateOf(false)
 
+    /** The transport is running, for screens that show things only while it does. */
+    val transportPlaying: MutableState<Boolean> = mutableStateOf(false)
+
     /** The companion is up and showing right now, so the main screen can hand things to it. */
     val secondScreenShown: MutableState<Boolean> = mutableStateOf(false)
 

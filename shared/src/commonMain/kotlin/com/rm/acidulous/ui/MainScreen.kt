@@ -364,6 +364,15 @@ fun MainScreen(
     // readout stays at the bottom either way, there's no room for it up there.
     val shape = screenShape()
     val landscape = shape == ScreenShape.Wide
+    // The crossfader goes in the status line when the window is wide enough for it, else in its
+    // own row. With a second screen open it can be there instead (Settings > display).
+    val windowW = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
+    val xfHere = queue.showsCrossfader && crossfaderOnMain()
+    val showsXf = xfHere && crossfaderWanted(queue)
+    val xfWide = windowW >= STATUS_CROSSFADER_WINDOW_W
+    val xfInStatus = showsXf && xfWide
+    // Auto-hide keeps the status line's height while the crossfader is away.
+    val xfReserve = xfHere && xfWide && !showsXf
     // The scene, the repeat and each track's launch without its tick change
     // rarely, so the screen recomposes only when they do. The ticks change
     // every poll and are read where they're shown: the readout, the scene
@@ -648,28 +657,29 @@ fun MainScreen(
                 }
             }
             val timeLabel = stringResource(Res.string.main_time_switch)
-            val timeText: @Composable RowScope.() -> Unit = {
-                Box(
-                    Modifier.alignByBaseline().padding(start = 12.dp)
-                        .then(if (clipMode) Modifier else Modifier.clickable(onClickLabel = timeLabel) { UiPrefs.nextSongTime() }),
-                ) { BarReadout(time, Acid.colors.textHi) }
-            }
             // Square screens get one line instead of two, since the grid pays
             // for every line here: the position first, then the engine's
             // numbers cut where they run out.
+            val middle: (@Composable () -> Unit)? = if (xfInStatus) {
+                { CrossfaderLine(queue, song.name, Modifier.fillMaxSize(), compact = true) }
+            } else null
+            val rightSide: @Composable () -> Unit = {
+                Box(
+                    Modifier.padding(start = 12.dp)
+                        .then(if (clipMode) Modifier else Modifier.clickable(onClickLabel = timeLabel) { UiPrefs.nextSongTime() }),
+                ) { BarReadout(time, Acid.colors.textHi) }
+            }
             if (shape == ScreenShape.Square) {
-                Row(Modifier.fillMaxWidth()) {
-                    Box(Modifier.weight(1f, fill = false).alignByBaseline()) { BarReadout(where, whereColour) }
-                    Box(Modifier.weight(1f).padding(start = 12.dp).alignByBaseline()) {
-                        if (UiPrefs.showDiagnostics) LiveReadout(diagnostics, Acid.colors.textFaint, size = 10)
+                StatusLine(Modifier.fillMaxWidth(), middle, reserve = xfReserve, left = {
+                    Row {
+                        Box(Modifier.weight(1f, fill = false)) { BarReadout(where, whereColour) }
+                        Box(Modifier.weight(1f).padding(start = 12.dp)) {
+                            if (UiPrefs.showDiagnostics) LiveReadout(diagnostics, Acid.colors.textFaint, size = 10)
+                        }
                     }
-                    timeText()
-                }
+                }, right = rightSide)
             } else {
-                Row(Modifier.fillMaxWidth()) {
-                    Box(Modifier.weight(1f).alignByBaseline()) { BarReadout(where, whereColour) }
-                    timeText()
-                }
+                StatusLine(Modifier.fillMaxWidth(), middle, reserve = xfReserve, left = { BarReadout(where, whereColour) }, right = rightSide)
                 if (UiPrefs.showDiagnostics) LiveReadout(diagnostics, Acid.colors.textFaint, size = 10)
             }
     }
@@ -1707,7 +1717,7 @@ fun MainScreen(
         }
         })
 
-        CrossfaderRow(queue, song.name)
+        if (showsXf && !xfInStatus) CrossfaderRow(queue, song.name)
         // In landscape the pills are in the header and this is just the
         // readout, with the bar behind it so it doesn't read as part of the
         // grid.

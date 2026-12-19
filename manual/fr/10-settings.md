@@ -22,6 +22,7 @@
   votre adresse internet, comme pour n’importe quelle page web. Absent quand
   F-Droid a installé l’appli, puisque F-Droid vous
   prévient lui-même, et dans le navigateur.
+- **crossfader** - **affiché sur** choisit où va le crossfader quand un second écran est ouvert : la ligne d’état de l’écran principal, une bande au bas de chaque page du second écran, ou les deux. Seulement là quand un second écran est ouvert; sans second écran, il est dans la ligne d’état. **masquage auto** activé ne l’affiche que pendant que deux morceaux jouent, qu’un changement est en attente ou en cours, que le seul morceau restant est baissé, ou 3 secondes après qu’un contrôleur le bouge. Désactivé par défaut.
 - **clavier** - **touches…** ouvre la liste des raccourcis, où vous pouvez les
   changer et choisir comment les lettres jouent des notes. Voir [Un clavier](11-keyboard.md).
 

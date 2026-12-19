@@ -1089,6 +1089,7 @@ fun App(modifier: Modifier = Modifier) {
     var lateCallbacks by remember { mutableStateOf(0L) }
     var stalled by remember { mutableStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
+    androidx.compose.runtime.SideEffect { AppState.transportPlaying.value = playing }
     var bpm by remember { mutableStateOf(120f) }
     var armed by remember { mutableStateOf(false) }
     var loopScene by remember { mutableStateOf(false) }
@@ -1796,7 +1797,7 @@ fun App(modifier: Modifier = Modifier) {
                 (if (a.other) q?.editor else editor)?.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(mute = !t.mixer.mute)) }
             is com.rm.acidulous.midi.launchpad.LpAction.ToggleSolo ->
                 (if (a.other) q?.editor else editor)?.edit(a.track) { t -> t.copy(mixer = t.mixer.copy(solo = !t.mixer.solo)) }
-            is com.rm.acidulous.midi.launchpad.LpAction.Crossfader -> queue.moveCrossfaderToOther(a.value)
+            is com.rm.acidulous.midi.launchpad.LpAction.Crossfader -> queue.controlCrossfaderToOther(a.value)
             // The jump button: focus and the played song move to that song, on the same track if it has one.
             // A song playing out takes the focus but not the played track: it can't be played into.
             is com.rm.acidulous.midi.launchpad.LpAction.FocusSong -> {

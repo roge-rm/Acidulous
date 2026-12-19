@@ -162,6 +162,17 @@ private fun DisplayTab(open: SettingsOpen) {
             // Its own window, since twenty actions would make every page this tall.
             SwitchGrid(stringResource(Res.string.settings_keyboard), listOf(stringResource(Res.string.settings_keys_button)), -1) { open.keys.value = true }
         }
+        WindowCard(stringResource(Res.string.settings_crossfader)) {
+            // In the order of CrossfaderOn. Only while a second screen is open.
+            if (com.rm.acidulous.AppState.secondScreenShown.value && UiPrefs.secondScreen) {
+                SwitchGrid(stringResource(Res.string.settings_crossfader_on), stringArrayResource(Res.array.settings_crossfader_on_choices).toList(), UiPrefs.crossfaderOn.ordinal, columns = 3) {
+                    UiPrefs.chooseCrossfaderOn(CrossfaderOn.entries[it])
+                }
+            }
+            SwitchGrid(stringResource(Res.string.settings_crossfader_auto_hide), stringArrayResource(Res.array.settings_on_off_choices).toList(), if (UiPrefs.crossfaderAutoHide) 0 else 1) {
+                UiPrefs.chooseCrossfaderAutoHide(it == 0)
+            }
+        }
     }
     // Only shown when the screen can't give the size asked for. See
     // ui/UiScale.kt for the cap.

@@ -1275,4 +1275,19 @@ class SongQueueTest {
         assertNull(queue.otherName)
         assertFalse(queue.focusQueued)
     }
+
+    @Test
+    fun autoHideShowsTheCrossfaderOnlyWhileItIsInUse() {
+        val use = SongQueue.Companion::crossfaderInUse
+        // Two songs: only while playing.
+        assertTrue(use(true, true, false, false, false))
+        assertFalse(use(true, false, false, false, false))
+        // A change queued or running.
+        assertTrue(use(true, false, true, false, false))
+        // The only song left, turned down, but not at the end that leaves it full.
+        assertTrue(use(false, true, false, true, false))
+        assertFalse(use(false, true, false, false, false))
+        // A controller moved it a moment ago.
+        assertTrue(use(false, false, false, false, true))
+    }
 }

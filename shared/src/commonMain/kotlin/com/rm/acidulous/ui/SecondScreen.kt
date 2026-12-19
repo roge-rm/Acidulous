@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -183,7 +184,7 @@ private fun SecondScreen() {
     val editor = trackDeck.editor ?: AppState.editor
     val mixSong = mixDeck.shownSong() ?: AppState.song.value
     val mixEditor = mixDeck.editor ?: AppState.editor
-    CompositionLocalProvider(LocalSongDeck provides trackDeck) {
+    CompositionLocalProvider(LocalSongDeck provides trackDeck, LocalCrossfaderRow provides AppState.queue.showsCrossfader) {
         SecondScreenPages(hooks, top, rack, trackIndex, sceneId, song, editor, mixDeck, mixSong, mixEditor)
     }
 }
@@ -320,6 +321,12 @@ private fun SecondScreenPages(
                 }
             }
             else -> PlayArea(song, editor, track, index, selectedPad, { selectedPad = it }, body)
+        }
+        // The set's crossfader, on every page, unless it's set to the main screen. With auto-hide
+        // the strip keeps its room while it's away.
+        if (queue.showsCrossfader && UiPrefs.crossfaderOn != CrossfaderOn.Main) {
+            val strip = Modifier.fillMaxWidth().padding(top = 4.dp).height(24.dp)
+            if (crossfaderWanted(queue)) CrossfaderLine(queue, mixSong.name, strip, compact = true) else Spacer(strip)
         }
     }
 }
