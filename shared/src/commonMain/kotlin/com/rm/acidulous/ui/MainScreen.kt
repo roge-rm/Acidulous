@@ -7,6 +7,8 @@ import com.rm.acidulous.util.format
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
@@ -218,6 +220,8 @@ fun MainScreen(
     var lostKeys by remember { mutableStateOf(0 to 0) }
     // A line under the header for a moment: "Saved", or what was just removed with an undo for it.
     var note by remember { mutableStateOf<Note?>(null) }
+    // Where the header ends, in the screen's own pixels: where the floating messages sit.
+    var noticeY by remember { mutableIntStateOf(0) }
     LaunchedEffect(note) {
         val n = note ?: return@LaunchedEffect
         kotlinx.coroutines.delay(n.ms)
@@ -859,7 +863,8 @@ fun MainScreen(
         KeyAction.FileMenu to { fileMenu = true },
         KeyAction.Help to { dialog = Dialog.Help },
     )
-    Column(modifier.fillMaxSize().background(Acid.colors.bg)) {
+    Box(modifier.fillMaxSize().background(Acid.colors.bg)) {
+    Column(Modifier.fillMaxSize()) {
         // --- Header: song, structure undo, file ----------------------------------------
         CutoutRow(
             Modifier.fillMaxWidth(),
@@ -926,18 +931,8 @@ fun MainScreen(
             LoadMeter()
         }
         UpdateReminder()
-        note?.let { n ->
-            // An undo is only offered while the song is as the edit left it.
-            val by = n.by ?: editor
-            val undoable = n.after != null && n.after == by.song && by.canUndoSong()
-            if (n.after == null || undoable) NoticeLine(
-                n.text, { note = null },
-                action = if (undoable) stringResource(Res.string.main_note_undo) to { by.undoSong(); note = null } else null,
-            )
-        }
-        if (lostKeys.first > 0) {
-            NoticeLine(pluralStringResource(Res.plurals.mods_lost_key, lostKeys.first, lostKeys.first), { lostKeys = 0 to lostKeys.second })
-        }
+        // Where the messages float: just under the header, over what's below, taking no room.
+        Spacer(Modifier.onGloballyPositioned { noticeY = it.positionInParent().y.toInt() })
 
         // --- Song section -----------------------------------------------------------------
         // Saveable, so a rotation keeps the scroll position and zoom.
@@ -1729,6 +1724,23 @@ fun MainScreen(
         } else {
             footerSlot()
         }
+    }
+    // The messages float over the screen, so showing one moves nothing. The box is only as big
+    // as the messages, so touches outside it reach what's below.
+    Column(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, noticeY) }.fillMaxWidth()) {
+        note?.let { n ->
+            // An undo is only offered while the song is as the edit left it.
+            val by = n.by ?: editor
+            val undoable = n.after != null && n.after == by.song && by.canUndoSong()
+            if (n.after == null || undoable) NoticeLine(
+                n.text, { note = null },
+                action = if (undoable) stringResource(Res.string.main_note_undo) to { by.undoSong(); note = null } else null,
+            )
+        }
+        if (lostKeys.first > 0) {
+            NoticeLine(pluralStringResource(Res.plurals.mods_lost_key, lostKeys.first, lostKeys.first), { lostKeys = 0 to lostKeys.second })
+        }
+    }
     }
 
     // --- Dialogs ------------------------------------------------------------------------------
