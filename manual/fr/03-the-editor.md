@@ -159,8 +159,10 @@ puce est aussi sur téléphone. Tant que les touches suivent la gamme, la case d
 l’octave est teintée et nomme la première touche, comme D4, au lieu de C4.
 
 Maintenez **toutes** pour remplacer les touches par une grille de pads, et
-encore pour revenir. C’est réglé par piste, et maintenir l’octave ouvre alors la
-fenêtre de la grille (voir Réglages, second écran).
+encore pour revenir. C’est réglé par piste. Les pads remplissent la largeur, la
+bande grandit pour deux rangées, et avec une gamme active seules ses notes y
+sont. Maintenir l’octave ouvre alors la fenêtre de la grille (voir Réglages,
+second écran).
 
 Glissez vers le haut ou le bas la rangée de commandes juste au-dessus des
 touches pour agrandir ou réduire le clavier.

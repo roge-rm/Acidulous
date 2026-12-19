@@ -34,6 +34,7 @@ import com.rm.acidulous.res.*
 import com.rm.acidulous.ui.theme.Acid
 import com.rm.acidulous.util.Math
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** How a scale running in key is laid out on the note grid. */
 enum class GridLayout { Isomorphic, Scale, PianoRows }
@@ -122,50 +123,62 @@ internal class GridNotes(
 }
 
 /** The smallest a pad gets. Fewer pads, not smaller ones. */
-private val PadMin = 36.dp
+internal val PadMin = 36.dp
 private val PadGap = 3.dp
 
-/** [wantCols] by [wantRows] square pads centred in [w] by [h] px, with fewer if they'd be under [padMin]. */
-private class GridFit(w: Float, h: Float, wantCols: Int, wantRows: Int, padMin: Float) {
+/**
+ * [wantCols] by [wantRows] square pads centred in [w] by [h] px, with fewer if
+ * they'd be under [padMin]. With [fill] the rows still come from [wantRows]
+ * and the height, but the columns fill the width, so the pads come out about
+ * square with no margins either side.
+ */
+private class GridFit(w: Float, h: Float, wantCols: Int, wantRows: Int, padMin: Float, fill: Boolean = false) {
     val cols: Int
     val rows: Int
     init {
         var c = wantCols.coerceAtLeast(1)
         var r = wantRows.coerceAtLeast(1)
-        while (minOf(w / c, h / r) < padMin && (c > 1 || r > 1)) {
+        if (fill) {
+            r = minOf(r, (h / padMin).toInt()).coerceAtLeast(1)
+            val tall = h / r
+            c = (w / tall).roundToInt().coerceAtMost((w / padMin).toInt()).coerceAtLeast(1)
+        } else while (minOf(w / c, h / r) < padMin && (c > 1 || r > 1)) {
             if ((w / c <= h / r && c > 1) || r == 1) c-- else r--
         }
         cols = c
         rows = r
     }
-    val side = minOf(w / cols, h / rows)
-    val x0 = (w - cols * side) / 2f
-    val y0 = (h - rows * side) / 2f
+    /** A pad's width and height, each with its gap. */
+    val padW = if (fill) w / cols else minOf(w / cols, h / rows)
+    val padH = if (fill) h / rows else padW
+    val x0 = (w - cols * padW) / 2f
+    val y0 = (h - rows * padH) / 2f
 
     /** Row (0 at the bottom) and column under [p], or null between or outside the pads. */
     fun cellAt(p: Offset): Pair<Int, Int>? {
-        val cx = ((p.x - x0) / side).let { if (it < 0f) return null else it.toInt() }
-        val cy = ((p.y - y0) / side).let { if (it < 0f) return null else it.toInt() }
+        val cx = ((p.x - x0) / padW).let { if (it < 0f) return null else it.toInt() }
+        val cy = ((p.y - y0) / padH).let { if (it < 0f) return null else it.toInt() }
         if (cx >= cols || cy >= rows) return null
         return (rows - 1 - cy) to cx
     }
 
     /** How far up its pad a touch landed, 0 at the bottom edge and 1 at the top. */
     fun strikeAt(p: Offset): Float {
-        if (side <= 0f) return 1f
+        if (padH <= 0f) return 1f
         val y = p.y - y0
-        val inPad = y - kotlin.math.floor(y / side) * side
-        return (1f - inPad / side).coerceIn(0f, 1f)
+        val inPad = y - kotlin.math.floor(y / padH) * padH
+        return (1f - inPad / padH).coerceIn(0f, 1f)
     }
 
-    fun topLeft(row: Int, col: Int) = Offset(x0 + col * side, y0 + (rows - 1 - row) * side)
+    fun topLeft(row: Int, col: Int) = Offset(x0 + col * padW, y0 + (rows - 1 - row) * padH)
 }
 
 /**
  * The note grid: square pads, [UiPrefs.gridCols] by [UiPrefs.gridRows], playing [rack] the way
  * [PianoKeys] does: one note per finger, sliding moves between pads, higher
  * on a pad is harder. The root is lit. Out-of-scale notes aren't there, or with
- * [allNotes] are dimmed.
+ * [allNotes] are dimmed. [layout] overrides the grid window's, and [fill]
+ * fills the width with columns (see [GridFit]).
  */
 @Composable
 fun NoteGrid(
@@ -176,17 +189,19 @@ fun NoteGrid(
     modifier: Modifier = Modifier,
     noteSpelling: Map<Int, String> = emptyMap(),
     allNotes: Boolean = false,
+    layout: GridLayout = UiPrefs.gridLayout,
+    fill: Boolean = false,
 ) {
     val c = Acid.colors
     val measurer = rememberTextMeasurer()
-    val notes = remember(scalePitchClasses, scaleRoot, octave, allNotes, UiPrefs.gridLayout, UiPrefs.gridRowSemis, UiPrefs.gridRowSteps) {
-        GridNotes(scalePitchClasses, scaleRoot, octave, allNotes, UiPrefs.gridLayout, UiPrefs.gridRowSemis, UiPrefs.gridRowSteps)
+    val notes = remember(scalePitchClasses, scaleRoot, octave, allNotes, layout, UiPrefs.gridRowSemis, UiPrefs.gridRowSteps) {
+        GridNotes(scalePitchClasses, scaleRoot, octave, allNotes, layout, UiPrefs.gridRowSemis, UiPrefs.gridRowSteps)
     }
     var held by remember { mutableStateOf(mapOf<Long, Int>()) }
     var strikes by remember { mutableStateOf(mapOf<Int, Float>()) }
     Box(
         modifier.pointerInput(notes, rack) {
-            val fitOf = { GridFit(size.width.toFloat(), size.height.toFloat(), UiPrefs.gridCols, UiPrefs.gridRows, PadMin.toPx()) }
+            val fitOf = { GridFit(size.width.toFloat(), size.height.toFloat(), UiPrefs.gridCols, UiPrefs.gridRows, PadMin.toPx(), fill) }
             // The loop owns which notes are down, as in PianoKeys.
             val down = HashMap<Long, Int>()
             val force = HashMap<Int, Float>()
@@ -245,7 +260,7 @@ fun NoteGrid(
             Modifier.fillMaxSize()
                 .then(if (KeyHub.playMode) Modifier.border(2.dp, c.accent, RoundedCornerShape(3.dp)) else Modifier),
         ) {
-            val fit = GridFit(size.width, size.height, UiPrefs.gridCols, UiPrefs.gridRows, PadMin.toPx())
+            val fit = GridFit(size.width, size.height, UiPrefs.gridCols, UiPrefs.gridRows, PadMin.toPx(), fill)
             val gap = PadGap.toPx()
             val corner = CornerRadius(4.dp.toPx())
             val down = held.values.toSet() + KeyHub.lit.mapNotNull { (r, note) -> note.takeIf { r == rack } }
@@ -253,7 +268,8 @@ fun NoteGrid(
             for (row in 0 until fit.rows) for (col in 0 until fit.cols) {
                 val note = notes.noteAt(row, col) ?: continue
                 val tl = fit.topLeft(row, col) + Offset(gap / 2f, gap / 2f)
-                val s = fit.side - gap
+                val pw = fit.padW - gap
+                val s = fit.padH - gap
                 val root = notes.isRoot(note)
                 // Without a scale the black-key notes are darker so the grid can be read.
                 val face = when {
@@ -262,11 +278,11 @@ fun NoteGrid(
                     notes.chromatic && isBlackKey(note) -> c.card
                     else -> c.raised
                 }
-                drawRoundRect(face, tl, Size(s, s), corner)
+                drawRoundRect(face, tl, Size(pw, s), corner)
                 if (note in down) {
                     // Lit from the bottom edge to where the finger landed, as the keys are.
                     val fill = s * (strikes[note] ?: 1f)
-                    drawRoundRect(c.teal, Offset(tl.x, tl.y + s - fill), Size(s, fill), corner)
+                    drawRoundRect(c.teal, Offset(tl.x, tl.y + s - fill), Size(pw, fill), corner)
                 }
                 val laid = measurer.measure(
                     AnnotatedString(noteName(note, noteSpelling)),
@@ -275,19 +291,20 @@ fun NoteGrid(
                 drawText(laid, topLeft = Offset(tl.x + 5f, tl.y + s - laid.size.height - 4f))
             }
         }
-        PadsForTalkBack(rack, notes, noteSpelling)
+        PadsForTalkBack(rack, notes, noteSpelling, fill)
     }
 }
 
 /** One TalkBack button per pad, named for its note; a double tap plays it briefly. */
 @Composable
-private fun PadsForTalkBack(rack: Int, notes: GridNotes, spelling: Map<Int, String>) {
+private fun PadsForTalkBack(rack: Int, notes: GridNotes, spelling: Map<Int, String>, fill: Boolean) {
     val density = LocalDensity.current
     val resources = AppStrings
     val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val fit = with(density) { GridFit(maxWidth.toPx(), maxHeight.toPx(), UiPrefs.gridCols, UiPrefs.gridRows, PadMin.toPx()) }
-        val side = with(density) { fit.side.toDp() }
+        val fit = with(density) { GridFit(maxWidth.toPx(), maxHeight.toPx(), UiPrefs.gridCols, UiPrefs.gridRows, PadMin.toPx(), fill) }
+        val padW = with(density) { fit.padW.toDp() }
+        val padH = with(density) { fit.padH.toDp() }
         // Bottom row first, so TalkBack reads up in pitch.
         for (row in 0 until fit.rows) for (col in 0 until fit.cols) {
             val note = notes.noteAt(row, col) ?: continue
@@ -295,7 +312,7 @@ private fun PadsForTalkBack(rack: Int, notes: GridNotes, spelling: Map<Int, Stri
             Box(
                 Modifier
                     .offset { IntOffset(tl.x.toInt(), tl.y.toInt()) }
-                    .size(side)
+                    .size(padW, padH)
                     .button(spokenNote(note, spelling, resources), onClick = {
                         NativeEngine.noteOn(rack, note, 100)
                         scope.launch { kotlinx.coroutines.delay(300); NativeEngine.noteOff(rack, note) }

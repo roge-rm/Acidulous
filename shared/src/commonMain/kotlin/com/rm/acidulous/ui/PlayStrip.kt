@@ -291,10 +291,13 @@ fun PlayStrip(
             val root = Scales.rootFor(song, track)
             val spelling = Scales.spellingFor(song, track)
             val allNotes = UiPrefs.gridAllNotes
+            // In the editor the pads fill the strip's width and hold only
+            // playable notes, so no blank pads whatever the grid window says.
             if (UiPrefs.usesGrid(track.id)) NoteGrid(
                 deck.rack(trackIndex), scale, root, octave,
                 Modifier.weight(1f).fillMaxHeight().padding(horizontal = 3.dp),
                 noteSpelling = spelling, allNotes = allNotes,
+                layout = if (roomy) UiPrefs.gridLayout else GridLayout.Scale, fill = !roomy,
             )
             else if (!roomy) PianoKeys(
                 deck.rack(trackIndex), scale, root, octave,
@@ -413,6 +416,12 @@ private val PerfWideMin = 52.dp + 112.dp + 52.dp + FoldMarkW + 20.dp + OctaveW +
  * performance row instead.
  */
 internal val PadsGrip = 18.dp
+/**
+ * The least [PlayStrip] height for two rows of note pads in the editor: the
+ * performance row and its gap (34 dp, see the keys row's height) and two pads
+ * a little over [PadMin].
+ */
+internal val GridStripMin = 34.dp + (PadMin + 8.dp) * 2
 /** The keyboard's strip of chips, and the pads' grip when it holds the patch. */
 internal val KeysStripH = 36.dp
 /** About what the patch bar takes in the strip with a typical name, see [PerfWideMin]. */
