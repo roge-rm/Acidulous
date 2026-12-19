@@ -24,17 +24,22 @@ fun isAppOwn(context: Context, dir: File): Boolean {
  * The real folder behind a tree [uri] from the folder picker, or null when it
  * isn't on storage of this device (Drive and other providers hand out
  * documents that aren't files). Internal storage and cards are found by
- * their volume id.
+ * their volume id. File managers in the picker (MiXplorer and the like) use
+ * the same "volume:path" ids, so they're taken when the folder is there.
  */
 fun treeToPath(context: Context, uri: Uri): File? {
-    if (!DocumentsContract.isTreeUri(uri) || uri.authority != "com.android.externalstorage.documents") return null
-    val id = DocumentsContract.getTreeDocumentId(uri)
+    if (!DocumentsContract.isTreeUri(uri)) return null
+    val system = uri.authority == "com.android.externalstorage.documents"
+    val id = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
+    if (':' !in id) return null
     val volume = id.substringBefore(':')
-    val sub = id.substringAfter(':', "")
+    val sub = id.substringAfter(':', "").trim('/')
     val root = if (volume == "primary") Environment.getExternalStorageDirectory() else {
+        if (volume.isEmpty() || '/' in volume) return null
         val manager = context.getSystemService(StorageManager::class.java)
         val found = if (Build.VERSION.SDK_INT >= 30) manager.storageVolumes.firstOrNull { it.uuid.equals(volume, ignoreCase = true) }?.directory else null
         found ?: File("/storage/$volume").takeIf { it.isDirectory }
     } ?: return null
-    return if (sub.isEmpty()) root else File(root, sub)
+    val dir = if (sub.isEmpty()) root else File(root, sub)
+    return if (system || dir.isDirectory) dir else null
 }
