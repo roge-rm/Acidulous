@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rm.acidulous.AppState
@@ -256,7 +257,7 @@ fun PlayStrip(
                 onHold = { UiPrefs.chooseGrid(track.id, !UiPrefs.usesGrid(track.id)) },
                 holdLabel = stringResource(if (UiPrefs.usesGrid(track.id)) Res.string.second_piano else Res.string.second_grid),
                 // Full row height like the chips beside it.
-                inset = 0.dp,
+                inset = 0.dp, textSize = 9.sp,
             ) { UiPrefs.chooseGridAllNotes(!UiPrefs.gridAllNotes) }
             if (roomy) LayoutChip(
                 UiPrefs.usesGrid(track.id), Modifier.fillMaxHeight(),
@@ -369,7 +370,7 @@ private fun KeyChip(all: Boolean, modifier: Modifier = Modifier, onAll: (Boolean
 
 @Composable
 private fun LayoutHalf(
-    label: String, on: Boolean, modifier: Modifier, onHold: (() -> Unit)? = null, holdLabel: String = "", inset: Dp = 4.dp, onClick: () -> Unit,
+    label: String, on: Boolean, modifier: Modifier, onHold: (() -> Unit)? = null, holdLabel: String = "", inset: Dp = 4.dp, textSize: TextUnit = AcidText.label, onClick: () -> Unit,
 ) {
     val c = Acid.colors
     Box(
@@ -389,7 +390,7 @@ private fun LayoutHalf(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                label, color = if (on) c.accent else c.textDim, fontSize = AcidText.label,
+                label, color = if (on) c.accent else c.textDim, fontSize = textSize,
                 fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
             )
         }
