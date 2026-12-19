@@ -17,9 +17,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.rm.acidulous.AppHost
@@ -39,6 +41,10 @@ import com.rm.acidulous.ui.previewKey
 import com.rm.acidulous.ui.watchPointer
 import com.rm.acidulous.util.FilePrefs
 import java.io.File
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 /** Whether the screen is too small for a 1280 x 800 window. */
 private fun smallScreen(): Boolean = runCatching {
@@ -172,10 +178,16 @@ fun main(args: Array<String>) {
     // Right-click acts as a long press: see RightClickHold.
     RightClickHold.install()
 
+    val windowStore = FilePrefs(File(config, "window.properties"))
+    val saved = WindowPrefs.load(windowStore)?.fitted(WindowPrefs.screens())
+    // The window as it is now, kept on every change and saved at quit.
+    var current = saved ?: WindowPrefs(null, null, 1280, 800, WindowPlacement.Floating)
+
     application {
         // The window's close button (Alt+F4), holding B on the song screen, and
         // Quit on a Mac. The session's last edits are saved first.
         fun quit() {
+            if (!gameMode) current.save(windowStore)
             com.rm.acidulous.OnQuit.run()
             // A set recording's file is only whole once it's stopped.
             com.rm.acidulous.ui.SetRecorder.stop()
@@ -184,18 +196,51 @@ fun main(args: Array<String>) {
             exitApplication()
         }
         (AppHost.current as? DesktopHost)?.onQuit = ::quit
-        // Open maximised if the screen is smaller than the window (like a
-        // Pi's 720 pixel screen) instead of running off the edges.
+        // Open as it was left. The first time, maximised if the screen is
+        // smaller than the window (like a Pi's 720 pixel screen) instead of
+        // running off the edges.
         val window = rememberWindowState(
-            size = DpSize(1280.dp, 800.dp),
+            size = DpSize(current.width.dp, current.height.dp),
+            position = if (current.x != null && current.y != null) {
+                WindowPosition.Absolute(current.x!!.dp, current.y!!.dp)
+            } else {
+                WindowPosition.PlatformDefault
+            },
             placement = when {
                 gameMode -> WindowPlacement.Fullscreen
+                saved != null -> saved.placement
                 smallScreen() -> WindowPlacement.Maximized
                 else -> WindowPlacement.Floating
             },
         )
         // What F11 goes back to: the window as it was, maximised or not.
-        var before by remember { mutableStateOf(WindowPlacement.Floating) }
+        var before by remember { mutableStateOf(saved?.before ?: WindowPlacement.Floating) }
+        // Keep the floating bounds only while floating, so unmaximising after
+        // a restart gives the old size, not the whole screen. Saved after a
+        // pause too, in case the app is killed instead of quit.
+        LaunchedEffect(Unit) {
+            snapshotFlow { Triple(window.placement, window.size, window.position) to before }
+                .collectLatest { (now, back) ->
+                    // Maximising resizes and changes placement in two
+                    // events, in either order, so wait for both.
+                    delay(300)
+                    val (placement, size, position) = now
+                    current = if (placement == WindowPlacement.Floating && size.isSpecified) {
+                        val at = position as? WindowPosition.Absolute
+                        current.copy(
+                            x = at?.x?.value?.roundToInt() ?: current.x,
+                            y = at?.y?.value?.roundToInt() ?: current.y,
+                            width = size.width.value.roundToInt(),
+                            height = size.height.value.roundToInt(),
+                            placement = placement,
+                            before = back,
+                        )
+                    } else {
+                        current.copy(placement = placement, before = back)
+                    }
+                    if (!gameMode) current.save(windowStore)
+                }
+        }
         Window(
             onCloseRequest = ::quit,
             title = "Acidulous",
@@ -229,6 +274,20 @@ fun main(args: Array<String>) {
             // UiPrefs.screenScale.
             // Another launch while running brings this window forward.
             val frame = this.window
+            // The first bounds are set before the window manager's borders
+            // are known, so on Linux they come out a few pixels off and would
+            // creep on every start. Set them again the first time the window
+            // is up and floating, which for a maximised one is when it's
+            // unmaximised.
+            LaunchedEffect(Unit) {
+                val was = saved ?: return@LaunchedEffect
+                delay(500)
+                snapshotFlow { window.placement }.first { it == WindowPlacement.Floating }
+                delay(300)
+                if (window.placement != WindowPlacement.Floating) return@LaunchedEffect
+                window.size = DpSize(was.width.dp, was.height.dp)
+                if (was.x != null && was.y != null) window.position = WindowPosition.Absolute(was.x.dp, was.y.dp)
+            }
             // Files handed to the app go to the import one at a time.
             LaunchedEffect(Unit) {
                 OpenFiles.running = true
