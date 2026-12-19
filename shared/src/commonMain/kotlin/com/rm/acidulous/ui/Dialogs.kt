@@ -1253,8 +1253,6 @@ private fun DialogShell(
     body: @Composable () -> Unit,
 ) {
     var bodyViewport by remember { androidx.compose.runtime.mutableIntStateOf(Int.MAX_VALUE) }
-    // The most the body could be, in px: what the screen leaves it.
-    var bodyRoom by remember { androidx.compose.runtime.mutableIntStateOf(Int.MAX_VALUE) }
     val c = com.rm.acidulous.ui.theme.Acid.colors
     // The height cap is the smaller of what was asked for and the screen.
     // 560dp suits an upright phone, but a turned phone has less than that,
@@ -1274,6 +1272,12 @@ private fun DialogShell(
     val compactScreen = compactWindow()
     val cardMax = (windowHeight - if (compactScreen) DialogEdgeCompactH else DialogEdgeH)
         .coerceAtLeast(minOf(200.dp, windowHeight))
+    // The most the body could be, in px: what the screen leaves it. Only
+    // raised, until the screen or the window's scale changes. On Android the
+    // window is sometimes measured within its own current height, and a room
+    // that followed it would flip TallestOf's page choice, and the window's
+    // height, back and forth every frame.
+    var bodyRoom by remember(cardMax, maxBodyHeight, LocalUiScale.current) { androidx.compose.runtime.mutableIntStateOf(0) }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
@@ -1410,7 +1414,7 @@ private fun DialogShell(
                         Modifier.weight(1f, fill = false)
                             .heightIn(max = maxBodyHeight)
                             .layout { m, c ->
-                                if (c.hasBoundedHeight) bodyRoom = c.maxHeight
+                                if (c.hasBoundedHeight && c.maxHeight > bodyRoom) bodyRoom = c.maxHeight
                                 val p = m.measure(c)
                                 layout(p.width, p.height) { p.place(0, 0) }
                             }
@@ -1428,7 +1432,7 @@ private fun DialogShell(
                             LocalDialogCompact provides compact,
                             LocalDialogFit provides (if (wide && roomy) fit else null),
                             LocalDialogViewport provides bodyViewport,
-                            LocalDialogRoom provides bodyRoom,
+                            LocalDialogRoom provides (if (bodyRoom > 0) bodyRoom else Int.MAX_VALUE),
                         ) { body() }
                     }
                     // No dismiss label and no action means no footer at all,
