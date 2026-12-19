@@ -47,42 +47,6 @@ data class ChangeSettings(
 enum class FocusAfterChange { Start, OldStops, Stays }
 
 /**
- * The engine's scene loop and queued scene for "loop last scene" at the last
- * song's end. [queue] is the scene this queued, -1 for none. [offIn] is the
- * scene it was turned off in by hand, -1 for none: it stays off there.
- */
-data class RunOutLoop(val loop: Boolean, val queue: Int = -1, val offIn: Int = -1)
-
-/** A last scene shorter than this, all its passes, is queued from the scene before it, as the poll could miss it. */
-const val RUN_OUT_SHORT_MS = 1000L
-
-/**
- * The run-out loop for [song] playing [scene], polled. On the last scene the
- * scene loops. On the one before, a short last scene is queued with the loop
- * on: the queued scene starts first and the loop then holds it, so it can't
- * end between polls. [engineQueued] is the engine's queued scene, read
- * before [scene], [was] the last step's. A scene queued or cancelled by
- * hand, or a stop at the end, turns it off till the scene changes.
- */
-fun runOutLoop(song: Song, scene: Int, engineQueued: Int, stopAtEnd: Boolean, was: RunOutLoop): RunOutLoop {
-    val last = song.scenes.lastIndex
-    if (last < 0 || scene !in 0..last) return RunOutLoop(false)
-    if (scene == last) return RunOutLoop(true)
-    if (scene != last - 1 || !lastSceneShort(song)) return RunOutLoop(false)
-    if (was.offIn == scene) return was
-    val ours = !stopAtEnd && if (was.queue == last) engineQueued == last else engineQueued < 0
-    return if (ours) RunOutLoop(true, last) else RunOutLoop(false, offIn = scene)
-}
-
-/** The last scene's passes take under [RUN_OUT_SHORT_MS] at its fastest tempo. */
-internal fun lastSceneShort(song: Song): Boolean {
-    val sc = song.scenes.lastOrNull() ?: return false
-    val bpm = maxOf(song.tempo, sc.tempo?.bpm ?: 0f, sc.ramp?.toBpm ?: 0f).coerceAtLeast(1f)
-    val ticks = song.barsOf(sc).toLong() * song.signatureOf(sc).ticksPerBar * sc.repeat.coerceAtLeast(1)
-    return ticks * 60_000f / (PPQN * bpm) < RUN_OUT_SHORT_MS
-}
-
-/**
  * A song loaded on [deck] as a working copy: it has its own editor and undo,
  * and nothing is written to its file unless asked. [name] is the song file it
  * came from.

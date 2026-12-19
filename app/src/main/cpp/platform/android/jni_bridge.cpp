@@ -1494,6 +1494,11 @@ Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLoopSong(JNIEnv *, jobjec
 }
 
 JNIEXPORT void JNICALL
+Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLoopLast(JNIEnv *, jobject, jint deck, jboolean on) {
+    host().setLoopLast(on == JNI_TRUE, deck);
+}
+
+JNIEXPORT void JNICALL
 Java_com_rm_acidulous_engine_EngineNative_nativeDeckSetLoopScene(JNIEnv *, jobject, jint deck, jboolean on) {
     host().setLoopScene(on == JNI_TRUE, deck);
 }

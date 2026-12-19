@@ -305,6 +305,21 @@ object NativeEngine {
     fun setLoopScene(on: Boolean) = if (playingDeck == 0) EngineNative.nativeSetLoopScene(on) else EngineNative.nativeDeckSetLoopScene(playingDeck, on)
     fun setLoopSong(on: Boolean) = if (playingDeck == 0) EngineNative.nativeSetLoopSong(on) else EngineNative.nativeDeckSetLoopSong(playingDeck, on)
 
+    // The deck whose last scene plays again at its song's end, -1 for none.
+    private var loopLastDeck = -1
+
+    /**
+     * The playing song's last scene plays again at its end, and no other
+     * deck's does. Only calls the engine on a change, so it can be called each poll.
+     */
+    fun setLoopLast(on: Boolean) {
+        val deck = if (on) playingDeck else -1
+        if (deck == loopLastDeck) return
+        if (loopLastDeck >= 0) EngineNative.nativeDeckSetLoopLast(loopLastDeck, false)
+        if (deck >= 0) EngineNative.nativeDeckSetLoopLast(deck, true)
+        loopLastDeck = deck
+    }
+
     /** REC arm: while armed, playing records. */
     var recordArmed: Boolean
         get() = EngineNative.nativeIsRecordArmed()

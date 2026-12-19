@@ -1311,44 +1311,6 @@ class SongQueueTest {
     }
 
     @Test
-    fun loopLastSceneLoopsFromTheLastScene() {
-        val song = Fixtures.song()
-        val none = RunOutLoop(false)
-        assertEquals(RunOutLoop(true), runOutLoop(song, 1, -1, false, none))
-        // A long last scene isn't queued from the one before.
-        assertEquals(none, runOutLoop(song, 0, -1, false, none))
-        val one = song.copy(scenes = song.scenes.take(1))
-        assertEquals(RunOutLoop(true), runOutLoop(one, 0, -1, false, none))
-    }
-
-    @Test
-    fun aShortLastSceneIsQueuedFromTheSceneBefore() {
-        val base = Fixtures.song()
-        // Two bars at 600 bpm: 800 ms.
-        val song = base.copy(scenes = base.scenes.dropLast(1) + base.scenes.last().copy(tempo = SceneTempo(600f)))
-        val none = RunOutLoop(false)
-        val armed = runOutLoop(song, 0, -1, false, none)
-        assertEquals(RunOutLoop(true, 1), armed)
-        // Still queued by it: stays. On the last scene the queue is used up and the loop holds it.
-        assertEquals(armed, runOutLoop(song, 0, 1, false, armed))
-        assertEquals(RunOutLoop(true), runOutLoop(song, 1, -1, false, armed))
-        // Cancelled or queued by hand, or a stop at the end: off, and it stays off in that scene.
-        val off = RunOutLoop(false, offIn = 0)
-        val cancelled = runOutLoop(song, 0, -1, false, armed)
-        assertEquals(off, cancelled)
-        assertEquals(off, runOutLoop(song, 0, -1, false, cancelled))
-        val other = runOutLoop(song, 0, 0, false, armed)
-        assertEquals(off, other)
-        assertEquals(off, runOutLoop(song, 0, -1, false, other))
-        assertEquals(off, runOutLoop(song, 0, -1, true, none))
-        // A scene already queued by hand isn't taken over.
-        assertEquals(off, runOutLoop(song, 0, 1, false, none))
-        // The next scene clears it: the last one loops, and the scene before arms again next time round.
-        assertEquals(RunOutLoop(true), runOutLoop(song, 1, -1, false, cancelled))
-        assertEquals(armed, runOutLoop(song, 0, -1, false, runOutLoop(song, 1, -1, false, cancelled)))
-    }
-
-    @Test
     fun aSongPlayingOutUnloadsNowByHand() = withSongFile { dir, read ->
         songFile(dir, Fixtures.song().copy(name = "Next"))
         val decks = FakeDecks()

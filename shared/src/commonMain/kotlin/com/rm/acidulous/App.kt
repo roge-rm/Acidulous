@@ -1102,8 +1102,6 @@ fun App(modifier: Modifier = Modifier) {
     var bpm by remember { mutableStateOf(120f) }
     var armed by remember { mutableStateOf(false) }
     var loopScene by remember { mutableStateOf(false) }
-    // The last song's last scene loops for Settings > two songs, in the engine only. See RunOut.
-    var runOutLoop by remember { mutableStateOf(com.rm.acidulous.model.RunOutLoop(false)) }
     var runOutHeld by remember { mutableStateOf(false) }
     var stopAtEnd by remember { mutableStateOf(false) }
     var queuedScene by remember { mutableStateOf(-1) }
@@ -1703,7 +1701,7 @@ fun App(modifier: Modifier = Modifier) {
     }
     val onLoopScene: (Boolean) -> Unit = { on ->
         loopScene = on
-        NativeEngine.setLoopScene(on || runOutLoop.loop)
+        NativeEngine.setLoopScene(on)
     }
 
     // A Launchpad Pro [MK3], played by the app. The surface decides what it
@@ -2085,8 +2083,6 @@ fun App(modifier: Modifier = Modifier) {
                 // another app's music, or unplugged headphones.
                 AppHost.current.transportChanged(playing) { NativeEngine.transportStop() }
             }
-            // Before the position: a queued scene taken in between then shows as its scene, not as cancelled.
-            val engineQueued = NativeEngine.queuedScene
             position = Position.unpack(NativeEngine.positionPacked)
             // The last song's end with nothing queued, as Settings > two songs says: only in a
             // set or after a change, in song mode, and not while a scene is looped by hand.
@@ -2100,19 +2096,9 @@ fun App(modifier: Modifier = Modifier) {
                 NativeEngine.setLoopSong(song.loopSong && !live)
             }
             val atLast = live && playing && song.scenes.isNotEmpty() && position.scene == song.scenes.lastIndex
-            // Loop last scene: on from the last scene, stopped or playing; a short one is queued from the scene before.
-            val loopLast = if (live && runOut == com.rm.acidulous.ui.RunOut.LoopLast) {
-                com.rm.acidulous.model.runOutLoop(song, position.scene, engineQueued, NativeEngine.stopAtEnd, runOutLoop)
-                    .let { if (!playing && it.queue >= 0) com.rm.acidulous.model.RunOutLoop(false) else it }
-            } else com.rm.acidulous.model.RunOutLoop(false)
-            if (loopLast != runOutLoop) {
-                val was = runOutLoop
-                runOutLoop = loopLast
-                // Queued before the loop goes on and cancelled after it goes off, so the scene before never loops.
-                if (loopLast.queue >= 0 && was.queue < 0) NativeEngine.queuedScene = loopLast.queue
-                NativeEngine.setLoopScene(loopScene || loopLast.loop)
-                if (was.queue >= 0 && loopLast.queue < 0 && !loopLast.loop && NativeEngine.queuedScene == was.queue) NativeEngine.queuedScene = -1
-            }
+            // Loop last scene: the engine plays the last scene again at the song's end. A queued
+            // scene, a stop at the end or a song taking over still go first there.
+            NativeEngine.setLoopLast(live && runOut == com.rm.acidulous.ui.RunOut.LoopLast)
             // Hold: clip mode once the last scene's last pass is in its final beat, once until the
             // song leaves that scene, so going back to song mode sticks.
             if (!atLast) runOutHeld = false

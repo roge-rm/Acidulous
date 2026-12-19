@@ -244,6 +244,7 @@ internal expect object EngineNative {
     fun nativeDeckIsPlaying(deck: Int): Boolean
     fun nativeDeckPosition(deck: Int): Long
     fun nativeDeckSetLoopSong(deck: Int, on: Boolean)
+    fun nativeDeckSetLoopLast(deck: Int, on: Boolean)
     fun nativeDeckSetLoopScene(deck: Int, on: Boolean)
     fun nativeDeckSetStopAtEnd(deck: Int, on: Boolean)
     fun nativeDeckQueueScene(deck: Int, idx: Int)
