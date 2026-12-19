@@ -255,6 +255,8 @@ fun PlayStrip(
                 stringResource(Res.string.second_all_notes), UiPrefs.gridAllNotes, Modifier.width(PerfIconW).fillMaxHeight(),
                 onHold = { UiPrefs.chooseGrid(track.id, !UiPrefs.usesGrid(track.id)) },
                 holdLabel = stringResource(if (UiPrefs.usesGrid(track.id)) Res.string.second_piano else Res.string.second_grid),
+                // Full row height like the chips beside it.
+                inset = 0.dp,
             ) { UiPrefs.chooseGridAllNotes(!UiPrefs.gridAllNotes) }
             if (roomy) LayoutChip(
                 UiPrefs.usesGrid(track.id), Modifier.fillMaxHeight(),
@@ -367,7 +369,7 @@ private fun KeyChip(all: Boolean, modifier: Modifier = Modifier, onAll: (Boolean
 
 @Composable
 private fun LayoutHalf(
-    label: String, on: Boolean, modifier: Modifier, onHold: (() -> Unit)? = null, holdLabel: String = "", onClick: () -> Unit,
+    label: String, on: Boolean, modifier: Modifier, onHold: (() -> Unit)? = null, holdLabel: String = "", inset: Dp = 4.dp, onClick: () -> Unit,
 ) {
     val c = Acid.colors
     Box(
@@ -379,9 +381,9 @@ private fun LayoutHalf(
             .choice(label, on, onClick = onClick, actions = if (onHold == null) emptyList() else listOf(action(holdLabel) { onHold() })),
         contentAlignment = Alignment.Center,
     ) {
-        // Drawn 28 dp tall inside the 36 dp touch area.
+        // Drawn 28 dp tall inside the 36 dp touch area, unless inset is 0.
         Box(
-            Modifier.fillMaxSize().padding(vertical = 4.dp).clip(RoundedCornerShape(4.dp))
+            Modifier.fillMaxSize().padding(vertical = inset).clip(RoundedCornerShape(4.dp))
                 .background(if (on) c.accentDim else c.card)
                 .then(if (onHold == null) Modifier else Modifier.holdMark()),
             contentAlignment = Alignment.Center,
