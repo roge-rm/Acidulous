@@ -20,6 +20,8 @@ import com.rm.acidulous.AppState
 import com.rm.acidulous.engine.EngineAssets
 import com.rm.acidulous.io.File
 import com.rm.acidulous.io.absolutePath
+import com.rm.acidulous.io.canonicalFile
+import com.rm.acidulous.io.path
 import com.rm.acidulous.model.FilesFolder
 import com.rm.acidulous.rememberOpenFolder
 import com.rm.acidulous.res.*
@@ -57,40 +59,76 @@ internal class FilesFlow(private val scope: CoroutineScope) {
         progress = AppStrings.getString(Res.string.files_not_local) to true
     }
 
-    fun useDefault() = choose(EngineAssets.localRoot(), toDefault = true)
-
-    private fun choose(dir: File, toDefault: Boolean) {
-        val now = EngineAssets.userRoot()
-        if (FilesFolder.overlaps(dir, now)) {
-            progress = AppStrings.getString(Res.string.files_inside) to true
-        } else if (!FilesFolder.usable(dir)) {
-            progress = AppStrings.getString(Res.string.files_cant_write, dir.absolutePath) to true
-        } else if (FilesFolder.hasFiles(dir)) {
-            asking = dir to toDefault
+    /** Back to the app's own folder. If it's already in use (the chosen one couldn't be at start), only the setting is cleared. */
+    fun useDefault() {
+        if (EngineAssets.chosenRoot() == null) {
+            FilesFolder.switchTo(null)
+            progress = AppStrings.getString(Res.string.files_now_using, EngineAssets.userRoot().absolutePath) to true
         } else {
-            run(dir, toDefault, carry = true)
+            choose(EngineAssets.localRoot(), toDefault = true)
         }
     }
 
-    /** Switches to [dir]. With [carry], this device's files go in first (merged with what's there). */
+    private fun choose(dir: File, toDefault: Boolean) {
+        if (SetRecorder.recording) {
+            progress = AppStrings.getString(Res.string.files_recording) to true
+            return
+        }
+        scope.launch {
+            val now = EngineAssets.userRoot()
+            // Folder checks read the disk, so not on the main thread.
+            val check = withContext(Dispatchers.Default) {
+                when {
+                    FilesFolder.overlaps(dir, now) -> 0
+                    !FilesFolder.usable(dir) -> 1
+                    FilesFolder.hasFiles(dir) -> 2
+                    else -> 3
+                }
+            }
+            when (check) {
+                0 -> progress = AppStrings.getString(Res.string.files_inside) to true
+                1 -> progress = AppStrings.getString(Res.string.files_cant_write, dir.absolutePath) to true
+                2 -> asking = dir to toDefault
+                else -> run(dir, toDefault, carry = true)
+            }
+        }
+    }
+
+    /**
+     * Switches to [dir]. With [carry], this device's files are copied in
+     * first (merged with what's there). They are only deleted from the old
+     * folder when it's the app's own: a chosen folder may be shared with
+     * other devices. The setting is saved after the copies are checked and
+     * before anything is deleted, and saves wait until it's done.
+     */
     fun run(dir: File, toDefault: Boolean, carry: Boolean) {
         asking = null
         val from = EngineAssets.userRoot()
+        val fromOwn = from.canonicalFile.path == EngineAssets.localRoot().canonicalFile.path
+        val target = if (toDefault) null else dir
         scope.launch {
             progress = "" to false
-            val result = if (!carry) null else withContext(Dispatchers.Default) {
-                FilesFolder.transfer(from, dir) { done, total ->
-                    progress = AppStrings.getString(Res.string.files_moving, done, total) to false
+            val result = withContext(Dispatchers.Default) {
+                com.rm.acidulous.util.locked(FilesFolder.lock) {
+                    if (carry) {
+                        FilesFolder.transfer(from, dir, deleteOriginals = fromOwn, beforeDelete = { FilesFolder.switchTo(target) }) { done, total ->
+                            progress = AppStrings.getString(Res.string.files_moving, done, total) to false
+                        }
+                    } else {
+                        FilesFolder.switchTo(target)
+                        null
+                    }
                 }
             }
             val name = dir.absolutePath
             progress = when {
                 result?.problem != null -> AppStrings.getString(Res.string.files_stopped, result.problem)
                 else -> {
-                    FilesFolder.switchTo(if (toDefault) null else dir)
                     if (result != null) FilesFolder.repointOpen(result.renamed, AppState.editor, AppState.queue)
-                    if (result == null) AppStrings.getString(Res.string.files_now_using, name)
+                    val skipped = result?.skipped?.size ?: 0
+                    val line = if (result == null) AppStrings.getString(Res.string.files_now_using, name)
                     else AppStrings.getString(Res.string.files_done, name, result.copied, result.same, result.kept)
+                    if (skipped > 0) line + " " + AppStrings.getString(Res.string.files_skipped, skipped) else line
                 }
             } to true
         }

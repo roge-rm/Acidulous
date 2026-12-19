@@ -163,4 +163,90 @@ class FilesFolderTest {
         val set = names.set(SetList("s", listOf(SetEntry("a"), SetEntry("b"))))
         assertEquals(listOf("a 2", "b"), set.songs.map { it.song })
     }
+
+    @Test fun linksOutOfTheFolderAreNotFollowedOrDeleted() = inTemp { dir ->
+        val from = EngineAssets.userRoot()
+        val outside = File(dir, "outside").apply { mkdirs() }
+        outside.put("keep.wav", "theirs")
+        from.put("songs/a.json", "song")
+        Files.createSymbolicLink(File(from, "samples").toPath(), outside.toPath())
+        Files.createSymbolicLink(File(from, "songs/link.wav").toPath(), File(outside, "keep.wav").toPath())
+        val to = File(dir, "synced").apply { mkdirs() }
+        val r = FilesFolder.transfer(from, to)
+        assertNull(r.problem)
+        assertEquals(1, r.copied)
+        assertEquals(setOf("samples", "songs/link.wav"), r.skipped.toSet())
+        assertEquals("theirs", File(outside, "keep.wav").readText())
+        assertFalse(File(to, "keep.wav").exists())
+        assertTrue(File(to, "songs/a.json").exists())
+        assertFalse(File(to, "samples").exists())
+    }
+
+    @Test fun leavingAChosenFolderCopiesAndDeletesNothing() = inTemp { dir ->
+        val from = File(dir, "shared").apply { mkdirs() }
+        from.put("songs/a.json", "song")
+        val to = File(dir, "other").apply { mkdirs() }
+        var switched = false
+        val r = FilesFolder.transfer(from, to, deleteOriginals = false, beforeDelete = { switched = true })
+        assertNull(r.problem)
+        assertTrue(switched)
+        assertTrue(File(from, "songs/a.json").exists())
+        assertEquals("song", File(to, "songs/a.json").readText())
+    }
+
+    @Test fun theFolderIsSwitchedBeforeAnythingIsDeleted() = inTemp { dir ->
+        val from = EngineAssets.userRoot()
+        from.put("songs/a.json", "song")
+        val to = File(dir, "synced").apply { mkdirs() }
+        var seenDuringSwitch: Boolean? = null
+        FilesFolder.transfer(from, to, beforeDelete = { seenDuringSwitch = File(from, "songs/a.json").exists() })
+        assertEquals(true, seenDuringSwitch)
+        assertFalse(File(from, "songs/a.json").exists())
+    }
+
+    @Test fun aMissingFolderIsNotMadeAtStart() = inTemp { dir ->
+        val missing = File(dir, "gone/sync")
+        assertFalse(FilesFolder.usable(missing, create = false))
+        assertFalse(missing.exists())
+        assertTrue(FilesFolder.usable(missing))
+    }
+
+    @Test fun renamedFilesTakeTheirNewNameInsideAndFollowByFileName() = inTemp { dir ->
+        val from = EngineAssets.userRoot()
+        // "My Song?" is saved as "My Song_.json".
+        from.put("songs/My Song_.json", SongStore.encode(SongStore.blank("My Song?")))
+        from.put("sets/Set_.acset", SetStore.encode(SetList("Set:", listOf(SetEntry("My Song?")))))
+        val to = File(dir, "synced")
+        to.put("songs/My Song_.json", SongStore.encode(SongStore.blank("My Song?")).replace("\"tempo\"", "\"tempo\""))
+        to.put("sets/Set_.acset", SetStore.encode(SetList("Set:", emptyList())))
+        // The file on disk differs so it counts as a clash.
+        File(to, "songs/My Song_.json").appendText(" ")
+        File(to, "sets/Set_.acset").appendText(" ")
+        val r = FilesFolder.transfer(from, to)
+        assertNull(r.problem)
+        assertEquals("My Song_ 2", SongStore.decode(File(to, "songs/My Song_ 2.json").readText()).name)
+        assertEquals("Set_ 2", SetStore.decode(File(to, "sets/Set_ 2.acset").readText()).name)
+        assertEquals(listOf("My Song_ 2"), SetStore.decode(File(to, "sets/Set_ 2.acset").readText()).songs.map { it.song })
+        val names = FilesFolder.Renames(r.renamed)
+        assertEquals("My Song_ 2", names.song(SongStore.blank("My Song?")).name)
+    }
+
+    @Test fun insertsAndModifiersAreRepointed() {
+        val renamed = mapOf("impulses/room.wav" to "impulses/room 2.wav")
+        val slot = UnitSlot("Venue", settings = mapOf("impulse" to "impulses/room.wav"))
+        val base = SongStore.blank("a")
+        val song = base.copy(tracks = base.tracks.mapIndexed { i, t -> if (i == 0) t.copy(modifiers = listOf(slot)) else t })
+        assertEquals("impulses/room 2.wav", SongBundle.repoint(song, renamed).tracks[0].modifiers[0].settings["impulse"])
+        val patch = FilesFolder.Renames(renamed).patch(Patch("Mosaic", "p", emptyMap(), inserts = listOf(slot)))
+        assertEquals("impulses/room 2.wav", patch.inserts[0].settings["impulse"])
+    }
+
+    @Test fun hasFilesLooksAtTheTopFoldersOnly() = inTemp { dir ->
+        val to = File(dir, "x").apply { mkdirs() }
+        assertFalse(FilesFolder.hasFiles(to))
+        to.put("other/readme.txt", "x")
+        assertFalse(FilesFolder.hasFiles(to))
+        to.put("songs/a.json", "x")
+        assertTrue(FilesFolder.hasFiles(to))
+    }
 }

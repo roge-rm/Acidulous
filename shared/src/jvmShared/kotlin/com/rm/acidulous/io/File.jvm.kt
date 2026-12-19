@@ -29,6 +29,7 @@ actual val File.absolutePath: String get() = this.absolutePath
 actual val File.parentFile: File? get() = this.parentFile
 actual val File.isFile: Boolean get() = this.isFile
 actual val File.isDirectory: Boolean get() = this.isDirectory
+actual val File.isSymbolicLink: Boolean get() = java.nio.file.Files.isSymbolicLink(this.toPath())
 actual val File.extension: String get() = this.kExtension
 actual val File.nameWithoutExtension: String get() = this.kNameWithoutExtension
 

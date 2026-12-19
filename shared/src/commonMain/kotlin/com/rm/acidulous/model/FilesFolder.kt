@@ -36,23 +36,27 @@ object FilesFolder {
     fun applyAtStart() {
         val path = UiPrefs.filesFolder ?: return
         val dir = File(path)
-        if (usable(dir)) EngineAssets.useRoot(dir) else unusable = path
+        // A missing folder isn't made at start: it may be a drive or sync that isn't there yet.
+        if (usable(dir, create = false)) EngineAssets.useRoot(dir) else unusable = path
     }
 
     /** Whether the platform lets the app use [dir] at all. Android says no to shared storage once the all files permission is taken away. */
     var permits: (File) -> Boolean = { true }
 
-    /** Whether [dir] is a folder (made if it's missing) that files can be written in. */
-    fun usable(dir: File): Boolean {
+    /** Whether [dir] is a folder (made if it's missing and [create]) that files can be written in. */
+    fun usable(dir: File, create: Boolean = true): Boolean {
         if (!permits(dir)) return false
-        if (!dir.isDirectory && !dir.mkdirs()) return false
+        if (!dir.isDirectory && !(create && dir.mkdirs())) return false
         val probe = File(dir, ".acidulous-probe")
         return runCatching { probe.writeText("x"); probe.delete(); true }.getOrDefault(false)
     }
 
     /** Whether [dir] already holds songs, patches or other files of ours. */
     fun hasFiles(dir: File): Boolean =
-        FOLDERS.any { name -> File(dir, name).let { it.isDirectory && it.walk().any { f -> f.isFile } } }
+        FOLDERS.any { name -> File(dir, name).let { it.isDirectory && it.list()?.isNotEmpty() == true } }
+
+    /** Held while files move and the folder switches, and by every save into the user folder, so none lands in the old one. */
+    val lock = Any()
 
     /** Whether [a] and [b] are the same folder, or one is inside the other. */
     fun overlaps(a: File, b: File): Boolean {
@@ -76,30 +80,56 @@ object FilesFolder {
     /** What a [transfer] did. [problem] is set when it stopped early; nothing is deleted from the source then. */
     class Outcome(
         val copied: Int, val same: Int, val kept: Int, val problem: String? = null,
+        /** Links that weren't followed, so they were left where they are. */
+        val skipped: List<String> = emptyList(),
         /** Files that were kept under a new name: old path to new, both relative to the folder. */
         val renamed: Map<String, String> = emptyMap(),
         /** The paths in the target folder of every file that was copied in. */
         val brought: List<String> = emptyList(),
     )
 
+    /** What [scan] found under a folder, as paths relative to it. */
+    private class Found(val files: ArrayList<String> = ArrayList(), val dirs: ArrayList<String> = ArrayList(), val skipped: ArrayList<String> = ArrayList())
+
     /**
-     * Copies every file under [from] that isn't per-device into [to], checks
-     * each copy by size, then deletes the originals. A file already there
-     * with the same content is skipped. One with the same name and different
-     * content keeps both: the new one gets a name from [uniqueIn].
-     * [progress] gets files done and the total. Run it off the main thread.
+     * The files and folders under [from] that aren't per-device. Links to
+     * folders aren't entered, and a link to a file is only taken if the file
+     * is inside [from]; any other link is listed in `skipped`.
      */
-    fun transfer(from: File, to: File, progress: (done: Int, total: Int) -> Unit = { _, _ -> }): Outcome {
-        val files = ArrayList<String>()
-        val dirs = ArrayList<String>()
-        val base = from.canonicalFile
-        for (top in from.listFiles() ?: emptyArray()) {
-            if (top.name in LOCAL) continue
-            for (f in top.walk()) {
-                val rel = f.canonicalFile.relativeTo(base).invariantSeparatorsPath
-                if (f.isFile) files += rel else if (f.isDirectory) dirs += rel
+    private fun scan(from: File): Found {
+        val found = Found()
+        val base = from.canonicalFile.path
+        fun visit(dir: File, rel: String) {
+            for (entry in dir.listFiles() ?: emptyArray()) {
+                if (rel.isEmpty() && entry.name in LOCAL) continue
+                val path = if (rel.isEmpty()) entry.name else "$rel/${entry.name}"
+                when {
+                    entry.isSymbolicLink ->
+                        if (entry.isFile && entry.canonicalFile.path.startsWith(base + FILE_SEPARATOR)) found.files += path else found.skipped += path
+                    entry.isDirectory -> { found.dirs += path; visit(entry, path) }
+                    entry.isFile -> found.files += path
+                }
             }
         }
+        visit(from, "")
+        return found
+    }
+
+    /**
+     * Copies every file under [from] that isn't per-device into [to] and
+     * checks each copy by size. A file already there with the same content is
+     * skipped. One with the same name and different content keeps both: the
+     * new one gets a name from [uniqueIn]. Then [beforeDelete] runs (the
+     * caller switches folder there), and with [deleteOriginals] the originals
+     * go. Nothing is deleted if anything failed. [progress] gets files done
+     * and the total. Run it off the main thread.
+     */
+    fun transfer(
+        from: File, to: File, deleteOriginals: Boolean = true, beforeDelete: () -> Unit = {},
+        progress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Outcome {
+        val found = try { scan(from) } catch (e: Exception) { return Outcome(0, 0, 0, from.path) }
+        val files = found.files
         var copied = 0
         var same = 0
         var kept = 0
@@ -107,35 +137,45 @@ object FilesFolder {
         val brought = ArrayList<String>()
         progress(0, files.size)
         for ((i, rel) in files.withIndex()) {
-            val source = File(from, rel)
-            var target = File(to, rel)
             try {
+                val source = File(from, rel)
+                var target = File(to, rel)
+                var targetRel = rel
                 target.parentFile?.mkdirs()
                 if (target.exists()) {
-                    if (target.length() == source.length() && target.readBytes().contentEquals(source.readBytes())) {
+                    if (target.sameContent(source)) {
                         same++
                         progress(i + 1, files.size)
                         continue
                     }
                     val dir = target.parentFile ?: to
-                    target = File(dir, uniqueIn(dir, target.name))
+                    val name = uniqueIn(dir, target.name)
+                    target = File(dir, name)
+                    targetRel = rel.substringBeforeLast('/', "").let { if (it.isEmpty()) name else "$it/$name" }
                     kept++
-                    renamed[rel] = target.relativeTo(to).invariantSeparatorsPath
+                    renamed[rel] = targetRel
                 }
                 source.copyTo(target, overwrite = false)
-                if (target.length() != source.length()) return Outcome(copied, same, kept, rel)
+                if (target.length() != source.length()) return Outcome(copied, same, kept, rel, found.skipped)
                 copied++
-                brought += target.relativeTo(to).invariantSeparatorsPath
+                brought += targetRel
             } catch (e: Exception) {
-                return Outcome(copied, same, kept, rel)
+                return Outcome(copied, same, kept, rel, found.skipped)
             }
             progress(i + 1, files.size)
         }
-        for (rel in files) File(from, rel).delete()
-        // Deepest first, and a folder with something left in it stays.
-        for (rel in dirs.sortedByDescending { it.length }) File(from, rel).delete()
-        if (renamed.isNotEmpty()) repointRenamed(to, renamed, brought)
-        return Outcome(copied, same, kept, renamed = renamed, brought = brought)
+        try {
+            if (renamed.isNotEmpty()) repointRenamed(to, renamed, brought)
+            beforeDelete()
+        } catch (e: Exception) {
+            return Outcome(copied, same, kept, to.path, found.skipped)
+        }
+        if (deleteOriginals) {
+            for (rel in files) File(from, rel).delete()
+            // Deepest first, and a folder with something left in it stays.
+            for (rel in found.dirs.sortedByDescending { it.length }) File(from, rel).delete()
+        }
+        return Outcome(copied, same, kept, null, found.skipped, renamed, brought)
     }
 
     /**
@@ -150,8 +190,7 @@ object FilesFolder {
         val names = Renames(renamed)
         fun song(s: Song) = names.song(s)
         fun set(l: SetList) = names.set(l)
-        fun patch(p: Patch): Patch =
-            p.copy(settings = p.settings.mapValues { (_, v) -> SongBundle.repointValue(v, renamed) })
+        fun patch(p: Patch) = names.patch(p)
 
         // Reads [text], and returns it untouched unless [change] alters the value.
         fun <T> edit(text: String, read: (String) -> T, write: (T) -> String, change: (T) -> T): String {
@@ -172,15 +211,18 @@ object FilesFolder {
         val json = SongStore.json
         for (rel in brought) {
             val file = File(to, rel)
+            val own = rel in renamed.values
+            val stem = file.nameWithoutExtension
             when {
+                // A file that was renamed takes its new name inside too, so the next save is to its own file.
                 rel.startsWith("songs/") && rel.endsWith(".json") ->
-                    rewrite(file) { edit(it, SongStore::decode, SongStore::encode, ::song) }
+                    rewrite(file) { edit(it, SongStore::decode, SongStore::encode) { s -> song(s).let { m -> if (own) m.copy(name = stem) else m } } }
                 rel.startsWith("sets/") && rel.endsWith(".${SetStore.EXTENSION}") ->
-                    rewrite(file) { edit(it, SetStore::decode, SetStore::encode, ::set) }
+                    rewrite(file) { edit(it, SetStore::decode, SetStore::encode) { l -> set(l).let { m -> if (own) m.copy(name = stem) else m } } }
                 rel.startsWith("patches/") && rel.endsWith(".json") ->
                     rewrite(file) {
                         edit(it, { t -> PatchStore.json.decodeFromString(Patch.serializer(), t) },
-                            { p -> PatchStore.json.encodeToString(Patch.serializer(), p) }, ::patch)
+                            { p -> PatchStore.json.encodeToString(Patch.serializer(), p) }) { p -> patch(p).let { m -> if (own) m.copy(name = stem) else m } }
                     }
             }
         }
@@ -189,7 +231,7 @@ object FilesFolder {
         rewrite(SongStore.queuedFile()) {
             edit(it, { t -> json.decodeFromString(QueuedSession.serializer(), t) },
                 { q -> json.encodeToString(QueuedSession.serializer(), q) },
-                { q -> q.copy(name = names.songNames[q.name] ?: q.name, song = song(q.song)) })
+                { q -> q.copy(name = names.songName(q.name) ?: q.name, song = song(q.song)) })
         }
         rewrite(SongStore.questionsFile()) {
             val list = ListSerializer(Song.serializer())
@@ -214,13 +256,24 @@ object FilesFolder {
             .filter { it.key.startsWith("sets/") && it.key.endsWith(".${SetStore.EXTENSION}") }
             .associate { it.key.removePrefix("sets/").removeSuffix(".${SetStore.EXTENSION}") to it.value.removePrefix("sets/").removeSuffix(".${SetStore.EXTENSION}") }
 
+        /** The new name of the song named [name], whose file was renamed, or null. File names are what was renamed, so the lookup is by the name's file form. */
+        fun songName(name: String): String? = songNames[SongStore.safeName(name)]
+
+        fun setName(name: String): String? = setNames[SongStore.safeName(name)]
+
         fun song(s: Song): Song {
             val moved = SongBundle.repoint(s, renamed)
-            return songNames[moved.name]?.let { moved.copy(name = it) } ?: moved
+            return songName(moved.name)?.let { moved.copy(name = it) } ?: moved
         }
 
         fun set(l: SetList): SetList =
-            l.copy(name = setNames[l.name] ?: l.name, songs = l.songs.map { e -> songNames[e.song]?.let { e.copy(song = it) } ?: e })
+            l.copy(name = setName(l.name) ?: l.name, songs = l.songs.map { e -> songName(e.song)?.let { e.copy(song = it) } ?: e })
+
+        /** The patch with the paths its settings and inserts name moved to their new files. */
+        fun patch(p: Patch): Patch = p.copy(
+            settings = p.settings.mapValues { (_, v) -> SongBundle.repointValue(v, renamed) },
+            inserts = p.inserts.map { SongBundle.repointSlot(it, renamed) },
+        )
     }
 
     /**
@@ -234,7 +287,7 @@ object FilesFolder {
         main.rewrite(names::song)
         queue.queued?.let { q ->
             q.editor.rewrite(names::song)
-            names.songNames[q.name]?.let { q.name = it }
+            names.songName(q.name)?.let { q.name = it }
         }
         queue.set?.let { it.list = names.set(it.list) }
     }

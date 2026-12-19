@@ -85,10 +85,11 @@ object PatchStore {
         else -> "patches/$machine"
     }
 
-    fun save(patch: Patch): File =
+    fun save(patch: Patch): File = com.rm.acidulous.util.locked(FilesFolder.lock) {
         File(directory(patch.machine), "${safe(patch.name)}.json").also {
             it.writeTextSafely(json.encodeToString(Patch.serializer(), patch.copy(version = RateMigration.PATCH_VERSION)))
         }
+    }
 
     fun load(machine: String, name: String): Patch? =
         factory(machine).firstOrNull { it.name == name }

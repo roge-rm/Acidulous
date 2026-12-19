@@ -119,8 +119,10 @@ object SongStore {
         return if (old.isFile) old else file
     }
 
-    fun save(song: Song): File =
+    /** Under [FilesFolder.lock], so a save never lands in the old folder while the files folder is being changed. */
+    fun save(song: Song): File = com.rm.acidulous.util.locked(FilesFolder.lock) {
         fileFor(song.name).also { it.writeTextSafely(encode(song)) }
+    }
 
     fun load(name: String): Song = decode(fileFor(name).readText())
 

@@ -31,6 +31,8 @@ expect val File.absolutePath: String
 expect val File.parentFile: File?
 expect val File.isFile: Boolean
 expect val File.isDirectory: Boolean
+/** Whether this is a symbolic link (never on the web). */
+expect val File.isSymbolicLink: Boolean
 expect val File.extension: String
 expect val File.nameWithoutExtension: String
 

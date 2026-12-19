@@ -86,8 +86,8 @@ own. On Android the first **change…** opens the system screen for all files
 access, where you turn it on for Acidulous and come back. Folders on a cloud
 service that isn't a real folder on the device can't be used.
 
-If the new folder has none of the app's files, yours are moved there. If it
-already has some, you choose **merge mine in**, which copies yours over (a file
+If the new folder has none of the app's files, yours are moved there from the app's own folder, or copied from a folder you chose, which other devices may share and which is never emptied. If it
+already has some, you choose **copy mine in**, which copies yours over (a file
 with the same name and different contents is kept as a second copy, and your
 songs, sets and patches follow it) or **use what's there**, which leaves yours
 in the old folder. The song you have open stays open.

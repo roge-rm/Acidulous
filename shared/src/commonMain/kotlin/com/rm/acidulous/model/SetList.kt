@@ -50,7 +50,9 @@ object SetStore {
 
     fun fileFor(name: String): File = File(directory(), "${SongStore.safeName(name)}.$EXTENSION")
 
-    fun save(set: SetList): File = fileFor(set.name).also { it.writeTextSafely(encode(set)) }
+    fun save(set: SetList): File = com.rm.acidulous.util.locked(FilesFolder.lock) {
+        fileFor(set.name).also { it.writeTextSafely(encode(set)) }
+    }
 
     fun load(name: String): SetList = decode(fileFor(name).readText())
 

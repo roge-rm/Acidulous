@@ -132,6 +132,7 @@ actual val File.parentFile: File?
     }
 actual val File.isFile: Boolean get() = fsKind(p) == 1
 actual val File.isDirectory: Boolean get() = fsKind(p) == 2
+actual val File.isSymbolicLink: Boolean get() = false
 actual val File.extension: String get() = name.substringAfterLast('.', "")
 actual val File.nameWithoutExtension: String get() = name.substringBeforeLast(".")
 

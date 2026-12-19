@@ -159,12 +159,12 @@ object SongBundle {
             renamed[trimmed]?.let { token.replace(trimmed, it) } ?: token
         }
 
-    private fun repointSlot(slot: UnitSlot, renamed: Map<String, String>): UnitSlot =
+    internal fun repointSlot(slot: UnitSlot, renamed: Map<String, String>): UnitSlot =
         if (slot.settings.isEmpty()) slot else slot.copy(settings = slot.settings.mapValues { (_, v) -> repointValue(v, renamed) })
 
     /** Every effect slot's settings in [song]: track inserts, sends, master and group inserts, input effects. */
     private fun effectSettings(song: Song): List<Map<String, String>> =
-        (song.tracks.flatMap { it.effects } + song.master.sends + song.master.inserts +
+        (song.tracks.flatMap { it.effects + it.modifiers } + song.master.sends + song.master.inserts +
             song.master.groups.flatMap { it.inserts } + song.input).map { it.settings }
 
     /** The song, with every setting and take that named a renamed file pointing at its new name. */
@@ -186,7 +186,8 @@ object SongBundle {
                     }
                 }))
             }, machine = t.machine.copy(settings = t.machine.settings.mapValues { (_, value) -> repointValue(value, renamed) }),
-                effects = t.effects.map { repointSlot(it, renamed) })
+                effects = t.effects.map { repointSlot(it, renamed) },
+                modifiers = t.modifiers.map { repointSlot(it, renamed) })
         },
     )
 

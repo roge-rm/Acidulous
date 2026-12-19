@@ -99,8 +99,8 @@ l’accès à tous les fichiers : activez-le pour Acidulous et revenez. Un dossi
 d’un service en ligne qui n’est pas un vrai dossier de l’appareil ne peut pas
 être utilisé.
 
-Si le nouveau dossier n’a aucun fichier de l’appli, les vôtres y sont déplacés.
-S’il en a déjà, vous choisissez **y verser les miens**, qui copie les vôtres
+Si le nouveau dossier n’a aucun fichier de l’appli, les vôtres y sont déplacés depuis le dossier de l’appli, ou copiés depuis un dossier que vous avez choisi, que d’autres appareils peuvent partager et qui n’est jamais vidé.
+S’il en a déjà, vous choisissez **y copier les miens**, qui copie les vôtres
 (un fichier de même nom mais de contenu différent est gardé en deuxième copie,
 et vos morceaux, listes et patches le suivent) ou **garder ceux d’ici**, qui
 laisse les vôtres dans l’ancien dossier. Le morceau ouvert reste ouvert.

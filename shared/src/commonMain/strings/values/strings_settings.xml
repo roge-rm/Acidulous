@@ -162,7 +162,7 @@
     <string name="settings_files_change">change…</string>
     <string name="settings_files_default">default</string>
     <string name="files_ask_title">This folder already has files</string>
-    <string name="files_ask_merge">merge mine in</string>
+    <string name="files_ask_merge">copy mine in</string>
     <string name="files_ask_use">use what\'s there</string>
     <string name="files_moving">Moving files… %1$d of %2$d</string>
     <string name="files_done">Now using %1$s. %2$d files copied, %3$d already there, %4$d kept under a new name.</string>
@@ -172,4 +172,6 @@
     <string name="files_cant_write">Can\'t write in %1$s.</string>
     <string name="files_unusable">The files folder %1$s can\'t be used, so the app\'s own folder is in use for now.</string>
     <string name="files_not_local">That folder isn\'t on this device\'s storage. Pick one in Internal storage or on a card.</string>
+    <string name="files_recording">A set is being recorded. Stop it before changing the folder.</string>
+    <string name="files_skipped">%1$d links were left where they are.</string>
 </resources>
