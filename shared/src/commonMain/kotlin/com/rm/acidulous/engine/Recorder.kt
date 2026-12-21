@@ -38,7 +38,9 @@ class Recorder {
     var quantise: Boolean = true
     /** How far a note moves towards its grid line when [quantise] is on. 1 is all the way. */
     var strength: Float = 1f
-    /** A take replaces the notes it plays over: see [Replacing]. */
+    /** App racks whose notes aren't recorded now, as while step entry puts them in by hand. */
+    var unrecorded: (appRack: Int) -> Boolean = { false }
+        /** A take replaces the notes it plays over: see [Replacing]. */
     var replace: Boolean = false
 
     /**
@@ -171,6 +173,7 @@ class Recorder {
             val isOn = cmd == 0x90 && p2 > 0
             val isOff = cmd == 0x80 || (cmd == 0x90 && p2 == 0)
             when {
+                isOn && unrecorded(appRack) -> {}
                 isOn -> {
                     open[key] = OpenNote(absTick, sceneId, tickInIteration, p2, onOpen = !onOther, otherId = if (onOther) otherId else -1L)
                     if (replace && appRack !in replacing) {

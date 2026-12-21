@@ -408,6 +408,19 @@ object KeyHub {
         showLit()
     }
 
+    /**
+     * Step entry, set while the piano roll's keyboard cursor shows: a played
+     * note key's note and velocity, and whether another note key is still
+     * held (a chord). Null when nothing takes notes.
+     */
+    var stepEntry: ((note: Int, velocity: Int, chord: Boolean) -> Unit)? = null
+
+    /** Step entry is on: its notes aren't recorded live on [target]'s track. */
+    val stepEntering: Boolean get() = playMode && stepEntry != null
+
+    /** Note keys held that went in by step entry. */
+    private val stepHeld = HashSet<Int>()
+
     /** One octave up or down, for a controller's shoulder buttons. */
     fun shiftOctave(by: Int) = moveOctave(octave + by)
 
@@ -458,6 +471,7 @@ object KeyHub {
     fun releaseAll() {
         for ((_, sent) in sounding) NativeEngine.noteOff(sent.first, sent.second)
         sounding.clear()
+        stepHeld.clear()
         showLit()
     }
 
@@ -479,6 +493,7 @@ object KeyHub {
         if (typing) return false
         val code = e.keyCode
         if (e.action == KeyCodes.ACTION_UP) {
+            stepHeld.remove(code)
             sounding.remove(code)?.let { (rack, note) -> NativeEngine.noteOff(rack, note); showLit(); return true }
             return taken.remove(code)
         }
@@ -506,6 +521,7 @@ object KeyHub {
                     val note = noteFor(semitone + (if (chord.shift) 12 else 0), octave, drumVoices(rack))
                     NativeEngine.noteOn(rack, note, velocity)
                     sounding[code] = rack to note
+                    stepEntry?.let { enter -> enter(note, velocity, stepHeld.isNotEmpty()); stepHeld += code }
                     showLit()
                 }
                 return true

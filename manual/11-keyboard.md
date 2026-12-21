@@ -105,6 +105,12 @@ In the piano roll:
   cursor.
 - **Alt** and an arrow moves the note along with the cursor.
 
+With play mode on as well, the note keys put notes in at the cursor, one grid
+step long at the velocity you play, and the cursor moves on a step. A key
+pressed while another is held goes in at the same step, for a chord. A note of
+the same pitch already starting there is replaced. Recording doesn't take
+these notes as well.
+
 In a note lane, Left and Right walk from note to note, and Up and Down change
 the note's value, finely with Shift. Showing words, Enter opens them.
 

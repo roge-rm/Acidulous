@@ -113,6 +113,12 @@ Dans la grille de notes :
   curseur.
 - **Alt** et une flèche déplacent la note avec le curseur.
 
+Avec le mode jeu aussi, les touches de notes placent des notes au curseur,
+longues d’un pas de grille à la vélocité jouée, et le curseur avance d’un pas.
+Une touche enfoncée pendant qu’une autre est tenue va au même pas, pour un
+accord. Une note de même hauteur qui commence déjà là est remplacée.
+L’enregistrement ne prend pas ces notes en plus.
+
 Dans un couloir de notes, Gauche et Droite vont de note en note, et Haut et Bas
 changent la valeur de la note, finement avec Maj. Quand les paroles sont
 affichées, Entrée les ouvre.

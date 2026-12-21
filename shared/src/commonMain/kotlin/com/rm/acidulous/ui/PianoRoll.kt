@@ -146,6 +146,8 @@ fun PianoRoll(
     onDeleteSelection: () -> Unit = {},
     /** The keyboard cursor's tick while editing by keys, else null; paste goes there. */
     onCursor: (tick: Int?, pitch: Int?) -> Unit = { _, _ -> },
+    /** Step entry puts a note in, replacing one of that pitch starting there. Null has no step entry. */
+    onStepEnter: ((tick: Int, pitch: Int, velocity: Int, length: Int) -> Unit)? = null,
     /** The bar next to the selection, in select mode. Null has none. */
     actions: SelectionActions? = null,
     modifier: Modifier = Modifier,
@@ -240,6 +242,42 @@ fun PianoRoll(
     androidx.compose.runtime.LaunchedEffect(keyEditing, curTick, curPitch) { if (keyEditing) onCursor(curTick, curPitch) else onCursor(null, null) }
     val firstState by rememberUpdatedState(firstTick)
     val visibleState by rememberUpdatedState(visibleTicks)
+    // Scrolls the page and pitch window to show the cursor.
+    fun keepCursorInView(grid: Int) {
+        val first = firstState
+        val visible = visibleState
+        if (curTick < first) cb.onScrollTime((curTick - first).toFloat())
+        else if (curTick + grid > first + visible) cb.onScrollTime((curTick + grid - first - visible).toFloat())
+        val lo = lowestState
+        val u = usedState
+        if (u != null) {
+            val i = u.indexOf(curPitch)
+            if (curPitch < lo) cb.onScrollPitch(curPitch - lo)
+            else if (i >= 0 && curPitch > rowsState2.first()) cb.onScrollPitch(u[(i - rowsState + 1).coerceAtLeast(0)] - lo)
+        } else if (curPitch < lo) cb.onScrollPitch(curPitch - lo)
+        else if (curPitch > lo + rowsState - 1) cb.onScrollPitch(curPitch - (lo + rowsState - 1))
+    }
+    // Step entry: while the cursor shows, play mode's note keys put notes at
+    // it (see KeyHub.stepEntry). A key played while another is held joins
+    // its step as a chord and doesn't move the cursor.
+    val stepEnterState by rememberUpdatedState(onStepEnter)
+    var chordStep by remember { mutableStateOf<Int?>(null) }
+    androidx.compose.runtime.DisposableEffect(keyEditing, onStepEnter != null) {
+        if (!keyEditing || onStepEnter == null) return@DisposableEffect onDispose {}
+        val enter: (Int, Int, Boolean) -> Unit = { note, velocity, chord ->
+            val c = clipState
+            val grid = c.grid.coerceAtLeast(1)
+            val total = (c.bars * ticksPerBar).coerceAtLeast(grid)
+            val at = StepEntry.stepFor(curTick, chord, chordStep).coerceIn(0, total - grid)
+            stepEnterState?.invoke(at, note, velocity, grid)
+            chordStep = at
+            if (!chord) curTick = StepEntry.next(at, grid, total)
+            curPitch = note
+            keepCursorInView(grid)
+        }
+        KeyHub.stepEntry = enter
+        onDispose { if (KeyHub.stepEntry === enter) KeyHub.stepEntry = null }
+    }
     val keyMod = Modifier
         .onFocusChanged { keyFocused = it.isFocused; if (!it.isFocused) keyEditing = false }
         .focusable()
@@ -267,20 +305,7 @@ fun PianoRoll(
             val grid = c.grid.coerceAtLeast(1)
             val total = (c.bars * ticksPerBar).coerceAtLeast(grid)
             val under = c.notes.indexOfFirst { it.pitch == curPitch && curTick >= it.tick && curTick < it.tick + max(1, it.length) }
-            fun keepInView() {
-                val first = firstState
-                val visible = visibleState
-                if (curTick < first) cb.onScrollTime((curTick - first).toFloat())
-                else if (curTick + grid > first + visible) cb.onScrollTime((curTick + grid - first - visible).toFloat())
-                val lo = lowestState
-                val u = usedState
-                if (u != null) {
-                    val i = u.indexOf(curPitch)
-                    if (curPitch < lo) cb.onScrollPitch(curPitch - lo)
-                    else if (i >= 0 && curPitch > rowsState2.first()) cb.onScrollPitch(u[(i - rowsState + 1).coerceAtLeast(0)] - lo)
-                } else if (curPitch < lo) cb.onScrollPitch(curPitch - lo)
-                else if (curPitch > lo + rowsState - 1) cb.onScrollPitch(curPitch - (lo + rowsState - 1))
-            }
+            fun keepInView() = keepCursorInView(grid)
             fun step(dTick: Int, dPitch: Int) {
                 if (e.isAltPressed && under >= 0) {
                     // Move the note, and the cursor with it.

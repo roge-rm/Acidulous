@@ -919,6 +919,10 @@ fun EditScreen(
             lyrics = sings,
             onDeleteSelection = { deleteNotes() },
             onCursor = { t, p -> cursorTick = t; cursorPitch = p },
+            onStepEnter = { tick, pitch, velocity, length ->
+                selection = emptySet()
+                editor.editClip(trackIndex, sceneId) { c -> c.copy(notes = StepEntry.placed(c.notes, tick, pitch, velocity, length)) }
+            },
             actions = barActions,
             scalePitchClasses = Scales.activeFor(song, track),
             noteSpelling = Scales.spellingFor(song, track),
