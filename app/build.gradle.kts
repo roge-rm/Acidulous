@@ -233,16 +233,16 @@ android {
         // 0.18.2: fixes, a files folder, the crossfader in the status line
         // and the two songs settings.
         // 0.18.3: file manager folders in the picker, desktop window remembered.
-        // 0.18.4: random titles, pads in the editor, icon-only bar, fixes.
+        // 0.18.5: right click acts as a hold, step entry from the keyboard in the piano roll.
         //
         // Two APKs per release: 64-bit, and with -Parm32 a 32-bit one for
         // tablets like the Fire HD 8. A store installs the highest versionCode
         // a device can run, and most 64-bit phones can also run 32-bit code,
         // so the 64-bit APK must be higher: the release number times ten,
         // plus 2 for 64-bit and 1 for 32-bit. Bump [release], not the code.
-        val release = 53
+        val release = 54
         versionCode = release * 10 + if (arm32) 1 else 2
-        versionName = "0.18.4"
+        versionName = "0.18.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
