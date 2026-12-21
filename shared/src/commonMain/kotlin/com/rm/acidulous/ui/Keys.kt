@@ -418,11 +418,17 @@ object KeyHub {
     /** Step entry is on: its notes aren't recorded live on [target]'s track. */
     val stepEntering: Boolean get() = playMode && stepEntry != null
 
-    /** Note-ons from the computer keyboard that step entry took, as rack shl 8 or note, waiting for the recorder to skip them. */
-    private val stepNotes = ArrayList<Int>()
+    /** Note-ons from the computer keyboard that step entry took (rack shl 8 or note) and when, waiting for the recorder to skip them. */
+    private val stepNotes = ArrayList<Pair<Int, kotlin.time.TimeMark>>()
 
-    /** True once for each keyboard note step entry took, so the recorder leaves it out. Other sources record. */
-    fun takeStepNote(appRack: Int, note: Int): Boolean = stepNotes.remove((appRack shl 8) or note)
+    /** True once for each keyboard note step entry took in the last second, so the recorder leaves it out. Other sources record. */
+    fun takeStepNote(appRack: Int, note: Int): Boolean {
+        stepNotes.removeAll { it.second.elapsedNow() > kotlin.time.Duration.parse("1s") }
+        val i = stepNotes.indexOfFirst { it.first == (appRack shl 8) or note }
+        if (i < 0) return false
+        stepNotes.removeAt(i)
+        return true
+    }
 
     /** Note keys held that went in by step entry. */
     private val stepHeld = HashSet<Int>()
@@ -529,7 +535,8 @@ object KeyHub {
                     sounding[code] = rack to note
                     stepEntry?.let { enter ->
                         enter(note, velocity, stepHeld.isNotEmpty()); stepHeld += code
-                        if (stepNotes.size < 64) stepNotes += (rack shl 8) or note
+                        if (stepNotes.size >= 64) stepNotes.removeAt(0)
+                        stepNotes += ((rack shl 8) or note) to kotlin.time.TimeSource.Monotonic.markNow()
                     }
                     showLit()
                 }
