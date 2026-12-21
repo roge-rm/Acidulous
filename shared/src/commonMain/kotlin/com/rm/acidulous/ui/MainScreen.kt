@@ -1262,11 +1262,18 @@ fun MainScreen(
                     )
                     }
                 }
-                if (editable) OutlinedButton(
-                    onClick = { bDialog(Dialog.PickMachine(null, other = !open)) },
-                    modifier = Modifier.width(cell.trackW).height(cell.cellH.coerceAtMost(CELL_H * AddButtonMax)).padding(3.dp),
-                    contentPadding = PaddingValues(4.dp),
-                ) { Text(stringResource(Res.string.main_add_track), fontSize = AcidText.label, maxLines = 1) }
+                // A slim row with just "+", as the add scene column.
+                if (editable) {
+                    val addTrack = { bDialog(Dialog.PickMachine(null, other = !open)) }
+                    Box(
+                        Modifier.width(cell.trackW).height(ADD_SCENE_W).padding(vertical = 2.dp, horizontal = 3.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(1.dp, Acid.colors.lineStrong, RoundedCornerShape(6.dp))
+                            .clickable(onClick = addTrack)
+                            .button(stringResource(Res.string.main_add_track), onClick = addTrack, keyFocus = false),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("+", color = Acid.colors.textMid, fontSize = AcidText.body, maxLines = 1) }
+                }
             }
             // Scenes, scrolling horizontally. With TalkBack the open song's go a page at a time.
             Column(scenesModifier) {
