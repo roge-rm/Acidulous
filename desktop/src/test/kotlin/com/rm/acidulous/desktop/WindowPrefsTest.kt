@@ -53,4 +53,15 @@ class WindowPrefsTest {
             .fitted(listOf(screen, Rectangle(1920, 0, 1280, 1024)))
         assertEquals(2000, fit.x)
     }
+
+    @Test
+    fun placedFillsTheScreenItWasOn() {
+        val second = Rectangle(1920, 0, 1280, 1024)
+        val screens = listOf(screen, second)
+        val work = listOf(Rectangle(0, 0, 1920, 1040), Rectangle(1920, 0, 1280, 984))
+        assertNull(WindowPrefs(2000, 100, 800, 600, WindowPlacement.Floating).placedOn(screens, work))
+        assertEquals(work[1], WindowPrefs(2000, 100, 800, 600, WindowPlacement.Maximized).placedOn(screens, work))
+        assertEquals(second, WindowPrefs(2000, 100, 800, 600, WindowPlacement.Fullscreen).placedOn(screens, work))
+        assertEquals(work[0], WindowPrefs(null, null, 800, 600, WindowPlacement.Maximized).placedOn(screens, work))
+    }
 }

@@ -95,6 +95,9 @@ private fun windowsDir(variable: String, vararg under: String): File =
     under.fold(File(System.getenv(variable)?.takeIf { it.isNotBlank() } ?: System.getProperty("user.home"), "Acidulous")) { dir, name -> File(dir, name) }
 
 fun main(args: Array<String>) {
+    // Whether the launcher showed Java's splash (-splash). Asked first, since
+    // it's gone once the window opens, and then the app skips its own.
+    val launcherSplash = runCatching { java.awt.SplashScreen.getSplashScreen() != null }.getOrDefault(false)
     // Before AWT starts: a Mac's menus go in the menu bar at the top of the
     // screen, and Cmd is the shortcut key (see KeyPress.desktop.kt).
     if (onMac) {
@@ -182,12 +185,22 @@ fun main(args: Array<String>) {
     val saved = WindowPrefs.load(windowStore)?.fitted(WindowPrefs.screens())
     // The window as it is now, kept on every change and saved at quit.
     var current = saved ?: WindowPrefs(null, null, 1280, 800, WindowPlacement.Floating)
+    // A maximised or full screen window first opens with the area it's going
+    // to fill, so there's no smaller window before it's placed. Unmaximising
+    // later still gives the saved size (see below).
+    val firstBounds = saved?.let { WindowPrefs.placedBounds(it) }
+    var quitting = false
+    var mainFrame: java.awt.Window? = null
 
     application {
         // The window's close button (Alt+F4), holding B on the song screen, and
         // Quit on a Mac. The session's last edits are saved first.
         fun quit() {
+            if (quitting) return
+            quitting = true
             if (!gameMode) current.save(windowStore)
+            // Gone at once, at the size it is, while the song saves.
+            mainFrame?.isVisible = false
             com.rm.acidulous.OnQuit.run()
             // A set recording's file is only whole once it's stopped.
             com.rm.acidulous.ui.SetRecorder.stop()
@@ -200,8 +213,10 @@ fun main(args: Array<String>) {
         // smaller than the window (like a Pi's 720 pixel screen) instead of
         // running off the edges.
         val window = rememberWindowState(
-            size = DpSize(current.width.dp, current.height.dp),
-            position = if (current.x != null && current.y != null) {
+            size = firstBounds?.let { DpSize(it.width.dp, it.height.dp) } ?: DpSize(current.width.dp, current.height.dp),
+            position = if (firstBounds != null) {
+                WindowPosition.Absolute(firstBounds.x.dp, firstBounds.y.dp)
+            } else if (current.x != null && current.y != null) {
                 WindowPosition.Absolute(current.x!!.dp, current.y!!.dp)
             } else {
                 WindowPosition.PlatformDefault
@@ -224,6 +239,7 @@ fun main(args: Array<String>) {
                     // Maximising resizes and changes placement in two
                     // events, in either order, so wait for both.
                     delay(300)
+                    if (quitting) return@collectLatest
                     val (placement, size, position) = now
                     current = if (placement == WindowPlacement.Floating && size.isSpecified) {
                         val at = position as? WindowPosition.Absolute
@@ -274,6 +290,7 @@ fun main(args: Array<String>) {
             // UiPrefs.screenScale.
             // Another launch while running brings this window forward.
             val frame = this.window
+            mainFrame = frame
             // The first bounds are set before the window manager's borders
             // are known, so on Linux they come out a few pixels off and would
             // creep on every start. Set them again the first time the window
@@ -314,7 +331,7 @@ fun main(args: Array<String>) {
             val system = LocalDensity.current
             val chosen = UiPrefs.screenScale.takeIf { it > 0f } ?: if (steamDeck) DECK_SCALE else 0f
             CompositionLocalProvider(LocalDensity provides if (chosen > 0f) Density(chosen, system.fontScale) else system) {
-                AppRoot()
+                AppRoot(splash = !launcherSplash)
             }
         }
     }

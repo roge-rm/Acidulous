@@ -99,10 +99,11 @@ import kotlinx.coroutines.flow.drop
  * Everything above [App]: the interface scale, the theme, the Scaffold and
  * the splash. This is all the platform draws. [onLightTheme] is told whether
  * the theme is light, for whatever the platform draws around the app (on
- * Android, the colour of the status and navigation bar icons).
+ * Android, the colour of the status and navigation bar icons). [splash] is
+ * false where the platform already showed one, like the desktop launcher's.
  */
 @Composable
-fun AppRoot(onLightTheme: (Boolean) -> Unit = {}) {
+fun AppRoot(onLightTheme: (Boolean) -> Unit = {}, splash: Boolean = true) {
     ScaledTheme {
         // For the platform's own bars.
         val light = !com.rm.acidulous.ui.theme.Acid.colors.dark
@@ -130,15 +131,16 @@ fun AppRoot(onLightTheme: (Boolean) -> Unit = {}) {
         // starts during the splash rather than after it.
         //
         // It fades in from the system's flat ink, and out into the app.
-        val splash = androidx.compose.runtime.remember {
+        if (!splash) return@ScaledTheme
+        val shown = androidx.compose.runtime.remember {
             androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true }
         }
         LaunchedEffect(Unit) {
             kotlinx.coroutines.delay(com.rm.acidulous.ui.SplashMillis)
-            splash.targetState = false
+            shown.targetState = false
         }
         androidx.compose.animation.AnimatedVisibility(
-            visibleState = splash,
+            visibleState = shown,
             enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(com.rm.acidulous.ui.SplashFadeIn)),
             exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(com.rm.acidulous.ui.SplashFadeOut)),
         ) { com.rm.acidulous.ui.SplashScreen() }

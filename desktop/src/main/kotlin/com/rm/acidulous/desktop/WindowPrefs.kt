@@ -50,6 +50,21 @@ internal data class WindowPrefs(
         return copy(x = if (onScreen) x else null, y = if (onScreen) y else null, width = w, height = h)
     }
 
+    /**
+     * The area it fills when maximised (the screen's work area, [work]) or
+     * full screen (the whole screen), on the screen its title bar was on, or
+     * the first one. Null when it's floating.
+     */
+    fun placedOn(screens: List<Rectangle>, work: List<Rectangle>): Rectangle? {
+        if (placement == WindowPlacement.Floating || screens.isEmpty()) return null
+        val left = x
+        val top = y
+        val i = if (left != null && top != null) {
+            screens.indexOfFirst { it.contains(left + minOf(width, MIN_VISIBLE) / 2, top + TITLE_STRIP / 2) }.coerceAtLeast(0)
+        } else 0
+        return if (placement == WindowPlacement.Maximized) work.getOrNull(i) ?: screens[i] else screens[i]
+    }
+
     companion object {
         private const val KEY_X = "x"
         private const val KEY_Y = "y"
@@ -81,6 +96,22 @@ internal data class WindowPrefs(
 
         private fun placementOf(name: String?) =
             WindowPlacement.entries.firstOrNull { it.name == name } ?: WindowPlacement.Floating
+
+        /** [placedOn] with this display's screens. */
+        fun placedBounds(prefs: WindowPrefs): Rectangle? = runCatching {
+            val configs = GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.map { it.defaultConfiguration }
+            val work = configs.map { c ->
+                val bounds = c.bounds
+                val insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(c)
+                Rectangle(
+                    bounds.x + insets.left,
+                    bounds.y + insets.top,
+                    bounds.width - insets.left - insets.right,
+                    bounds.height - insets.top - insets.bottom,
+                )
+            }
+            prefs.placedOn(configs.map { it.bounds }, work)
+        }.getOrNull()
 
         /** Every screen's bounds, in AWT's units. Empty if there's no display. */
         fun screens(): List<Rectangle> = runCatching {
