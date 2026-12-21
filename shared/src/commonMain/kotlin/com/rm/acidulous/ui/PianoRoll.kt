@@ -256,7 +256,8 @@ fun PianoRoll(
     androidx.compose.runtime.LaunchedEffect(followPitch, curPitch, rowPitches, usedSorted) {
         if (!followPitch) return@LaunchedEffect
         val d = StepEntry.pitchScroll(curPitch, lowestState, rowPitches, if (usedActive) usedSorted else null)
-        if (d == 0) followPitch = false else cb.onScrollPitch(d)
+        followPitch = false
+        if (d != 0) cb.onScrollPitch(d)
     }
     // Step entry: while the cursor shows, play mode's note keys put notes at
     // it (see KeyHub.stepEntry). A key played while another is held joins

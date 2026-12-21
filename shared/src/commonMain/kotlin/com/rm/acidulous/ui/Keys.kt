@@ -418,6 +418,12 @@ object KeyHub {
     /** Step entry is on: its notes aren't recorded live on [target]'s track. */
     val stepEntering: Boolean get() = playMode && stepEntry != null
 
+    /** Note-ons from the computer keyboard that step entry took, as rack shl 8 or note, waiting for the recorder to skip them. */
+    private val stepNotes = ArrayList<Int>()
+
+    /** True once for each keyboard note step entry took, so the recorder leaves it out. Other sources record. */
+    fun takeStepNote(appRack: Int, note: Int): Boolean = stepNotes.remove((appRack shl 8) or note)
+
     /** Note keys held that went in by step entry. */
     private val stepHeld = HashSet<Int>()
 
@@ -521,7 +527,10 @@ object KeyHub {
                     val note = noteFor(semitone + (if (chord.shift) 12 else 0), octave, drumVoices(rack))
                     NativeEngine.noteOn(rack, note, velocity)
                     sounding[code] = rack to note
-                    stepEntry?.let { enter -> enter(note, velocity, stepHeld.isNotEmpty()); stepHeld += code }
+                    stepEntry?.let { enter ->
+                        enter(note, velocity, stepHeld.isNotEmpty()); stepHeld += code
+                        if (stepNotes.size < 64) stepNotes += (rack shl 8) or note
+                    }
                     showLit()
                 }
                 return true

@@ -292,7 +292,7 @@ fun App(modifier: Modifier = Modifier) {
         recorder.strength = com.rm.acidulous.ui.UiPrefs.recordStrength / 100f
         recorder.replace = com.rm.acidulous.ui.UiPrefs.recordReplace
         // Notes step entry puts in by hand aren't recorded as well.
-        recorder.unrecorded = { r -> com.rm.acidulous.ui.KeyHub.stepEntering && r == com.rm.acidulous.ui.KeyHub.target() }
+        recorder.unrecorded = { r, n -> com.rm.acidulous.ui.KeyHub.takeStepNote(r, n) }
     }
     // AppState's, so the second screen follows it. A new activity starts on
     // the song screen, as before.
