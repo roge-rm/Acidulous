@@ -69,7 +69,7 @@ import com.rm.acidulous.res.*
  *
  * Nothing is decided until the finger moves past the slop or the timeout runs
  * out, so no onStart fires and no undo entry is opened for a resting thumb.
- * Lifting early is a tap and is neither.
+ * Lifting early is a tap and is neither. A right click is a hold straight away.
  *
  * Shared by the knob and the fader. The fader jumps to where it's touched, so
  * without this a hold would move the value before resetting it.
@@ -78,7 +78,7 @@ internal suspend fun AwaitPointerEventScope.wasHeld(
     down: PointerInputChange,
     slop: Float,
     timeoutMillis: Long,
-): Boolean = withTimeoutOrNull(timeoutMillis) {
+): Boolean = currentEvent.isRightClick() || withTimeoutOrNull(timeoutMillis) {
     var moved = false
     while (!moved) {
         val event = awaitPointerEvent()

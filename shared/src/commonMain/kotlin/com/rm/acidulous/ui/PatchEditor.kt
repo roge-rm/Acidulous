@@ -328,6 +328,7 @@ fun PatchScreen(
                     .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
+                        val rightClick = currentEvent.isRightClick()
                         val world = { p: Offset -> Offset(p.x / (zoom * density) + pan.x, p.y / (zoom * density) + pan.y) }
                         val start = world(down.position)
                         val current = patchState
@@ -397,9 +398,9 @@ fun PatchScreen(
                             down.consume()
                             if (UiPrefs.mapMode) {
                                 // As Modifier.mappable: a tap arms the knob, a long press
-                                // clears what drives it.
+                                // clears what drives it, and so does a right click.
                                 val target = MapTargets.param(trackIndex, binding.unit, name)
-                                val lifted = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                val lifted = if (rightClick) null else withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         event.changes.forEach { it.consume() }

@@ -1829,6 +1829,7 @@ private fun SceneHeader(
                     else -> Acid.colors.control
                 },
             )
+            .onRightClick { menu = true }
             .combinedClickable(onClick = onAudition, onLongClick = { menu = true })
             .holdMark()
             .button(
@@ -1927,6 +1928,7 @@ private fun TrackHeader(
             .width(cell.trackW).height(cell.cellH).padding(3.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (hot) Acid.colors.red.copy(alpha = glow) else Acid.colors.control)
+            .onRightClick { menu = true }
             .combinedClickable(onClick = onSettings, onLongClick = { menu = true })
             .holdMark()
             .button(
@@ -2049,7 +2051,7 @@ private fun ClipCell(
                     // first tap and the second tap undoes it: queue, unqueue,
                     // open. A double tap ends up changing nothing and opening
                     // the editor.
-                    Modifier.pointerInput(clipMode) {
+                    Modifier.onRightClick { settingsNow() }.pointerInput(clipMode) {
                         detectTapGestures(
                             onLongPress = { settingsNow() },
                             onTap = {
@@ -2066,7 +2068,7 @@ private fun ClipCell(
                         )
                     }
                 } else {
-                    Modifier.combinedClickable(onClick = onOpen, onLongClick = onSettings)
+                    Modifier.onRightClick(onSettings).combinedClickable(onClick = onOpen, onLongClick = onSettings)
                 },
             )
             // A tap launches in the launcher, which the gesture detector
@@ -2332,6 +2334,7 @@ private fun PanelSplitHandle(onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd
     val c = Acid.colors
     Box(
         Modifier.fillMaxWidth().height(20.dp)
+            .onRightClick { onReset() }
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onReset() }, onLongPress = { onReset() }) }
             .pointerInput(Unit) {
                 detectVerticalDragGestures(

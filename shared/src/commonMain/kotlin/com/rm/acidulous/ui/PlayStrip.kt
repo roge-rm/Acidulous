@@ -377,7 +377,7 @@ private fun LayoutHalf(
         modifier.fillMaxHeight()
             .then(
                 if (onHold == null) Modifier.clickable(onClick = onClick)
-                else Modifier.combinedClickable(onClick = onClick, onLongClick = onHold),
+                else Modifier.onRightClick(onHold).combinedClickable(onClick = onClick, onLongClick = onHold),
             )
             .choice(label, on, onClick = onClick, actions = if (onHold == null) emptyList() else listOf(action(holdLabel) { onHold() })),
         contentAlignment = Alignment.Center,

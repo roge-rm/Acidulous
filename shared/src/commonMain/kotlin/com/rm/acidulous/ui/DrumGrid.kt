@@ -313,6 +313,7 @@ fun DrumGrid(
                                 }
                             }
                         }
+                        .onRightClickAt { at -> stepAt(at.x, size.width, steps)?.let { latestHold(it) } }
                         .pointerInput(steps) {
                             detectTapGestures(
                                 onTap = { at -> stepAt(at.x, size.width, steps)?.let { latestPress(it) } ?: latestVoice(voice.note) },

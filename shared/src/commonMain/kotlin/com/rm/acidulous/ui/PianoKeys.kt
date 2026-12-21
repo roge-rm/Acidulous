@@ -371,6 +371,7 @@ fun SlotChip(
     val cb by rememberUpdatedState(onToggle to onOpen)
     Box(
         modifier.clip(RoundedCornerShape(4.dp)).background(if (on) c.accentDim else c.card).holdMark()
+            .onRightClick { cb.second() }
             .pointerInput(Unit) { detectTapGestures(onLongPress = { cb.second() }, onTap = { cb.first() }) }
             .button(
                 said, stringResource(if (on) Res.string.a11y_on else Res.string.a11y_off),

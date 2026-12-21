@@ -101,6 +101,12 @@ fun Modifier.mappable(target: String): Modifier = composed {
         .pointerInput(target, existing) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
+                // A right click clears at once, as a hold does.
+                if (currentEvent.isRightClick()) {
+                    clearMapping(target)
+                    swallowPress(PointerEventPass.Initial)
+                    return@awaitEachGesture
+                }
                 var up = false
                 withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                     while (true) {
@@ -135,11 +141,18 @@ fun Modifier.mappable(target: String): Modifier = composed {
  *
  * So this watches the Initial pass (parent to child) and consumes nothing until
  * the press is long enough. After that the rest of the gesture is consumed so
- * the release doesn't also redo.
+ * the release doesn't also redo. A right click does the same straight away.
  */
 fun Modifier.onLongPress(action: () -> Unit): Modifier = pointerInput(action) {
     awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        // A right click runs it at once, and the button underneath never sees it.
+        if (currentEvent.isRightClick()) {
+            down.consume()
+            action()
+            swallowPress(PointerEventPass.Initial)
+            return@awaitEachGesture
+        }
         val lifted = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
             while (true) {
                 if (awaitPointerEvent(PointerEventPass.Initial).changes.none { it.pressed }) break

@@ -208,7 +208,7 @@ fun OctaveStepper(
             fontFamily = FontFamily.Monospace, maxLines = 1,
             modifier = (
                 if (onOpenPiano == null) Modifier.clickable { KeyHub.togglePlayMode() }
-                else Modifier.pointerInput(Unit) {
+                else Modifier.onRightClick { openPiano?.invoke() }.pointerInput(Unit) {
                     detectTapGestures(onLongPress = { openPiano?.invoke() }, onTap = { KeyHub.togglePlayMode() })
                 }
             ).button(

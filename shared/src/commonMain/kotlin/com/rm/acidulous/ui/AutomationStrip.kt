@@ -118,7 +118,7 @@ fun AutomationStrip(
         Column(Modifier.width(GutterWidth).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (!collapsed) {
                 Box(
-                    Modifier.weight(1f).fillMaxWidth().combinedClickable(
+                    Modifier.weight(1f).fillMaxWidth().onRightClick { menu = true }.combinedClickable(
                         onClick = {
                             if (existing.size > 1) {
                                 val i = existing.indexOf(current)
