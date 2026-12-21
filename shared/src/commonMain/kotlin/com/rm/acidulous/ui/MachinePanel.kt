@@ -1795,11 +1795,14 @@ private fun evenBreaks(widths: List<Int>, gap: Int, most: Int, perLine: Int, few
  * stretched to it, as in a Row of IntrinsicSize.Max.
  *
  * Composed twice: once loose for the widths, and once to ask each line's
- * height and show them, since asking first means measuring only once.
+ * height and show them, since asking first means measuring only once. A
+ * copy that's only measured (see [LocalMeasureOnly]) is composed once and
+ * asked for its widths and heights before it's measured.
  */
 @Composable
 private fun WrapLines(modifier: Modifier, content: @Composable () -> Unit) {
     val least = LocalLeastLines.current
+    val sizeOnly = LocalMeasureOnly.current
     // The widths copy is never placed; see [LocalMeasureOnly].
     val measureOnly: @Composable () -> Unit = remember(content) {
         { androidx.compose.runtime.CompositionLocalProvider(LocalMeasureOnly provides true) { content() } }
@@ -1808,6 +1811,20 @@ private fun WrapLines(modifier: Modifier, content: @Composable () -> Unit) {
         val gap = 6.dp.roundToPx()
         val lineGap = 6.dp.roundToPx()
         val most = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+        if (sizeOnly) {
+            // Asked before measuring, since a measured child can't be asked again.
+            val parts = subcompose("sizes", measureOnly)
+            val widths = parts.map { minOf(it.maxIntrinsicWidth(Constraints.Infinity), most) }
+            var start = 0
+            val breaks = evenBreaks(widths, gap, most, Int.MAX_VALUE, fewest = minOf(least, widths.size))
+            val rows = breaks.map { end -> (start until end).also { start = end } }
+            val heights = rows.map { r -> r.maxOf { parts[it].maxIntrinsicHeight(widths[it]) } }
+            val placed = arrayOfNulls<androidx.compose.ui.layout.Placeable>(parts.size)
+            rows.forEachIndexed { line, r ->
+                for (i in r) placed[i] = parts[i].measure(Constraints(maxWidth = most, maxHeight = heights[line]))
+            }
+            return@SubcomposeLayout placeLines(rows, placed, heights, gap, lineGap, constraints.minWidth, constraints.minHeight, most)
+        }
         val sized = subcompose("sizes", measureOnly).map { it.measure(Constraints(maxWidth = most)) }
         val widths = sized.map { it.width }
         var start = 0
@@ -1821,21 +1838,28 @@ private fun WrapLines(modifier: Modifier, content: @Composable () -> Unit) {
         rows.forEachIndexed { line, r ->
             for (i in r) placed[i] = shown.getOrNull(i)?.measure(Constraints(maxWidth = most, maxHeight = heights[line]))
         }
-        fun lineW(r: IntRange) = r.sumOf { placed[it]?.width ?: 0 } + gap * (r.count() - 1).coerceAtLeast(0)
-        val width = maxOf(constraints.minWidth, rows.maxOfOrNull { lineW(it) } ?: 0).coerceAtMost(most)
-        val height = (heights.sum() + lineGap * (rows.size - 1).coerceAtLeast(0)).coerceAtLeast(constraints.minHeight)
-        layout(width, height) {
-            var y = 0
-            rows.forEachIndexed { line, r ->
-                // Each line centred, like the card's single row.
-                var x = ((width - lineW(r)) / 2).coerceAtLeast(0)
-                for (i in r) {
-                    val p = placed[i] ?: continue
-                    p.placeRelative(x, y + heights[line] - p.height)
-                    x += p.width + gap
-                }
-                y += heights[line] + lineGap
+        placeLines(rows, placed, heights, gap, lineGap, constraints.minWidth, constraints.minHeight, most)
+    }
+}
+
+/** [WrapLines]'s lines placed: each line centred, its controls on its bottom edge. */
+private fun androidx.compose.ui.layout.MeasureScope.placeLines(
+    rows: List<IntRange>, placed: Array<androidx.compose.ui.layout.Placeable?>, heights: List<Int>,
+    gap: Int, lineGap: Int, minWidth: Int, minHeight: Int, most: Int,
+): androidx.compose.ui.layout.MeasureResult {
+    fun lineW(r: IntRange) = r.sumOf { placed[it]?.width ?: 0 } + gap * (r.count() - 1).coerceAtLeast(0)
+    val width = maxOf(minWidth, rows.maxOfOrNull { lineW(it) } ?: 0).coerceAtMost(most)
+    val height = (heights.sum() + lineGap * (rows.size - 1).coerceAtLeast(0)).coerceAtLeast(minHeight)
+    return layout(width, height) {
+        var y = 0
+        rows.forEachIndexed { line, r ->
+            var x = ((width - lineW(r)) / 2).coerceAtLeast(0)
+            for (i in r) {
+                val p = placed[i] ?: continue
+                p.placeRelative(x, y + heights[line] - p.height)
+                x += p.width + gap
             }
+            y += heights[line] + lineGap
         }
     }
 }
