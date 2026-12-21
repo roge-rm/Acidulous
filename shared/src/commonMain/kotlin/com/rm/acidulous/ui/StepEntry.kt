@@ -26,4 +26,20 @@ object StepEntry {
      * note key still held) the step the held note went at.
      */
     fun stepFor(cursor: Int, chord: Boolean, lastStep: Int?): Int = if (chord && lastStep != null) lastStep else cursor
+
+    /**
+     * How far to scroll the lowest pitch to bring [pitch] onto the [shown] rows
+     * (top row first), 0 if it shows already. [used] is the Used view's
+     * sorted pitches, null in the other views. A pitch between two shown rows
+     * (a note off the Fold scale) can't be shown, so it stays 0.
+     */
+    fun pitchScroll(pitch: Int, lowest: Int, shown: IntArray, used: List<Int>?): Int {
+        if (shown.isEmpty() || pitch in shown) return 0
+        val below = pitch < shown.last()
+        if (!below && pitch < shown.first()) return 0
+        if (used == null) return if (below) pitch - lowest else pitch - shown.first()
+        if (used.isEmpty()) return 0
+        val i = used.indexOf(pitch).let { if (it < 0) used.indexOfLast { p -> p < pitch }.coerceAtLeast(0) else it }
+        return if (below) used[i] - lowest else used[(i - shown.size + 1).coerceAtLeast(0)] - lowest
+    }
 }

@@ -31,4 +31,23 @@ class StepEntryTest {
         assertEquals(48, StepEntry.stepFor(48, chord = false, lastStep = 24))
         assertEquals(48, StepEntry.stepFor(48, chord = true, lastStep = null))
     }
+
+    @Test fun scrollsAContiguousWindowToThePitch() {
+        val rows = IntArray(12) { 59 - it } // 48..59
+        assertEquals(0, StepEntry.pitchScroll(55, 48, rows, null))
+        assertEquals(5, StepEntry.pitchScroll(64, 48, rows, null))
+        assertEquals(-8, StepEntry.pitchScroll(40, 48, rows, null))
+    }
+
+    @Test fun scrollsTheUsedViewToANewRow() {
+        val used = listOf(36, 40, 43, 48, 52, 55, 60) // 60 just added
+        val shown = intArrayOf(55, 52, 48, 43) // lowest 43
+        assertEquals(used[3] - 43, StepEntry.pitchScroll(60, 43, shown, used))
+        assertEquals(36 - 43, StepEntry.pitchScroll(36, 43, shown, used))
+        assertEquals(0, StepEntry.pitchScroll(52, 43, shown, used))
+    }
+
+    @Test fun aPitchBetweenFoldRowsStays() {
+        assertEquals(0, StepEntry.pitchScroll(61, 60, intArrayOf(64, 62, 60), null))
+    }
 }

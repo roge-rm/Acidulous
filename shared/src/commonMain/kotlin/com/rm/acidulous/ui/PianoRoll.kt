@@ -242,20 +242,21 @@ fun PianoRoll(
     androidx.compose.runtime.LaunchedEffect(keyEditing, curTick, curPitch) { if (keyEditing) onCursor(curTick, curPitch) else onCursor(null, null) }
     val firstState by rememberUpdatedState(firstTick)
     val visibleState by rememberUpdatedState(visibleTicks)
+    var followPitch by remember { mutableStateOf(false) }
     // Scrolls the page and pitch window to show the cursor.
     fun keepCursorInView(grid: Int) {
         val first = firstState
         val visible = visibleState
         if (curTick < first) cb.onScrollTime((curTick - first).toFloat())
         else if (curTick + grid > first + visible) cb.onScrollTime((curTick + grid - first - visible).toFloat())
-        val lo = lowestState
-        val u = usedState
-        if (u != null) {
-            val i = u.indexOf(curPitch)
-            if (curPitch < lo) cb.onScrollPitch(curPitch - lo)
-            else if (i >= 0 && curPitch > rowsState2.first()) cb.onScrollPitch(u[(i - rowsState + 1).coerceAtLeast(0)] - lo)
-        } else if (curPitch < lo) cb.onScrollPitch(curPitch - lo)
-        else if (curPitch > lo + rowsState - 1) cb.onScrollPitch(curPitch - (lo + rowsState - 1))
+        followPitch = true
+    }
+    // The pitch window follows once the rows are recomposed, as a note just
+    // put in may add a row (Used view) the stale state doesn't have yet.
+    androidx.compose.runtime.LaunchedEffect(followPitch, curPitch, rowPitches, usedSorted) {
+        if (!followPitch) return@LaunchedEffect
+        val d = StepEntry.pitchScroll(curPitch, lowestState, rowPitches, if (usedActive) usedSorted else null)
+        if (d == 0) followPitch = false else cb.onScrollPitch(d)
     }
     // Step entry: while the cursor shows, play mode's note keys put notes at
     // it (see KeyHub.stepEntry). A key played while another is held joins
