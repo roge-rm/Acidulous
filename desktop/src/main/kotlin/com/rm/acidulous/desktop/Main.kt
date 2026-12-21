@@ -175,7 +175,7 @@ fun main(args: Array<String>) {
     EngineAssets.install(data, cache)
     FilesFolder.applyAtStart()
     watchPointer()
-    // Right-click acts as a long press: see RightClickHold.
+    // On a Mac, Ctrl-click is a right-click: see RightClickHold.
     RightClickHold.install()
 
     val windowStore = FilePrefs(File(config, "window.properties"))

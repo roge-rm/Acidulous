@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.sp
 import com.rm.acidulous.res.*
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -100,7 +99,7 @@ fun Modifier.mappable(target: String): Modifier = composed {
         // never arm.
         .pointerInput(target, existing) {
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
+                awaitFirstDownAnyButton(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
                 // A right click clears at once, as a hold does.
                 if (currentEvent.isRightClick()) {
                     clearMapping(target)
@@ -145,7 +144,7 @@ fun Modifier.mappable(target: String): Modifier = composed {
  */
 fun Modifier.onLongPress(action: () -> Unit): Modifier = pointerInput(action) {
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val down = awaitFirstDownAnyButton(requireUnconsumed = false, pass = PointerEventPass.Initial)
         // A right click runs it at once, and the button underneath never sees it.
         if (currentEvent.isRightClick()) {
             down.consume()

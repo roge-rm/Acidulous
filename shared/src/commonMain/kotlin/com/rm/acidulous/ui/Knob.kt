@@ -9,7 +9,6 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
@@ -172,7 +171,7 @@ fun Knob(
         ) { v -> cb.first(); cb.second(v); cb.third() }
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    val down = awaitFirstDown()
+                    val down = awaitFirstDownAnyButton()
                     // Only the dial turns. The words above and below it pass
                     // the touch on, to a scrolling row say.
                     if (!laid.dial.contains(down.position)) return@awaitEachGesture
