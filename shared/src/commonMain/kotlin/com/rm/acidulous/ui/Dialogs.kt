@@ -253,7 +253,7 @@ fun ClipSettingsDialog(
                 }
             }
             WindowCard(stringResource(Res.string.clip_length)) {
-                CountKnob(stringResource(Res.string.clip_bars), bars, 1..16, choices = (1..16).map { pluralStringResource(Res.plurals.bars, it, it) }) { bars = it }
+                CountKnob(stringResource(Res.string.clip_bars), bars, 1..64, choices = (1..64).map { pluralStringResource(Res.plurals.bars, it, it) }) { bars = it }
                 SwitchGrid(stringResource(Res.string.clip_grid), GRIDS.map { it.first }, GRIDS.indexOfFirst { it.second == grid }, columns = 3) { grid = GRIDS[it].second }
             }
             WindowCard(stringResource(Res.string.clip_plays)) {

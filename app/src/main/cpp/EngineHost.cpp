@@ -1983,7 +1983,7 @@ bool EngineHost::snapshotSetClip(int64_t handle, int rack, int scene, int64_t re
     if (snap == nullptr || scene < 0 || scene >= static_cast<int>(snap->scenes.size())) return false;
     auto clip = std::make_shared<Clip>();
     clip->rev = rev;
-    clip->bars = std::clamp(bars, 1, 16);
+    clip->bars = std::clamp(bars, 1, 64);
     clip->ticksPerBar = snap->scenes[scene].ticksPerBar;
     // Bit 0 is the play mode, bit 1 is whether the dice roll freely.
     clip->playMode = (playMode & 1) == 1 ? PlayMode::OneShot : PlayMode::Loop;
